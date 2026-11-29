@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.1",
+    date: "2026-11-29",
+    title: {
+      zh: "Apple 风格设置窗口的外框修正",
+      en: "Frame fixes for the Apple style settings window",
+      ja: "Apple スタイル設定画面の枠まわりの修正",
+      es: "Correcciones del marco en los ajustes del estilo Apple",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "Apple 风格设置窗口的三个圆点居中在标题带内，上方不再贴边",
+          en: "The three dots of the Apple style sit centred in the title band, with room above",
+          ja: "Apple スタイルの 3 つのボタンはタイトル帯の中央に置かれ、上に余白が付きます",
+          es: "Los tres puntos del estilo Apple quedan centrados en la franja del título, con margen arriba",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "Apple 风格设置页的侧栏改为浅灰，内容区保持白色",
+          en: "The Apple style page paints its sidebar grey and keeps the content white",
+          ja: "Apple スタイルの設定画面はサイドバーを淡いグレーにし、本文は白のまま",
+          es: "La página del estilo Apple pinta la barra lateral en gris y deja el contenido en blanco",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.0",
     date: "2026-11-29",
     title: {
