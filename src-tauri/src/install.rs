@@ -1,4 +1,4 @@
-//! `kestrel.exe --install <file> --parent <pid> --exe <original exe>`
+//! `kestrel.exe --install <file> --parent <pid> --exe <original exe> [--shortcut 0|1]`
 //!
 //! An installer cannot replace Kestrel's own files while Kestrel is running:
 //! Windows Installer would either refuse or schedule the replacement for the
@@ -161,7 +161,12 @@ fn settle_shortcuts(wanted: Option<bool>, before: &[bool], target: Option<&str>)
             if crate::win::shortcut::exists() {
                 return "kept".into();
             }
-            match crate::win::shortcut::create(target.map(Path::new)) {
+            // Without the installed path the only target is this staged copy
+            // in temp, and a shortcut pointing there dies with the folder.
+            let Some(exe) = target else {
+                return "create skipped: no install path".into();
+            };
+            match crate::win::shortcut::create(Some(Path::new(exe))) {
                 Ok(path) => format!("created {}", path.display()),
                 Err(e) => format!("create failed: {e}"),
             }
