@@ -118,15 +118,73 @@ pub fn run(installer: &str, parent_pid: u32, target: Option<&str>) {
     // "file in use" failure the helper exists to avoid.
     crate::watchdog::hold_alive_mutex();
     wait_for_parent(parent_pid);
+    // An update must not hand back a desktop shortcut the user deleted. The
+    // installers cannot know: NSIS only learns it is upgrading when it is
+    // passed /UPDATE, and a major MSI upgrade installs every component again.
+    // Remember what was there, then undo anything that appeared.
+    let shortcuts = shortcut_paths();
+    let existed: Vec<bool> = shortcuts.iter().map(|p| p.exists()).collect();
     let ok = launch(&installer);
+    let dropped = drop_shortcuts_that_appeared(&shortcuts, &existed);
     crate::debug_log::qs_log(&format!(
-        "install helper: installer={installer} launched={ok}"
+        "install helper: installer={installer} launched={ok} shortcutsRemoved={dropped}"
     ));
     // Start Kestrel again either way. A failed install used to leave the user
     // with nothing at all: the app had quit and was still on the old version,
     // which is exactly what "退出但没更新" looks like from the outside.
     std::thread::sleep(Duration::from_millis(if ok { 1200 } else { 600 }));
     relaunch(target);
+}
+
+/// Every place an installer can leave a desktop shortcut: the all-users desktop
+/// for a per-machine package, the user's own for a per-user one, and a profile
+/// whose Desktop was redirected into OneDrive.
+fn shortcut_paths() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for var in ["PUBLIC", "USERPROFILE", "OneDrive"] {
+        let Some(base) = std::env::var_os(var) else {
+            continue;
+        };
+        let dir = PathBuf::from(base).join("Desktop");
+        if !dir.is_dir() {
+            continue;
+        }
+        let lnk = dir.join("Kestrel.lnk");
+        // A redirected profile leaves the old Desktop folder behind; counting
+        // the same path twice would only double the log line.
+        if !out.contains(&lnk) {
+            out.push(lnk);
+        }
+    }
+    out
+}
+
+/// Remove the shortcuts that were not there before the installer ran.
+///
+/// Deleting is the only part of this that can fail (the all-users desktop is
+/// not writable for a standard user), and a failure costs nothing: the state
+/// is then what it was before this change.
+fn drop_shortcuts_that_appeared(paths: &[PathBuf], existed: &[bool]) -> usize {
+    let mut dropped = 0;
+    for (path, existed) in paths.iter().zip(existed) {
+        if *existed || !path.exists() {
+            continue;
+        }
+        match std::fs::remove_file(path) {
+            Ok(()) => {
+                dropped += 1;
+                crate::debug_log::qs_log(&format!(
+                    "install helper: removed the desktop shortcut the installer added: {}",
+                    path.display()
+                ));
+            }
+            Err(e) => crate::debug_log::qs_log(&format!(
+                "install helper: could not remove {}: {e}",
+                path.display()
+            )),
+        }
+    }
+    dropped
 }
 
 /// Block until the given process is gone (or two minutes pass).
@@ -158,8 +216,10 @@ fn launch(installer: &str) -> bool {
     match ext.as_str() {
         "msi" => install_msi(installer),
         // Tauri's NSIS installer understands /S for a silent install, and a
-        // per-user install needs no elevation.
-        "exe" => run_waited(installer, "/S"),
+        // per-user install needs no elevation. /UPDATE marks it as an upgrade:
+        // without it the installer downloads WebView2 again and treats the run
+        // as a first install.
+        "exe" => run_waited(installer, "/S /UPDATE"),
         // A zip cannot be installed — show it in Explorer instead.
         _ => {
             shell::reveal(installer);
@@ -291,5 +351,67 @@ mod tests {
         assert!(stage_dir(4242)
             .to_string_lossy()
             .ends_with("kestrel-update-4242"));
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("kestrel-shortcut-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn removes_the_shortcut_the_installer_added() {
+        let dir = temp_dir("added");
+        let lnk = dir.join("Kestrel.lnk");
+        std::fs::write(&lnk, b"x").unwrap();
+
+        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[false]);
+        let still_there = lnk.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(dropped, 1);
+        assert!(!still_there, "a shortcut the user did not have must go");
+    }
+
+    #[test]
+    fn leaves_a_shortcut_that_was_already_there() {
+        let dir = temp_dir("kept");
+        let lnk = dir.join("Kestrel.lnk");
+        std::fs::write(&lnk, b"x").unwrap();
+
+        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[true]);
+        let still_there = lnk.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(dropped, 0);
+        assert!(
+            still_there,
+            "a shortcut that existed must survive the update"
+        );
+    }
+
+    #[test]
+    fn counts_nothing_when_the_installer_created_nothing() {
+        let dir = temp_dir("absent");
+        let lnk = dir.join("Kestrel.lnk");
+
+        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[false]);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(dropped, 0);
+    }
+
+    #[test]
+    fn only_surveys_known_desktops() {
+        let paths = shortcut_paths();
+        assert!(paths
+            .iter()
+            .all(|p| p.file_name().is_some_and(|name| name == "Kestrel.lnk")));
+        let mut unique = paths.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), paths.len(), "a path was listed twice");
     }
 }

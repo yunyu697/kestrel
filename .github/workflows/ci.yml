@@ -50,6 +50,9 @@ jobs:
       - name: Interface styles
         run: npm run test:styles
 
+      - name: Installer keeps the desktop state
+        run: npm run test:installer
+
       - name: Rust format
         working-directory: src-tauri
         run: cargo fmt --check
