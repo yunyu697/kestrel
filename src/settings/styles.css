@@ -106,20 +106,30 @@
    Content on a grouped background, each group one rounded container, rows
    divided by hairlines that start at the text column, controls as pills.
    ================================================================== */
+/* One number for the title bar, because the traffic lights are positioned
+   against the window and have to land on the same band as the title does. */
+[data-style="apple"] {
+  --title-h: 44px;
+}
 [data-style="apple"] .sb-title {
-  height: 42px;
+  height: var(--title-h);
   justify-content: center;
   padding: 0 14px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 95%, var(--text) 4%);
+  border-bottom: 0.5px solid var(--line);
 }
 [data-style="apple"] .traffic {
   display: flex;
   align-items: center;
   gap: 8px;
   -webkit-app-region: no-drag;
+  /* `.traffic` hangs off `.settings-root`, not off the title bar, so it needs
+     the band's height to centre itself in it — without `top`/`height` it sat
+     on the window's top edge with no margin at all. */
   position: absolute;
-  left: 16px;
+  top: 0;
+  left: 14px;
+  height: var(--title-h);
   z-index: 2;
 }
 [data-style="apple"] .traffic .tl {
@@ -161,17 +171,19 @@
   display: none;
 }
 [data-style="apple"] .sb-side {
-  width: 228px;
-  background: transparent;
-  border-right: 1px solid var(--border);
-  padding: 14px 10px;
+  width: 232px;
+  /* The sidebar is the tinted half and the content is plain: the design draws
+     it that way round, and it is how System Settings reads. */
+  background: color-mix(in srgb, var(--bg) 93%, var(--text) 5%);
+  border-right: 0.5px solid var(--line);
+  padding: 4px 10px 10px;
 }
 [data-style="apple"] .nav-group-label {
   font-size: var(--fs-caption);
   letter-spacing: 0.02em;
   text-transform: none;
   color: var(--text-3);
-  padding: 12px 10px 5px;
+  padding: 15px 10px 5px;
 }
 [data-style="apple"] .sb-nav-item {
   height: 32px;
@@ -189,7 +201,7 @@
 }
 [data-style="apple"] .sb-content {
   padding: 26px 34px 60px;
-  background: var(--bg-sunken);
+  background: var(--bg);
 }
 [data-style="apple"] .sb-pane h1 {
   font-size: calc(26px * var(--font-scale, 1));
@@ -247,7 +259,8 @@
   color: var(--text-2);
 }
 [data-style="apple"] .sb-footer {
-  background: var(--bg-sunken);
+  background: var(--bg);
+  border-top: 0.5px solid var(--line);
 }
 
 /* ==================================================================

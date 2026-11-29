@@ -128,6 +128,28 @@ assert.ok(
   "launcher.css 里又出现了写死的 --row-h，和 JS 里的数字会打架",
 );
 
+// ---- the traffic lights hang off the window, not off the title bar ----
+// `.traffic` is absolutely positioned inside `.settings-root`, so every offset
+// it leaves out falls back to the window edge. It shipped with no `top` once:
+// the three dots sat on the very top edge with no margin at all, while the
+// design sheet centres them in a 44px bar.
+const appleSlice = settingsCss.slice(settingsCss.indexOf('[data-style="apple"]'));
+const trafficCss = appleSlice.match(/\[data-style="apple"\]\s*\.traffic\s*\{([^}]*)\}/)?.[1];
+assert.ok(trafficCss, "Apple 的 .traffic 规则不见了");
+assert.ok(/\btop:\s*0/.test(trafficCss), "红绿灯没写 top，会贴在窗口上边缘");
+assert.ok(
+  /height:\s*var\(--title-h\)/.test(trafficCss),
+  "红绿灯的高度没有跟标题栏绑定，标题栏一改高度就再次偏心",
+);
+assert.ok(
+  /\[data-style="apple"\] \.sb-title \{[^}]*height:\s*var\(--title-h\)/.test(settingsCss),
+  "标题栏高度没走 --title-h，圆点与标题各走各的",
+);
+assert.ok(
+  /\[data-style="apple"\] \{\s*--title-h:\s*\d+px/.test(settingsCss),
+  "--title-h 没有在 apple 上声明，两边都解析不到这个值",
+);
+
 // ---- every style is described in every language ----
 for (const id of IDS) {
   const block = stylesTs.slice(stylesTs.indexOf(`id: "${id}"`));
