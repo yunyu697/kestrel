@@ -63,6 +63,8 @@ export interface CustomCommand {
 export interface Settings {
   launchAtStartup: boolean;
   startMinimized: boolean;
+  /** Desktop shortcut switch; mirrors whether the icon is on the desktop. */
+  desktopShortcut: boolean;
   closeAfterOpen: boolean;
   clearQueryOnHide: boolean;
   rememberLastQuery: boolean;

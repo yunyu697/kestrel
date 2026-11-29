@@ -137,6 +137,15 @@ impl AppState {
         if settings.favorites.len() != before {
             settings_changed = true;
         }
+        // The desktop-shortcut switch describes what is on the desktop, so the
+        // desktop is the authority: an icon deleted outside Kestrel must not
+        // come back on the next update, and one that is there must not show as
+        // off. Installers from before this switch leave the field unset.
+        let shortcut = crate::win::shortcut::exists();
+        if settings.desktop_shortcut != Some(shortcut) {
+            settings.desktop_shortcut = Some(shortcut);
+            settings_changed = true;
+        }
         if settings_changed {
             save_json(&paths.settings(), &settings);
         }

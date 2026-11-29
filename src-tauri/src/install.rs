@@ -22,13 +22,20 @@ use std::time::Duration;
 /// from `C:\Program Files\Kestrel` prevented the installer from replacing
 /// `kestrel.exe` — silently, because MSI has no FilesInUse dialog in a quiet
 /// install.
-pub fn spawn_helper(installer: &str) -> bool {
+pub fn spawn_helper(installer: &str, shortcut: Option<bool>) -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
     let pid = std::process::id();
+    // The shortcut preference travels as an argument: this helper is a plain
+    // copy in temp and never loads the app's settings itself.
+    let shortcut_arg = match shortcut {
+        Some(true) => " --shortcut 1",
+        Some(false) => " --shortcut 0",
+        None => "",
+    };
     let args = format!(
-        "--install \"{installer}\" --parent {pid} --exe \"{}\"",
+        "--install \"{installer}\" --parent {pid} --exe \"{}\"{shortcut_arg}",
         exe.display()
     );
     if let Some(staged) = stage_copy(&exe, pid) {
@@ -110,7 +117,7 @@ fn native_path(path: &str) -> String {
 /// to be passed in because this process no longer lives there — asking
 /// `current_exe()` after staging would relaunch the staged copy in temp
 /// instead of the installed one.
-pub fn run(installer: &str, parent_pid: u32, target: Option<&str>) {
+pub fn run(installer: &str, parent_pid: u32, target: Option<&str>, shortcut: Option<bool>) {
     let installer = native_path(installer);
     // Hold the watchdog's alive mutex while the installer runs. Otherwise the
     // watchdog sees "no Kestrel running" in the gap between our exit and the
@@ -118,16 +125,19 @@ pub fn run(installer: &str, parent_pid: u32, target: Option<&str>) {
     // "file in use" failure the helper exists to avoid.
     crate::watchdog::hold_alive_mutex();
     wait_for_parent(parent_pid);
-    // An update must not hand back a desktop shortcut the user deleted. The
-    // installers cannot know: NSIS only learns it is upgrading when it is
-    // passed /UPDATE, and a major MSI upgrade installs every component again.
-    // Remember what was there, then undo anything that appeared.
-    let shortcuts = shortcut_paths();
-    let existed: Vec<bool> = shortcuts.iter().map(|p| p.exists()).collect();
+    // Both installers create a desktop shortcut whenever they believe they are
+    // installing for the first time, which is every update unless told
+    // otherwise. The setting decides what should be there afterwards; without
+    // it (an install from before the switch existed) the state the user had
+    // is preserved instead.
+    let before: Vec<bool> = crate::win::shortcut::paths()
+        .iter()
+        .map(|p| p.exists())
+        .collect();
     let ok = launch(&installer);
-    let dropped = drop_shortcuts_that_appeared(&shortcuts, &existed);
+    let shortcut_note = settle_shortcuts(shortcut, &before, target);
     crate::debug_log::qs_log(&format!(
-        "install helper: installer={installer} launched={ok} shortcutsRemoved={dropped}"
+        "install helper: installer={installer} launched={ok} shortcut={shortcut:?} {shortcut_note}"
     ));
     // Start Kestrel again either way. A failed install used to leave the user
     // with nothing at all: the app had quit and was still on the old version,
@@ -136,34 +146,43 @@ pub fn run(installer: &str, parent_pid: u32, target: Option<&str>) {
     relaunch(target);
 }
 
-/// Every place an installer can leave a desktop shortcut: the all-users desktop
-/// for a per-machine package, the user's own for a per-user one, and a profile
-/// whose Desktop was redirected into OneDrive.
-fn shortcut_paths() -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
-    for var in ["PUBLIC", "USERPROFILE", "OneDrive"] {
-        let Some(base) = std::env::var_os(var) else {
-            continue;
-        };
-        let dir = PathBuf::from(base).join("Desktop");
-        if !dir.is_dir() {
-            continue;
+/// Leave the desktop in the state the switch describes.
+///
+/// `wanted` is the stored preference, captured before the installer ran:
+///
+/// - `Some(true)` — an icon belongs there, so one the installer failed to
+///   create is written now;
+/// - `Some(false)` — the switch is off, so anything the installer added goes;
+/// - `None` — the preference is unknown (settings unreadable), and the best
+///   available guess is "what the user had".
+fn settle_shortcuts(wanted: Option<bool>, before: &[bool], target: Option<&str>) -> String {
+    match wanted {
+        Some(true) => {
+            if crate::win::shortcut::exists() {
+                return "kept".into();
+            }
+            match crate::win::shortcut::create(target.map(Path::new)) {
+                Ok(path) => format!("created {}", path.display()),
+                Err(e) => format!("create failed: {e}"),
+            }
         }
-        let lnk = dir.join("Kestrel.lnk");
-        // A redirected profile leaves the old Desktop folder behind; counting
-        // the same path twice would only double the log line.
-        if !out.contains(&lnk) {
-            out.push(lnk);
-        }
+        Some(false) => match crate::win::shortcut::remove() {
+            Ok(n) => format!("removed {n}"),
+            Err(e) => format!("remove failed: {e}"),
+        },
+        None => format!(
+            "removed {} without a preference",
+            drop_shortcuts_that_appeared(&crate::win::shortcut::paths(), before)
+        ),
     }
-    out
 }
 
 /// Remove the shortcuts that were not there before the installer ran.
 ///
-/// Deleting is the only part of this that can fail (the all-users desktop is
-/// not writable for a standard user), and a failure costs nothing: the state
-/// is then what it was before this change.
+/// Only used when the preference is unknown. Deleting is the only part of this
+/// that can fail (the all-users desktop is not writable for a standard user),
+/// and a failure costs nothing: the state is then what it was before this
+/// change.
 fn drop_shortcuts_that_appeared(paths: &[PathBuf], existed: &[bool]) -> usize {
     let mut dropped = 0;
     for (path, existed) in paths.iter().zip(existed) {
@@ -401,17 +420,5 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         assert_eq!(dropped, 0);
-    }
-
-    #[test]
-    fn only_surveys_known_desktops() {
-        let paths = shortcut_paths();
-        assert!(paths
-            .iter()
-            .all(|p| p.file_name().is_some_and(|name| name == "Kestrel.lnk")));
-        let mut unique = paths.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), paths.len(), "a path was listed twice");
     }
 }

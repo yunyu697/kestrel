@@ -11,8 +11,11 @@
 //      template's own $NoShortcutMode switch;
 //   2. the vendored template leaves the finish page checkbox clear and makes
 //      CreateOrUpdateDesktopShortcut return early;
-//   3. the install helper undoes a shortcut that appeared during the update,
-//      which covers the MSI path where no hook exists.
+//   3. the install helper leaves the desktop the way the settings switch
+//      describes, which covers the MSI path where no hook exists.
+//
+// The switch itself lives in win::shortcut; without the checks below a Tauri
+// upgrade or a careless refactor can leave an installer that ignores it.
 //
 //   esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm \
 //     --outfile=.tmp/installer-test.mjs
@@ -107,6 +110,33 @@ assert.ok(
   "静默安装 NSIS 时必须带 /UPDATE，否则它按首次安装处理",
 );
 
+// ---- the settings switch decides, not the installer ----
+
+const shortcutRs = read("../src-tauri/src/win/shortcut.rs");
+for (const fn of ["pub fn create(", "pub fn remove(", "pub fn exists("]) {
+  assert.ok(shortcutRs.includes(fn), `桌面快捷方式模块缺少 ${fn}`);
+}
+assert.ok(
+  installRs.includes("settle_shortcuts"),
+  "安装助手没有按开关决定桌面快捷方式的去留",
+);
+assert.ok(
+  installRs.includes("--shortcut"),
+  "启动助手时没有把开关状态传过去，助手只能猜",
+);
+assert.ok(
+  read("../src-tauri/src/lib.rs").includes('a == "--shortcut"'),
+  "助手模式没有解析 --shortcut 参数",
+);
+assert.ok(
+  read("../src-tauri/src/commands/settings.rs").includes("set_desktop_shortcut"),
+  "设置里没有可以改变桌面快捷方式状态的命令",
+);
+assert.ok(
+  read("../src-tauri/src/state.rs").includes("win::shortcut::exists()"),
+  "启动时没有按桌面的实际情况校准开关",
+);
+
 console.log(
-  "installer: 更新不会重建用户删掉的桌面快捷方式；完成页复选框显示真实状态",
+  "installer: 更新按开关处理桌面快捷方式；没有开关时保留用户原有的状态",
 );

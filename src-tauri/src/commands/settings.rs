@@ -272,6 +272,34 @@ pub fn open_settings_window(app: AppHandle) {
     crate::ui::open_settings(&app);
 }
 
+/// Create or remove the desktop shortcut.
+///
+/// The switch is backed by the file, not by a flag: when the write fails the
+/// preference is left as it was, otherwise the next update would "restore" an
+/// icon that is not there.
+#[tauri::command]
+pub fn set_desktop_shortcut(state: State<'_, Arc<AppState>>, enabled: bool) -> bool {
+    let outcome = if enabled {
+        crate::win::shortcut::create(None).map(|_| ())
+    } else {
+        crate::win::shortcut::remove().map(|_| ())
+    };
+    match outcome {
+        Ok(()) => {
+            state.settings.write().desktop_shortcut = Some(enabled);
+            state.save_settings();
+            true
+        }
+        Err(e) => {
+            crate::debug_log::qs_log(&format!(
+                "shortcut: {} failed: {e}",
+                if enabled { "create" } else { "remove" }
+            ));
+            false
+        }
+    }
+}
+
 /// Whether the current process holds an elevated (administrator) token.
 #[tauri::command]
 pub fn is_elevated() -> bool {

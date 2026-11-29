@@ -63,6 +63,10 @@ export const api = {
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
   resetSettings: () => call<Settings>("reset_settings"),
   applyHotkey: (accelerator: string) => call<boolean>("apply_hotkey", { accelerator }),
+  /** Create or delete the desktop shortcut; false = the file could not be
+   *  written or removed, so the switch must not move. */
+  setDesktopShortcut: (enabled: boolean) =>
+    call<boolean>("set_desktop_shortcut", { enabled }),
   buildInfo: () => call<BuildInfo>("build_info"),
   /** Network probe on the Rust side; `rangeBytes` asks for a partial body. */
   httpProbe: (url: string, timeoutMs?: number, rangeBytes?: number) =>

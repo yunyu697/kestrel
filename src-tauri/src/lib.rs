@@ -87,7 +87,18 @@ pub fn run() {
             .position(|a| a == "--exe")
             .and_then(|i| args.get(i + 1))
             .cloned();
-        install::run(&path, parent, target.as_deref());
+        // The desktop-shortcut switch, as it was when the update started. It
+        // has to come from the caller: this copy never loads settings.json.
+        let shortcut = args
+            .iter()
+            .position(|a| a == "--shortcut")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| match v.as_str() {
+                "1" => Some(true),
+                "0" => Some(false),
+                _ => None,
+            });
+        install::run(&path, parent, target.as_deref(), shortcut);
         return;
     }
     // A self-relaunch (elevation change) is the one copy that may start while
@@ -363,6 +374,7 @@ pub fn run() {
             commands::settings::open_settings_window,
             commands::settings::is_elevated,
             commands::settings::set_run_as_admin,
+            commands::settings::set_desktop_shortcut,
             commands::settings::hide_launcher_window,
             commands::settings::show_launcher_window,
             commands::settings::set_always_on_top,

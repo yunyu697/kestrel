@@ -213,6 +213,11 @@ pub struct Settings {
     // ---- general ----
     pub launch_at_startup: bool,
     pub start_minimized: bool,
+    /// Desktop shortcut switch. `None` until it has been reconciled with what
+    /// is on disk (an install from before the switch existed); see
+    /// `AppState::new`.
+    #[serde(default)]
+    pub desktop_shortcut: Option<bool>,
     pub close_after_open: bool,
     pub clear_query_on_hide: bool,
     pub remember_last_query: bool,
@@ -316,6 +321,7 @@ impl Default for Settings {
         Self {
             launch_at_startup: false,
             start_minimized: false,
+            desktop_shortcut: None,
             close_after_open: true,
             clear_query_on_hide: true,
             remember_last_query: false,

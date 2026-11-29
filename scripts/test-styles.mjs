@@ -150,6 +150,23 @@ assert.ok(
   "--title-h 没有在 apple 上声明，两边都解析不到这个值",
 );
 
+// Only the close dot is left: the window is fixed in size, so a yellow and a
+// green circle would be decoration that looks clickable, and a bare red dot
+// reads as a status light rather than the control that closes the window.
+const settingsTsx = read("../src/settings/Settings.tsx");
+assert.equal(
+  (settingsTsx.match(/<div className="traffic">[\s\S]*?<\/div>/)?.[0].match(/className="tl"/g) ?? [])
+    .length,
+  1,
+  "红绿灯里又出现了多余的点：设置窗口没有最小化与最大化",
+);
+assert.ok(
+  /\[data-style="apple"\] \.traffic \.tl\[data-tl="close"\]::before \{[^}]*linear-gradient/.test(
+    settingsCss,
+  ),
+  "关闭圆点里没有画叉，只剩一个纯色圆，看着像状态灯",
+);
+
 // ---- every style is described in every language ----
 for (const id of IDS) {
   const block = stylesTs.slice(stylesTs.indexOf(`id: "${id}"`));

@@ -245,12 +245,13 @@ pub fn update_cancel(id: String) -> bool {
 /// Hand the downloaded installer over to a detached helper that waits for
 /// this process to exit and then runs it.
 #[tauri::command]
-pub fn update_install(path: String) -> bool {
+pub fn update_install(state: tauri::State<'_, Arc<crate::state::AppState>>, path: String) -> bool {
     let path = path.trim();
     if path.is_empty() {
         return false;
     }
-    crate::install::spawn_helper(path)
+    let shortcut = state.settings.read().desktop_shortcut;
+    crate::install::spawn_helper(path, shortcut)
 }
 
 /// Show a downloaded installer in Explorer.

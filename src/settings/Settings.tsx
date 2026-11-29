@@ -190,12 +190,12 @@ export default function Settings() {
 
   return (
     <div className="settings-root">
-      {/* Apple draws traffic lights instead of a close button; the red one is
-          the close control, so the behaviour survives the different chrome. */}
+      {/* Apple draws a traffic light instead of a title-bar close button. Only
+          the red one is kept: the settings window cannot be minimised or
+          resized, and two dead circles next to a live one invite the wrong
+          click. */}
       <div className="traffic">
         <button className="tl" data-tl="close" title={t("关闭")} onClick={() => getCurrentWindow().hide()} />
-        <span className="tl" data-tl="min" aria-hidden="true" />
-        <span className="tl" data-tl="max" aria-hidden="true" />
       </div>
 
       <div className="sb-title" data-tauri-drag-region>
@@ -457,6 +457,26 @@ function GeneralPane({
           </Row>
           <Row label={t("启动后最小化")} desc={t("启动时不弹出启动器")}>
             <Toggle on={s.startMinimized} onChange={(v) => update("startMinimized", v)} />
+          </Row>
+          <Row
+            label={t("桌面快捷方式")}
+            desc={t("在桌面保留 Kestrel 图标；更新时按此开关保留或清除")}
+          >
+            <Toggle
+              on={s.desktopShortcut === true}
+              onChange={async (v) => {
+                const ok = await api.setDesktopShortcut(v).catch(() => false);
+                if (ok) {
+                  update("desktopShortcut", v);
+                  return;
+                }
+                flash(
+                  v
+                    ? t("无法创建桌面快捷方式，请检查桌面文件夹的写入权限")
+                    : t("无法删除桌面快捷方式，请检查该文件的权限"),
+                );
+              }}
+            />
           </Row>
           <Row
             label={t("安装为服务")}

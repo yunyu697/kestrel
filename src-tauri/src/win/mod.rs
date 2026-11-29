@@ -430,6 +430,7 @@ pub mod icon;
 pub mod monitor;
 pub mod reg;
 pub mod shell;
+pub mod shortcut;
 pub mod tree;
 pub mod window;
 
