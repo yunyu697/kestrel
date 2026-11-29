@@ -221,7 +221,18 @@ pub fn run() {
                         // takes minutes, so it cannot run on every start —
                         // reconcile once the snapshot is this old instead. The
                         // window keeps using the cached index while it runs.
-                        let age = chrono::Local::now().timestamp() - *st.index.last_built.read();
+                        //
+                        // The reference is the file's own mtime, because the
+                        // watcher rewrites it too: a session that ran for three
+                        // days has a current index and an old `last_built`, and
+                        // comparing against the latter would rescan for nothing.
+                        let written = std::fs::metadata(st.paths.index())
+                            .and_then(|m| m.modified())
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(*st.index.last_built.read());
+                        let age = chrono::Local::now().timestamp() - written;
                         if age > 24 * 3600 {
                             debug_log::qs_log(&format!(
                                 "index: cache is {age}s old, reconciling in the background"
