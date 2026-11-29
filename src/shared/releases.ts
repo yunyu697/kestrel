@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.3",
+    date: "2026-11-29",
+    title: {
+      zh: "桌面快捷方式可以自行开关",
+      en: "The desktop shortcut answers to a switch",
+      ja: "デスクトップショートカットを切り替え可能に",
+      es: "El acceso directo del escritorio tiene su propio interruptor",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "常规设置新增「桌面快捷方式」开关，桌面图标可随时创建或移除",
+          en: "General settings gains a desktop-shortcut switch that creates or removes the icon",
+          ja: "一般設定に「デスクトップショートカット」スイッチが加わり、アイコンをいつでも作成・削除できます",
+          es: "Ajustes generales añade un interruptor que crea o elimina el icono del escritorio",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "更新与安装按开关处理桌面图标，关闭后不会再凭空出现",
+          en: "Updates and installs follow the switch instead of dropping an icon back on the desktop",
+          ja: "更新・インストール時もスイッチに従い、オフならアイコンが復活しません",
+          es: "Las actualizaciones respetan el interruptor y no devuelven el icono por su cuenta",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "Apple 风格设置窗口只保留关闭圆点，圆点内画出叉号",
+          en: "The Apple style settings window keeps only the close dot, now with a cross inside",
+          ja: "Apple スタイルの設定画面は閉じるボタンだけになり、丸の中に×が入ります",
+          es: "La ventana de ajustes estilo Apple conserva solo el punto de cerrar, ahora con una cruz dentro",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.2",
     date: "2026-11-29",
     title: {
