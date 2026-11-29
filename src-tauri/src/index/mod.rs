@@ -200,6 +200,20 @@ impl Index {
         self.store.read().entries.len()
     }
 
+    /// Modification time the index holds for a path, if it knows the path.
+    ///
+    /// The watcher compares it with the disk: a directory is re-walked when
+    /// the index has never seen it *or* when the directory itself changed
+    /// since it was indexed. The second half matters because a `Modify` event
+    /// fires for the parent whenever anything inside changes — re-walking on
+    /// every one of those would turn a build directory into a permanent busy
+    /// loop, while ignoring them would keep a subtree the index never finished
+    /// (an old cache, a folder that lost events) stale forever.
+    pub fn mtime_of(&self, path: &str) -> Option<i64> {
+        let store = self.store.read();
+        store.by_path.get(path).map(|&i| store.entries[i].mtime)
+    }
+
     pub fn replace(&self, entries: Vec<Entry>, roots: Vec<String>) {
         let mut map = HashMap::with_capacity(entries.len());
         for (i, e) in entries.iter().enumerate() {
@@ -408,6 +422,28 @@ pub fn pinyin_fields(name: &str) -> (String, String) {
 
 pub fn make_entry(path: &Path) -> Option<Entry> {
     make_entry_with(path, None)
+}
+
+/// Whether the walker's "skip hidden" would have passed this entry by.
+///
+/// The watcher sees a path, not a walker decision, so it has to ask the same
+/// question itself — otherwise a dot-folder created at runtime slips into an
+/// index that was built with hidden files switched off.
+pub(crate) fn is_hidden(meta: &std::fs::Metadata, path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+        let _ = path;
+        meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        path.file_name()
+            .map(|n| n.to_string_lossy().starts_with('.'))
+            .unwrap_or(false)
+    }
 }
 
 /// Build an index entry. `meta` comes from the walker when available to avoid

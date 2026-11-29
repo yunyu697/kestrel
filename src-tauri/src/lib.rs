@@ -215,6 +215,19 @@ pub fn run() {
                             "index://done",
                             serde_json::json!({ "count": st.index.count(), "ms": 0 }),
                         );
+                        // A cache only knows what existed when it was written:
+                        // the watcher was not running for anything created
+                        // while the app was closed. A full walk of this machine
+                        // takes minutes, so it cannot run on every start —
+                        // reconcile once the snapshot is this old instead. The
+                        // window keeps using the cached index while it runs.
+                        let age = chrono::Local::now().timestamp() - *st.index.last_built.read();
+                        if age > 24 * 3600 {
+                            debug_log::qs_log(&format!(
+                                "index: cache is {age}s old, reconciling in the background"
+                            ));
+                            commands::index::spawn_rebuild(h.clone(), st.clone());
+                        }
                     }
                 });
             }
@@ -362,7 +375,7 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Kestrel")
-        .run(|_app, event| {
+        .run(|app, event| {
             // A tray app must survive "all windows closed": during startup a
             // failed window creation momentarily leaves zero windows, and the
             // implicit exit would kill the retry loop before it can recover.
@@ -371,10 +384,24 @@ pub fn run() {
             // `app.exit(n)` (tray Quit, elevation restart) carries a code and
             // must be allowed through — preventing it left the process alive
             // forever with no window.
-            if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
-                if code.is_none() {
-                    api.prevent_exit();
+            match &event {
+                tauri::RunEvent::ExitRequested { code, api, .. } => {
+                    if code.is_none() {
+                        api.prevent_exit();
+                    }
                 }
+                // The debounced save runs every twenty seconds; a quit can land
+                // in between and would lose whatever the watcher just learned.
+                // The persisted file is the only thing the next start has to
+                // go on.
+                tauri::RunEvent::Exit => {
+                    if let Some(state) = app.try_state::<Arc<AppState>>() {
+                        if let Some(w) = state.watcher.lock().as_ref() {
+                            w.flush(&state.index, &state.paths.index());
+                        }
+                    }
+                }
+                _ => {}
             }
         });
 }

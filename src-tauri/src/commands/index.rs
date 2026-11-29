@@ -41,6 +41,8 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
         state.index.clone(),
         settings.indexed_drives.clone(),
         settings.exclude_dirs.clone(),
+        settings.index_hidden_files,
+        state.paths.index(),
         move || {
             let _ = app_handle.emit("index://overflow", ());
             let _ = st;

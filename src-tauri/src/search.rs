@@ -568,7 +568,13 @@ mod tests {
         println!("loaded {} entries in {:?}", index.count(), t0.elapsed());
 
         let usage = HashMap::new();
-        for raw in [
+        // Ad-hoc probes for investigating a "cannot find X" report:
+        //   KESTREL_QUERY="foo,bar" cargo test --lib smoke_against_a_real_index \
+        //     -- --ignored --nocapture
+        let extra: Vec<String> = std::env::var("KESTREL_QUERY")
+            .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+            .unwrap_or_default();
+        let queries: Vec<String> = [
             "a",
             "report",
             "会议",
@@ -576,7 +582,13 @@ mod tests {
             "in:downloads",
             "ext:rs log",
             "设置",
-        ] {
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .chain(extra)
+        .collect();
+        for raw in queries {
+            let raw = raw.as_str();
             let q = parse(raw);
             let scorer = Scorer {
                 query: &q,

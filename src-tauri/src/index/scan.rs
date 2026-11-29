@@ -46,6 +46,16 @@ fn is_excluded(path: &str, excludes: &[Exclude]) -> bool {
     })
 }
 
+/// The same exclusion rules, for a single path.
+///
+/// The watcher used to compare prefixes only, so a component exclude such as
+/// `node_modules` was honoured by the full scan and ignored by everything the
+/// watcher added later — the index slowly filled with exactly what the user
+/// asked to keep out. One implementation now serves both.
+pub(crate) fn path_is_excluded(path: &str, excludes: &[String]) -> bool {
+    is_excluded(path, &build_excludes(excludes))
+}
+
 /// How many walked items to skip between two progress reports.
 ///
 /// Every report takes the sink lock and writes the shared counter, so it must
@@ -62,15 +72,52 @@ pub fn scan<F>(
 where
     F: Fn(usize, &str) + Sync,
 {
-    scan_with_stride(opts, cancel, counter, progress, PROGRESS_STRIDE)
+    walk(opts, cancel, counter, progress, PROGRESS_STRIDE, true)
 }
 
-fn scan_with_stride<F>(
+/// Entries for one directory and everything under it.
+///
+/// Filesystem notifications name the directory that was created, moved in or
+/// recreated — never the tree below it. Indexing only that one path therefore
+/// leaves the subtree invisible, which is how a folder can be missing from the
+/// index while its parent is found: the parent is re-upserted, the children
+/// were deleted along with the old tree and never come back. This walk is what
+/// turns a directory event back into a complete subtree.
+///
+/// Returns `None` when the subtree is larger than `budget`, so the caller can
+/// fall back to a full rebuild instead of installing a half-indexed tree.
+pub(crate) fn scan_subtree(
+    path: &str,
+    excludes: &[String],
+    include_hidden: bool,
+    budget: usize,
+) -> Option<Vec<Entry>> {
+    let roots = [path.to_string()];
+    let opts = ScanOptions {
+        roots: &roots,
+        excludes,
+        include_hidden,
+    };
+    let cancel = AtomicBool::new(false);
+    let counter = AtomicUsize::new(0);
+    // Serial on purpose: this runs once per directory event, and creating a
+    // rayon pool per event costs more than walking a handful of entries.
+    // `usize::MAX` never divides the seen-counter, so no progress is reported
+    // and the 2.5M safety cap cannot fire: the budget below is the limit here.
+    let entries = walk(&opts, &cancel, &counter, |_, _| {}, usize::MAX, false);
+    if entries.len() > budget {
+        return None;
+    }
+    Some(entries)
+}
+
+fn walk<F>(
     opts: &ScanOptions,
     cancel: &AtomicBool,
     counter: &AtomicUsize,
     progress: F,
     stride: usize,
+    parallel: bool,
 ) -> Vec<Entry>
 where
     F: Fn(usize, &str) + Sync,
@@ -100,7 +147,12 @@ where
             // directory) into the index — pure bloat.
             .skip_hidden(!opts.include_hidden)
             // Dedicated pool; rayon treats 0 threads as "use all cores".
-            .parallelism(jwalk::Parallelism::RayonNewPool(0))
+            // A subtree walk stays serial.
+            .parallelism(if parallel {
+                jwalk::Parallelism::RayonNewPool(0)
+            } else {
+                jwalk::Parallelism::Serial
+            })
             // Build index entries on the parallel worker threads — metadata,
             // pinyin and string allocation are the expensive part and must
             // not run serially in the consumer loop.
@@ -209,7 +261,7 @@ mod tests {
 
         // A small stride keeps the test to a few dozen files while hitting the
         // exact same reporting branch production uses.
-        let entries = scan_with_stride(
+        let entries = walk(
             &opts,
             &cancel,
             &counter,
@@ -223,6 +275,7 @@ mod tests {
                 }
             },
             8,
+            true,
         );
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -257,5 +310,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(entries.is_empty());
         assert_eq!(counter.load(Ordering::Relaxed), 0);
+    }
+
+    /// How long a full walk of this machine actually takes, so the startup
+    /// policy can be chosen against a number instead of a guess.
+    ///
+    /// ```text
+    /// KESTREL_SCAN_ROOTS="C:\;D:\" cargo test --lib walk_the_whole_machine \
+    ///   -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "walks whole drives; run manually with KESTREL_SCAN_ROOTS"]
+    fn walk_the_whole_machine() {
+        let raw = match std::env::var("KESTREL_SCAN_ROOTS") {
+            Ok(v) => v,
+            Err(_) => return,
+        };
+        let roots: Vec<String> = raw
+            .split(';')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let counter = AtomicUsize::new(0);
+        let cancel = AtomicBool::new(false);
+        let opts = ScanOptions {
+            roots: &roots,
+            excludes: &[],
+            include_hidden: false,
+        };
+        let t = std::time::Instant::now();
+        let entries = scan(&opts, &cancel, &counter, |_, _| {});
+        println!("{} entries in {:?}", entries.len(), t.elapsed());
     }
 }

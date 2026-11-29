@@ -1,35 +1,60 @@
 //! Filesystem watcher -> incremental index maintenance.
 
-use super::{make_entry, Index};
+use super::{make_entry, scan, Index};
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// How many entries a single directory event may pull in before the cheap
+/// path gives up and asks for a full rebuild. Big enough for the usual
+/// "an app rewrote its config tree" case, small enough that a mistaken root
+/// event cannot make the watcher walk a whole drive.
+const SUBTREE_BUDGET: usize = 20_000;
+
+/// Seconds of quiet before the in-memory index is written back to disk.
+///
+/// Without this the persisted file only ever held the last *full* scan, so a
+/// restart silently reverted to a snapshot that could be weeks old — the very
+/// state that makes "search cannot find X" come back.
+const SAVE_QUIET: Duration = Duration::from_secs(20);
 
 pub struct WatcherHandle {
     /// Held so the watcher stays alive for as long as the handle exists.
     /// Dropping it stops the filesystem notifications.
     #[allow(dead_code)]
     pub watcher: Mutex<notify::RecommendedWatcher>,
-    pub paused: Arc<std::sync::atomic::AtomicBool>,
+    pub paused: Arc<AtomicBool>,
+    /// Set by the event thread once the index has moved past the persisted
+    /// file; the saver thread clears it after writing.
+    dirty: Arc<AtomicBool>,
 }
 
-fn excluded(path: &str, excludes: &[String]) -> bool {
-    let lower = path.to_lowercase();
-    excludes.iter().any(|e| {
-        let e = e.trim_end_matches('\\').to_lowercase();
-        !e.is_empty() && (lower == e || lower.starts_with(&format!("{e}\\")))
-    })
+impl WatcherHandle {
+    /// Persist the index if it has changed since the last save.
+    ///
+    /// Called on exit so an ungraceful shutdown still keeps what the watcher
+    /// learned (the debounced save may have been seconds away).
+    pub fn flush(&self, index: &Index, file: &Path) {
+        if self.dirty.swap(false, Ordering::Relaxed) {
+            if let Err(e) = super::save(index, file) {
+                crate::debug_log::qs_log(&format!("index: flush on exit failed: {e}"));
+            }
+        }
+    }
 }
 
 pub fn start(
     index: Arc<Index>,
     roots: Vec<String>,
     excludes: Vec<String>,
-    on_overflow: impl Fn() + Send + 'static,
+    include_hidden: bool,
+    save_path: PathBuf,
+    on_overflow: impl Fn() + Send + Clone + 'static,
 ) -> Option<WatcherHandle> {
     let (tx, rx) = channel::<notify::Result<Event>>();
     let mut watcher = notify::recommended_watcher(move |res| {
@@ -44,9 +69,38 @@ pub fn start(
         }
     }
 
-    let paused = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let paused = Arc::new(AtomicBool::new(false));
     let paused_thread = paused.clone();
+    let dirty = Arc::new(AtomicBool::new(false));
+    let dirty_thread = dirty.clone();
 
+    // Debounced write-back. Keeping this off the event thread matters: saving
+    // compresses the whole index and would stall notifications for seconds.
+    {
+        let index = index.clone();
+        let paused = paused.clone();
+        let dirty = dirty.clone();
+        std::thread::Builder::new()
+            .name("kestrel-index-save".into())
+            .spawn(move || loop {
+                std::thread::sleep(SAVE_QUIET);
+                if !dirty.swap(false, Ordering::Relaxed) {
+                    continue;
+                }
+                // A rebuild will write its own snapshot; saving the old store
+                // here would only fight it.
+                if paused.load(Ordering::Relaxed) {
+                    dirty.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                if let Err(e) = super::save(&index, &save_path) {
+                    crate::debug_log::qs_log(&format!("index: background save failed: {e}"));
+                }
+            })
+            .ok()?;
+    }
+
+    let overflow_for_events = on_overflow.clone();
     std::thread::Builder::new()
         .name("kestrel-watch".into())
         .spawn(move || {
@@ -54,20 +108,20 @@ pub fn start(
             loop {
                 match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(Ok(event)) => {
-                        if paused_thread.load(std::sync::atomic::Ordering::Relaxed) {
+                        if paused_thread.load(Ordering::Relaxed) {
                             continue;
                         }
                         match event.kind {
                             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) => {
                                 for p in event.paths {
                                     let s = p.to_string_lossy().to_string();
-                                    if !excluded(&s, &excludes) {
+                                    if !scan::path_is_excluded(&s, &excludes) {
                                         pending.insert(p);
                                     }
                                 }
                                 if pending.len() > 4000 {
                                     pending.clear();
-                                    on_overflow();
+                                    overflow_for_events();
                                 }
                             }
                             EventKind::Other => {}
@@ -76,7 +130,7 @@ pub fn start(
                     }
                     Ok(Err(_)) => {
                         // Buffer overflow or watch error: ask for a full rebuild.
-                        on_overflow();
+                        overflow_for_events();
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         if pending.is_empty() {
@@ -85,12 +139,72 @@ pub fn start(
                         let batch: Vec<PathBuf> = pending.drain().collect();
                         for p in batch {
                             let s = p.to_string_lossy().to_string();
-                            if p.exists() {
-                                if let Some(e) = make_entry(&p) {
-                                    index.upsert(e);
-                                }
-                            } else {
+                            if !p.exists() {
                                 index.remove_path(&s);
+                                dirty_thread.store(true, Ordering::Relaxed);
+                                continue;
+                            }
+                            // The walker skips hidden entries when the setting
+                            // is off; the watcher has to reach the same
+                            // verdict on its own, or hidden paths creep in.
+                            if !include_hidden {
+                                let hidden = std::fs::symlink_metadata(&p)
+                                    .map(|m| super::is_hidden(&m, &p))
+                                    .unwrap_or(false);
+                                if hidden {
+                                    continue;
+                                }
+                            }
+                            // A directory notification describes the directory
+                            // only. Anything it now contains has to be walked,
+                            // or a tree that was deleted and recreated (or
+                            // moved in whole) never comes back into the index.
+                            //
+                            // Only for directories the index does not know:
+                            // `Modify` fires for the parent whenever a file
+                            // inside changes, and re-walking a build tree on
+                            // every write would keep the disk busy forever.
+                            if p.is_dir() {
+                                let disk = std::fs::symlink_metadata(&p)
+                                    .ok()
+                                    .and_then(|m| m.modified().ok())
+                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                    .map(|d| d.as_secs() as i64);
+                                let stale = match index.mtime_of(&s) {
+                                    // MSRV is 1.77: `Option::is_none_or` is newer, so spell it out.
+                                    Some(indexed) => match disk {
+                                        Some(d) => d > indexed,
+                                        None => true,
+                                    },
+                                    None => true,
+                                };
+                                if !stale {
+                                    continue;
+                                }
+                                match scan::scan_subtree(
+                                    &s,
+                                    &excludes,
+                                    include_hidden,
+                                    SUBTREE_BUDGET,
+                                ) {
+                                    Some(entries) => {
+                                        for e in entries {
+                                            index.upsert(e);
+                                        }
+                                        if let Some(dir) = make_entry(&p) {
+                                            index.upsert(dir);
+                                        }
+                                        dirty_thread.store(true, Ordering::Relaxed);
+                                    }
+                                    None => {
+                                        // Too large to index piecemeal: the
+                                        // only honest answer is a full rebuild.
+                                        overflow_for_events();
+                                    }
+                                }
+                            } else if let Some(e) = make_entry(&p) {
+                                index.upsert(e);
+                                dirty_thread.store(true, Ordering::Relaxed);
                             }
                         }
                     }
@@ -103,5 +217,242 @@ pub fn start(
     Some(WatcherHandle {
         watcher: Mutex::new(watcher),
         paused,
+        dirty,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::Index;
+
+    /// The other half of the same story: the directory was indexed, got
+    /// deleted, then came back with different contents. The removal wipes the
+    /// subtree, so only the recreation's walk can bring the new contents in.
+    #[test]
+    fn a_directory_that_is_deleted_and_recreated_is_fully_indexed_again() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("config_files");
+        std::fs::create_dir_all(dir.join("old-child")).expect("tree");
+        std::fs::write(dir.join("old-child").join("old.yaml"), b"x").expect("file");
+
+        let index = Index::new();
+        let handle = start(
+            index.clone(),
+            vec![base.to_string_lossy().to_string()],
+            Vec::new(),
+            false,
+            base.join("index.bin"),
+            || {},
+        )
+        .expect("watcher");
+
+        let wait = |wanted: String, present: bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(6);
+            loop {
+                let found = index
+                    .store
+                    .read()
+                    .entries
+                    .iter()
+                    .any(|e| e.path.as_ref() == wanted);
+                if found == present || std::time::Instant::now() > deadline {
+                    return found;
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+        };
+
+        // Come back with a different child, so nothing can pass by luck.
+        let new_child = dir.join("triune-panel").join("app.yaml");
+        std::fs::remove_dir_all(&dir).expect("delete");
+        let _ = wait(
+            dir.join("old-child")
+                .join("old.yaml")
+                .to_string_lossy()
+                .to_string(),
+            false,
+        );
+        std::fs::create_dir_all(dir.join("triune-panel")).expect("recreate");
+        std::fs::write(&new_child, b"x").expect("file");
+
+        let found = wait(new_child.to_string_lossy().to_string(), true);
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(
+            found,
+            "recreated directory's children were never re-indexed"
+        );
+    }
+
+    /// End to end through the real notification source: a directory that
+    /// arrives with a tree inside it has to end up fully indexed, without a
+    /// rebuild. This is the path that was missing when a folder could not be
+    /// found while its parent could.
+    #[test]
+    fn a_tree_moved_in_becomes_searchable() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("dir");
+
+        let index = Index::new();
+        let file = base.join("index.bin");
+        let handle = start(
+            index.clone(),
+            vec![base.to_string_lossy().to_string()],
+            Vec::new(),
+            false,
+            file,
+            || {},
+        )
+        .expect("watcher");
+
+        // Build the tree somewhere else first, then move it in: that is one
+        // notification for the folder itself, with no per-child events.
+        let staged = std::env::temp_dir().join(format!("kestrel-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staged);
+        std::fs::create_dir_all(staged.join("triune-panel").join("deeper")).expect("tree");
+        std::fs::write(
+            staged.join("triune-panel").join("deeper").join("app.yaml"),
+            b"x",
+        )
+        .expect("file");
+        std::fs::rename(&staged, base.join("config_files")).expect("move in");
+
+        let wanted = base
+            .join("config_files")
+            .join("triune-panel")
+            .join("deeper")
+            .join("app.yaml")
+            .to_string_lossy()
+            .to_string();
+        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        let found = loop {
+            let hit = index
+                .store
+                .read()
+                .entries
+                .iter()
+                .any(|e| e.path.as_ref() == wanted);
+            if hit || std::time::Instant::now() > deadline {
+                break hit;
+            }
+            std::thread::sleep(Duration::from_millis(120));
+        };
+
+        drop(handle);
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&staged);
+        assert!(
+            found,
+            "a folder moved in whole left its children out of the index"
+        );
+    }
+
+    /// The reported shape: a folder that is deleted and recreated in one go.
+    /// The watcher only hears about the folder itself, so the subtree has to
+    /// be walked or its children stay invisible until the next full rebuild.
+    #[test]
+    fn a_recreated_directory_brings_its_children_back() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("config_files");
+        std::fs::create_dir_all(root.join("triune-panel").join("deeper")).expect("tree");
+        std::fs::write(
+            root.join("triune-panel").join("deeper").join("app.yaml"),
+            b"x",
+        )
+        .expect("file");
+        std::fs::write(root.join("settings.conf"), b"x").expect("file");
+
+        let entries = scan::scan_subtree(&root.to_string_lossy(), &[], false, 1000).expect("walk");
+        let names: Vec<&str> = entries.iter().map(|e| &*e.name).collect();
+
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(names.contains(&"triune-panel"), "missing dir: {names:?}");
+        assert!(names.contains(&"deeper"), "missing nested dir: {names:?}");
+        assert!(
+            names.contains(&"app.yaml"),
+            "missing nested file: {names:?}"
+        );
+    }
+
+    /// Exclusions and the hidden-file setting must behave exactly like the
+    /// full scan; a watcher-driven walk that ignored them would quietly
+    /// re-add everything the user asked to keep out.
+    #[test]
+    fn the_subtree_walk_honours_excludes() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-ex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("keep")).expect("dir");
+        std::fs::create_dir_all(base.join("node_modules").join("pkg")).expect("dir");
+        std::fs::write(base.join("keep").join("a.txt"), b"x").expect("file");
+        std::fs::write(base.join("node_modules").join("pkg").join("b.js"), b"x").expect("file");
+
+        let excludes = vec!["node_modules".to_string()];
+        let entries =
+            scan::scan_subtree(&base.to_string_lossy(), &excludes, false, 1000).expect("walk");
+        let paths: Vec<String> = entries.iter().map(|e| e.path.to_string()).collect();
+
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(paths.iter().any(|p| p.ends_with("a.txt")), "{paths:?}");
+        assert!(
+            !paths.iter().any(|p| p.contains("node_modules")),
+            "excluded dir leaked into the watcher walk: {paths:?}"
+        );
+    }
+
+    /// A budget the walk cannot meet has to be reported, never silently
+    /// truncated — a half-indexed tree is exactly the bug being fixed.
+    #[test]
+    fn an_oversized_subtree_asks_for_a_rebuild() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("dir");
+        for i in 0..8 {
+            std::fs::write(base.join(format!("f{i}.txt")), b"x").expect("file");
+        }
+        let got = scan::scan_subtree(&base.to_string_lossy(), &[], false, 3);
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(
+            got.is_none(),
+            "an 8-entry tree under a budget of 3 must ask for a rebuild"
+        );
+    }
+
+    /// The persisted file is the only thing that survives a restart, so the
+    /// dirty flag has to travel with the handle and actually write.
+    #[test]
+    fn flushing_a_dirty_watcher_writes_the_index() {
+        let base = std::env::temp_dir().join(format!("kestrel-watch-flush-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("dir");
+        let file = base.join("index.bin");
+        let index = Index::new();
+        let dir = crate::index::make_entry(&base).expect("entry");
+        index.upsert(dir);
+
+        // No event source: build the handle by hand, which is what the flush
+        // path does on exit.
+        let dirty = Arc::new(AtomicBool::new(true));
+        let dirty_out = dirty.clone();
+        let handle = WatcherHandle {
+            watcher: Mutex::new(notify::recommended_watcher(|_| {}).expect("watcher")),
+            paused: Arc::new(AtomicBool::new(false)),
+            dirty: dirty_out,
+        };
+        handle.flush(&index, &file);
+
+        let ok = file.exists();
+        let count = {
+            let probe = Index::new();
+            crate::index::load(&probe, &file);
+            probe.count()
+        };
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(ok, "flush did not write the index file");
+        assert_eq!(count, 1, "flush wrote {count} entries");
+    }
 }
