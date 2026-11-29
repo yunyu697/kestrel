@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.2",
+    date: "2026-11-29",
+    title: {
+      zh: "搜索索引跟上磁盘的变化",
+      en: "The search index keeps up with the disk",
+      ja: "検索インデックスがディスクの変化に追従します",
+      es: "El índice de búsqueda sigue los cambios del disco",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "新建、移动或重建的文件夹与文件立刻出现在搜索结果里",
+          en: "Folders and files that are created, moved or rebuilt turn up in search at once",
+          ja: "作成・移動・作り直したフォルダーとファイルがすぐ検索結果に現れます",
+          es: "Las carpetas y archivos creados, movidos o regenerados aparecen de inmediato en la búsqueda",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "运行期间进入索引的内容，重启后不会再退回旧快照",
+          en: "A restart no longer falls back to an old snapshot and drops what was indexed",
+          ja: "再起動しても古いスナップショットに戻らず、索引済みの内容が消えません",
+          es: "Reiniciar ya no vuelve a una instantánea antigua ni descarta lo indexado",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.1",
     date: "2026-11-29",
     title: {
