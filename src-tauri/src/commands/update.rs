@@ -245,12 +245,14 @@ pub fn update_cancel(id: String) -> bool {
 /// Hand the downloaded installer over to a detached helper that waits for
 /// this process to exit and then runs it.
 #[tauri::command]
-pub fn update_install(state: tauri::State<'_, Arc<crate::state::AppState>>, path: String) -> bool {
+pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, path: String) -> bool {
     let path = path.trim();
     if path.is_empty() {
         return false;
     }
-    let shortcut = state.settings.read().desktop_shortcut;
+    // The desktop file is the authority, not the cached preference: an icon
+    // deleted or added since startup must be reflected by the update helper.
+    let shortcut = Some(crate::win::shortcut::exists());
     crate::install::spawn_helper(path, shortcut)
 }
 

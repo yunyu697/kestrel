@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.5",
+    date: "2026-11-30",
+    title: {
+      zh: "快捷键设置与索引可靠性修正",
+      en: "Shortcut settings and index reliability fixes",
+      ja: "ショートカット設定とインデックスの信頼性を修正",
+      es: "Correcciones de atajos y fiabilidad del índice",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换快捷键设置现在真正生效",
+          en: "The Quick Switch shortcut setting now takes effect",
+          ja: "クイック切り替えのショートカット設定が反映されるように",
+          es: "La configuración del atajo de cambio rápido ahora surte efecto",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引不再因自身写入反复刷新，缓存年龄保持准确",
+          en: "The index no longer refreshes itself, keeping the cache age accurate",
+          ja: "インデックスが自身の書き込みで更新され続けなくなりました",
+          es: "El índice deja de actualizarse a causa de sus propias escrituras",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "更新时按桌面图标的实际状态处理快捷方式",
+          en: "Updates handle the desktop shortcut from the icon on disk",
+          ja: "更新時はデスクトップアイコンの実際の状態でショートカットを処理",
+          es: "Las actualizaciones usan el icono real del escritorio para el acceso directo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引缓冲区溢出时自动全量重建",
+          en: "A full rebuild starts automatically when the watcher overflows",
+          ja: "監視バッファの溢れ時に自動で全再構築を開始",
+          es: "Una saturación del monitor inicia una reconstrucción completa",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.4",
     date: "2026-11-30",
     title: {

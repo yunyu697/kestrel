@@ -23,6 +23,11 @@ const SUBTREE_BUDGET: usize = 20_000;
 /// state that makes "search cannot find X" come back.
 const SAVE_QUIET: Duration = Duration::from_secs(20);
 
+/// Whether a notification names the snapshot this watcher itself just wrote.
+fn is_own_index_path(low: &str, save_path: &str, save_tmp: &str) -> bool {
+    low == save_path || low == save_tmp
+}
+
 pub struct WatcherHandle {
     /// Held so the watcher stays alive for as long as the handle exists.
     /// Dropping it stops the filesystem notifications.
@@ -56,6 +61,15 @@ pub fn start(
     save_path: PathBuf,
     on_overflow: impl Fn() + Send + Clone + 'static,
 ) -> Option<WatcherHandle> {
+    // The index lives under a watched drive by default. Ignoring our own
+    // snapshot stops a permanent loop (save -> Modify -> dirty -> save) and
+    // keeps the file's mtime usable as the cache's real age.
+    let save_path_s = save_path.to_string_lossy().to_ascii_lowercase();
+    let save_tmp_s = save_path
+        .with_extension("tmp")
+        .to_string_lossy()
+        .to_ascii_lowercase();
+
     let (tx, rx) = channel::<notify::Result<Event>>();
     let mut watcher = notify::recommended_watcher(move |res| {
         let _ = tx.send(res);
@@ -101,6 +115,8 @@ pub fn start(
     }
 
     let overflow_for_events = on_overflow.clone();
+    let save_path_s = save_path_s.clone();
+    let save_tmp_s = save_tmp_s.clone();
     std::thread::Builder::new()
         .name("kestrel-watch".into())
         .spawn(move || {
@@ -115,6 +131,10 @@ pub fn start(
                             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_) => {
                                 for p in event.paths {
                                     let s = p.to_string_lossy().to_string();
+                                    let low = s.to_ascii_lowercase();
+                                    if is_own_index_path(&low, &save_path_s, &save_tmp_s) {
+                                        continue;
+                                    }
                                     if !scan::path_is_excluded(&s, &excludes) {
                                         pending.insert(p);
                                     }
@@ -173,7 +193,12 @@ pub fn start(
                                 let stale = match index.mtime_of(&s) {
                                     // MSRV is 1.77: `Option::is_none_or` is newer, so spell it out.
                                     Some(indexed) => match disk {
-                                        Some(d) => d > indexed,
+                                        // Not `>`: a whole tree can be copied
+                                        // into an existing directory within
+                                        // one second, and a preserved timestamp
+                                        // can also move backwards. Any change
+                                        // has to make the snapshot stale.
+                                        Some(d) => d != indexed,
                                         None => true,
                                     },
                                     None => true,
@@ -188,6 +213,13 @@ pub fn start(
                                     SUBTREE_BUDGET,
                                 ) {
                                     Some(entries) => {
+                                        // A directory event describes the
+                                        // whole subtree. Dropping the old
+                                        // snapshot first removes files that
+                                        // vanished without their own Remove
+                                        // notification; the walk below puts
+                                        // everything still on disk back.
+                                        index.remove_path(&s);
                                         for e in entries {
                                             index.upsert(e);
                                         }
@@ -225,6 +257,25 @@ pub fn start(
 mod tests {
     use super::*;
     use crate::index::Index;
+
+    #[test]
+    fn the_watcher_ignores_its_own_snapshot() {
+        assert!(is_own_index_path(
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.bin",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.bin",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.tmp"
+        ));
+        assert!(is_own_index_path(
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.tmp",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.bin",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.tmp"
+        ));
+        assert!(!is_own_index_path(
+            "c:\\users\\someone\\documents\\index.bin",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.bin",
+            "c:\\users\\someone\\appdata\\local\\kestrel\\index.tmp"
+        ));
+    }
 
     /// The other half of the same story: the directory was indexed, got
     /// deleted, then came back with different contents. The removal wipes the

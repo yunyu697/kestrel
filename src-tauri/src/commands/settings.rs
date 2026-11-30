@@ -16,7 +16,7 @@ pub fn apply_side_effects(app: &AppHandle, state: &Arc<AppState>) {
     let s = state.settings.read().clone();
 
     crate::hotkeys::set_double_ctrl(s.double_ctrl, s.double_ctrl_ms as u64);
-    crate::hotkeys::set_quick_switch(s.quick_switch_enabled);
+    crate::hotkeys::set_quick_switch(s.quick_switch_enabled, &s.hotkey_quick_switch);
     crate::hotkeys::set_replace_win_search(s.replace_win_search);
     // The switch decides whether the combination is held at all. Releasing it
     // matters as much as registering it: a shortcut left registered while the

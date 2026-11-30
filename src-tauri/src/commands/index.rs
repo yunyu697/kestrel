@@ -45,7 +45,11 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
         state.paths.index(),
         move || {
             let _ = app_handle.emit("index://overflow", ());
-            let _ = st;
+            // Nothing listens to that event: an overflowed watcher buffer used
+            // to leave the index permanently stale until the next manual
+            // rebuild. Rebuild here; `spawn_rebuild` is a no-op while a scan
+            // is already running, so repeated overflows cannot pile up.
+            spawn_rebuild(app_handle.clone(), st.clone());
         },
     );
     *state.watcher.lock() = handle;

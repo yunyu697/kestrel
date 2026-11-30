@@ -20,6 +20,15 @@ static LAST_SEEN: AtomicU64 = AtomicU64::new(0);
 static DOUBLE_CTRL_ENABLED: AtomicBool = AtomicBool::new(true);
 static DOUBLE_CTRL_MS: AtomicU64 = AtomicU64::new(350);
 static QUICK_SWITCH_ENABLED: AtomicBool = AtomicBool::new(true);
+/// Virtual key and modifiers of the Quick Switch gesture. The setting used to
+/// be recorded in `Settings` but never reached this module: Ctrl+G stayed
+/// hard-coded and changing the combination in Settings did nothing.
+static QUICK_SWITCH_KEY: AtomicU32 = AtomicU32::new(0x47); // G
+static QUICK_SWITCH_MODS: AtomicU8 = AtomicU8::new(1); // Ctrl
+const MOD_CTRL: u8 = 1;
+const MOD_ALT: u8 = 2;
+const MOD_SHIFT: u8 = 4;
+const MOD_WIN: u8 = 8;
 static REPLACE_WIN_SEARCH: AtomicBool = AtomicBool::new(false);
 // Key currently held down inside the Win+<key> interception (repeat guard).
 static WIN_SEARCH_HELD: AtomicBool = AtomicBool::new(false);
@@ -302,8 +311,95 @@ pub fn set_double_ctrl(enabled: bool, interval_ms: u64) {
     DOUBLE_CTRL_MS.store(interval_ms.clamp(120, 900), Ordering::Relaxed);
 }
 
-pub fn set_quick_switch(enabled: bool) {
+pub fn set_quick_switch(enabled: bool, accelerator: &str) {
     QUICK_SWITCH_ENABLED.store(enabled, Ordering::Relaxed);
+    match parse_quick_switch(accelerator) {
+        Some((vk, mods)) => {
+            QUICK_SWITCH_KEY.store(vk, Ordering::Relaxed);
+            QUICK_SWITCH_MODS.store(mods, Ordering::Relaxed);
+        }
+        None => crate::debug_log::qs_log(&format!(
+            "quick switch: cannot use accelerator {accelerator:?}, keeping the previous one"
+        )),
+    }
+}
+
+/// Map the combinations `HotkeyCapture` can produce to a virtual key and a
+/// modifier bitmask. Keeping this here (instead of registering a system
+/// shortcut) lets the gesture be polled while the Quick Switch box itself owns
+/// the focus, where a low-level hook never sees the keys.
+fn parse_quick_switch(accelerator: &str) -> Option<(u32, u8)> {
+    let mut mods = 0u8;
+    let mut key = None;
+    for part in accelerator.split('+') {
+        match part.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => mods |= MOD_CTRL,
+            "alt" => mods |= MOD_ALT,
+            "shift" => mods |= MOD_SHIFT,
+            "super" | "win" | "meta" => mods |= MOD_WIN,
+            p => key = Some(vk_from_name(p)?),
+        }
+    }
+    if mods == 0 {
+        return None;
+    }
+    key.map(|vk| (vk, mods))
+}
+
+fn vk_from_name(name: &str) -> Option<u32> {
+    let bytes = name.as_bytes();
+    if bytes.len() == 1 {
+        let b = bytes[0];
+        if b.is_ascii_alphabetic() {
+            return Some(b.to_ascii_uppercase() as u32);
+        }
+        if b.is_ascii_digit() {
+            return Some(b as u32);
+        }
+        return match b {
+            b'`' => Some(0xC0),
+            b'-' => Some(0xBD),
+            b'=' => Some(0xBE),
+            _ => None,
+        };
+    }
+    match name.to_ascii_lowercase().as_str() {
+        "space" => Some(0x20),
+        "enter" => Some(0x0D),
+        "backquote" => Some(0xC0),
+        "minus" => Some(0xBD),
+        "equal" => Some(0xBE),
+        "up" | "arrowup" => Some(0x26),
+        "down" | "arrowdown" => Some(0x28),
+        "left" | "arrowleft" => Some(0x25),
+        "right" | "arrowright" => Some(0x27),
+        _ => None,
+    }
+}
+
+/// Whether the configured Quick Switch combination is held right now. Extra
+/// modifiers disqualify it: recording Ctrl+G must not fire on Ctrl+Alt+G.
+fn quick_switch_combo_down() -> bool {
+    if !QUICK_SWITCH_ENABLED.load(Ordering::Relaxed) {
+        return false;
+    }
+    let held = |vk: u32| unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 };
+    let mods = QUICK_SWITCH_MODS.load(Ordering::Relaxed);
+    let wanted = [
+        (MOD_CTRL, VK_CONTROL),
+        (MOD_ALT, VK_MENU),
+        (MOD_SHIFT, VK_SHIFT),
+    ];
+    for (bit, vk) in wanted {
+        if (mods & bit != 0) != held(vk) {
+            return false;
+        }
+    }
+    let win = held(0x5B) || held(0x5C);
+    if (mods & MOD_WIN != 0) != win {
+        return false;
+    }
+    held(QUICK_SWITCH_KEY.load(Ordering::Relaxed))
 }
 
 pub fn set_replace_win_search(enabled: bool) {
@@ -330,13 +426,14 @@ fn poll_double_ctrl() {
 
     let ctrl = unsafe { (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0 };
 
-    // Ctrl+G -> Quick Switch, same reason: it is pressed while the Quick
-    // Switch box itself is focused, where the hook never fires.
+    // The configured Quick Switch gesture -> Quick Switch, same reason: it is
+    // pressed while the Quick Switch box itself is focused, where the hook
+    // never fires.
     {
-        static G_DOWN: AtomicBool = AtomicBool::new(false);
-        let g = unsafe { (GetAsyncKeyState(0x47) as u16 & 0x8000) != 0 };
-        let g_was = G_DOWN.swap(g, Ordering::Relaxed);
-        if g && !g_was && ctrl && QUICK_SWITCH_ENABLED.load(Ordering::Relaxed) {
+        static QS_DOWN: AtomicBool = AtomicBool::new(false);
+        let qs = quick_switch_combo_down();
+        let qs_was = QS_DOWN.swap(qs, Ordering::Relaxed);
+        if qs && !qs_was {
             TRIGGER.store(2, Ordering::Relaxed);
             // The Ctrl of Ctrl+G must not arm (or pair with) the double Ctrl
             // detector. The hook cannot set CTRL_DIRTY here: while the Quick
@@ -377,10 +474,10 @@ fn poll_double_ctrl() {
             return;
         }
         let gap = now.saturating_sub(last);
-        // A Ctrl held together with G is the Quick Switch chord, not a bare
-        // Ctrl tap — also when both keys went down inside one poll tick and
-        // the G-edge branch above never ran.
-        let chord = unsafe { (GetAsyncKeyState(0x47) as u16 & 0x8000) != 0 };
+        // The configured Quick Switch chord is not a bare Ctrl tap — also
+        // when both keys went down inside one poll tick and the edge branch
+        // above never ran.
+        let chord = quick_switch_combo_down();
         if chord {
             // Break the chain: this press must not pair with anything.
             POLL_LAST.store(0, Ordering::Relaxed);
@@ -679,6 +776,21 @@ fn take_toggle_current() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_switch_accelerator_is_parsed() {
+        assert_eq!(parse_quick_switch("Ctrl+G"), Some((0x47, MOD_CTRL)));
+        assert_eq!(
+            parse_quick_switch("Ctrl+Shift+K"),
+            Some((0x4B, MOD_CTRL | MOD_SHIFT))
+        );
+        assert_eq!(parse_quick_switch("Alt+Space"), Some((0x20, MOD_ALT)));
+        assert_eq!(
+            parse_quick_switch("Ctrl+G+Alt"),
+            Some((0x47, MOD_CTRL | MOD_ALT))
+        );
+        assert_eq!(parse_quick_switch("G"), None, "a modifier is required");
+    }
 
     #[test]
     fn releasing_forgets_the_target() {

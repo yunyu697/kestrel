@@ -29,28 +29,37 @@ pub fn spawn_helper(installer: &str, shortcut: Option<bool>) -> bool {
     let pid = std::process::id();
     // The shortcut preference travels as an argument: this helper is a plain
     // copy in temp and never loads the app's settings itself.
-    let shortcut_arg = match shortcut {
-        Some(true) => " --shortcut 1",
-        Some(false) => " --shortcut 0",
-        None => "",
-    };
+    let shortcut_arg = shortcut_arg(shortcut);
     let args = format!(
         "--install \"{installer}\" --parent {pid} --exe \"{}\"{shortcut_arg}",
         exe.display()
     );
-    if let Some(staged) = stage_copy(&exe, pid) {
-        let dir = stage_dir(pid);
-        let staged_s = staged.to_string_lossy().to_string();
-        let dir_s = dir.to_string_lossy().to_string();
-        if shell::spawn(&staged_s, Some(&args), Some(&dir_s)) {
-            crate::debug_log::qs_log(&format!("install helper: staged at {staged_s}"));
-            return true;
-        }
-        crate::debug_log::qs_log(
-            "install helper: staged copy would not start, using the exe in place",
-        );
+    let Some(staged) = stage_copy(&exe, pid) else {
+        // Starting the helper in place would hold an image lock on the file
+        // the installer has to replace — the exact silent failure staging
+        // exists to avoid.
+        crate::debug_log::qs_log("install helper: staging failed, update aborted");
+        return false;
+    };
+    let dir = stage_dir(pid);
+    let staged_s = staged.to_string_lossy().to_string();
+    let dir_s = dir.to_string_lossy().to_string();
+    if shell::spawn(&staged_s, Some(&args), Some(&dir_s)) {
+        crate::debug_log::qs_log(&format!("install helper: staged at {staged_s}"));
+        true
+    } else {
+        crate::debug_log::qs_log("install helper: staged copy would not start, update aborted");
+        false
     }
-    shell::spawn(&exe.to_string_lossy(), Some(&args), None)
+}
+
+fn shortcut_arg(shortcut: Option<bool>) -> &'static str {
+    match shortcut {
+        Some(true) => " --shortcut 1",
+        Some(false) => " --shortcut 0",
+        // No argument: the helper only removes a shortcut it just added.
+        None => "",
+    }
 }
 
 /// Where the helper copy lives for a given parent process.
@@ -340,6 +349,13 @@ fn relaunch(target: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_argument_matches_the_three_states() {
+        assert_eq!(shortcut_arg(Some(true)), " --shortcut 1");
+        assert_eq!(shortcut_arg(Some(false)), " --shortcut 0");
+        assert_eq!(shortcut_arg(None), "");
+    }
 
     #[test]
     fn turns_forward_slashes_into_backslashes() {
