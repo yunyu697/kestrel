@@ -98,6 +98,7 @@ export interface Settings {
   previewPosition: string;
 
   hotkeyToggle: string;
+  hotkeyToggleEnabled: boolean;
   doubleCtrl: boolean;
   doubleCtrlMs: number;
   hotkeyQuickSwitch: string;

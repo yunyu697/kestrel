@@ -18,7 +18,15 @@ pub fn apply_side_effects(app: &AppHandle, state: &Arc<AppState>) {
     crate::hotkeys::set_double_ctrl(s.double_ctrl, s.double_ctrl_ms as u64);
     crate::hotkeys::set_quick_switch(s.quick_switch_enabled);
     crate::hotkeys::set_replace_win_search(s.replace_win_search);
-    crate::hotkeys::register_toggle_shortcut(app, &s.hotkey_toggle);
+    // The switch decides whether the combination is held at all. Releasing it
+    // matters as much as registering it: a shortcut left registered while the
+    // switch reads "off" keeps the combination away from every other program
+    // and still opens the launcher — the opposite of what was asked for.
+    if s.hotkey_toggle_enabled {
+        crate::hotkeys::register_toggle_shortcut(app, &s.hotkey_toggle);
+    } else {
+        crate::hotkeys::release_toggle_shortcut(app);
+    }
 
     let autolaunch = app.autolaunch();
     let enabled = autolaunch.is_enabled().unwrap_or(false);
@@ -84,6 +92,10 @@ pub fn apply_hotkey(app: AppHandle, state: State<'_, Arc<AppState>>, accelerator
         {
             let mut s = state.settings.write();
             s.hotkey_toggle = accelerator.trim().to_string();
+            // Recording a combination is a request to use it. Without this a
+            // leftover "off" flag would release the combination again on the
+            // next save, and the recorded key would never work.
+            s.hotkey_toggle_enabled = true;
         }
         state.save_settings();
     }

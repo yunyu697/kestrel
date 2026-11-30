@@ -263,6 +263,12 @@ pub struct Settings {
 
     // ---- hotkeys ----
     pub hotkey_toggle: String,
+    /// Whether the combination above is registered at all. Off hands it back
+    /// to the system, so a user who only wants double-Ctrl is not forced to
+    /// keep Alt+Space reserved. Old settings files have no such key and must
+    /// keep the shortcut on, hence `yes` rather than `false`.
+    #[serde(default = "yes")]
+    pub hotkey_toggle_enabled: bool,
     pub double_ctrl: bool,
     pub double_ctrl_ms: u32,
     pub hotkey_quick_switch: String,
@@ -348,6 +354,7 @@ impl Default for Settings {
             preview_position: "right".into(),
 
             hotkey_toggle: "Alt+Space".into(),
+            hotkey_toggle_enabled: true,
             double_ctrl: true,
             double_ctrl_ms: 350,
             hotkey_quick_switch: "Ctrl+G".into(),
@@ -584,4 +591,34 @@ pub struct AppEntry {
     pub lnk: String,
     pub icon: Option<String>,
     pub source: String,
+}
+
+#[cfg(test)]
+mod main_shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn an_absent_key_leaves_the_main_shortcut_on() {
+        // Settings files written before the switch existed have no
+        // `hotkeyToggleEnabled`. Reading those as "off" would silently disable
+        // Alt+Space on every install that was upgraded.
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v.as_object_mut().unwrap().remove("hotkeyToggleEnabled");
+        let s: Settings = serde_json::from_value(v).unwrap();
+        assert!(s.hotkey_toggle_enabled);
+    }
+
+    #[test]
+    fn off_is_remembered_without_losing_the_combination() {
+        let s = Settings {
+            hotkey_toggle_enabled: false,
+            ..Settings::default()
+        };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(!back.hotkey_toggle_enabled);
+        assert_eq!(
+            back.hotkey_toggle, "Alt+Space",
+            "the recorded combination stays so turning the switch back on needs no re-recording"
+        );
+    }
 }

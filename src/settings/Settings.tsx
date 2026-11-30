@@ -1014,8 +1014,44 @@ function HotkeysPane({
 
       <Section title={t("呼出启动器")}>
         <div className="card">
-          <Row label={t("主快捷键")} desc={t("随时呼出 / 隐藏 Kestrel（需含修饰键）")}>
-            <HotkeyCapture value={s.hotkeyToggle} onChange={(v) => apply(v)} />
+          <Row label={t("启用主快捷键")} desc={t("关闭后不再占用组合键，只用下方双击 Ctrl 或托盘图标呼出")}>
+            <Toggle
+              on={s.hotkeyToggleEnabled}
+              onChange={(v) => update("hotkeyToggleEnabled", v)}
+            />
+          </Row>
+          <Row
+            label={t("主快捷键")}
+            desc={
+              s.hotkeyToggleEnabled
+                ? t("随时呼出 / 隐藏 Kestrel（需含修饰键）")
+                : t("已关闭，组合键已交还系统")
+            }
+          >
+            <HotkeyCapture
+              value={s.hotkeyToggle}
+              disabled={!s.hotkeyToggleEnabled}
+              onChange={(v) => apply(v)}
+            />
+          </Row>
+          <Row label={t("双击 Ctrl")} desc={t("快速连按两次 Ctrl 呼出，可与主快捷键并用")}>
+            <Toggle
+              on={s.doubleCtrl}
+              onChange={(v) => {
+                if (!v && !s.hotkeyToggleEnabled) flash(t("两者都关闭时只能从托盘图标呼出"));
+                update("doubleCtrl", v);
+              }}
+            />
+          </Row>
+          <Row label={t("判定间隔")} desc={t("两次按键小于此间隔视为双击")}>
+            <Slider
+              value={s.doubleCtrlMs}
+              min={120}
+              max={900}
+              step={10}
+              fmt={(v) => `${Math.round(v)}ms`}
+              onChange={(v) => update("doubleCtrlMs", Math.round(v))}
+            />
           </Row>
           <Row label={t("常用预设")} desc={t("点击套用常用组合，也可在上方手动录制")}>
             <div className="hk-presets">
@@ -1024,6 +1060,7 @@ function HotkeysPane({
                   key={p}
                   className="hk-preset"
                   data-active={s.hotkeyToggle === p}
+                  disabled={!s.hotkeyToggleEnabled}
                   onClick={() => apply(p)}
                 >
                   {p}
@@ -1064,24 +1101,6 @@ function HotkeysPane({
         </div>
       </Section>
 
-      <Section title={t("双击 Ctrl")}>
-        <div className="card">
-          <Row label={t("双击 Ctrl 呼出")} desc={t("快速连按两次 Ctrl 键激活启动器")}>
-            <Toggle on={s.doubleCtrl} onChange={(v) => update("doubleCtrl", v)} />
-          </Row>
-          <Row label={t("判定间隔")} desc={t("两次按键小于此间隔视为双击")}>
-            <Slider
-              value={s.doubleCtrlMs}
-              min={120}
-              max={900}
-              step={10}
-              fmt={(v) => `${Math.round(v)}ms`}
-              onChange={(v) => update("doubleCtrlMs", v)}
-            />
-          </Row>
-        </div>
-      </Section>
-
       <Section title={t("替换 Windows 搜索")}>
         <div className="card">
           <Row
@@ -1096,7 +1115,15 @@ function HotkeysPane({
   );
 }
 
-function HotkeyCapture({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function HotkeyCapture({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
   const [capturing, setCapturing] = useState(false);
 
   useEffect(() => {
@@ -1141,7 +1168,12 @@ function HotkeyCapture({ value, onChange }: { value: string; onChange: (v: strin
     <button
       className="hk"
       data-capturing={capturing}
-      onClick={() => setCapturing((c) => !c)}
+      disabled={disabled}
+      title={disabled ? t("主快捷键已关闭") : undefined}
+      onClick={() => {
+        if (disabled) return;
+        setCapturing((c) => !c);
+      }}
     >
       {capturing ? (
         <>

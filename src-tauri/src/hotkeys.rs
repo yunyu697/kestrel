@@ -36,6 +36,11 @@ static HOOK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TOGGLE_TARGET: once_cell::sync::Lazy<parking_lot::Mutex<String>> =
     once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(String::new()));
 static TOGGLE_REGISTERED: AtomicBool = AtomicBool::new(false);
+/// The combination currently held by the system, or `None` once released.
+/// Shared with [`release_toggle_shortcut`] so switching the main shortcut off
+/// can hand the combination back instead of leaving it registered until exit.
+static TOGGLE_CURRENT: once_cell::sync::Lazy<parking_lot::Mutex<Option<String>>> =
+    once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(None));
 static TOGGLE_LAST_TRY_MS: AtomicU64 = AtomicU64::new(0);
 /// Minimum gap between registration attempts, so a permanently occupied
 /// combination does not produce a registration call every watchdog tick.
@@ -580,11 +585,8 @@ pub fn install_hook(app: AppHandle, state: Arc<AppState>) {
 pub fn register_toggle_shortcut(app: &AppHandle, accelerator: &str) -> bool {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-    static CURRENT: once_cell::sync::Lazy<parking_lot::Mutex<Option<String>>> =
-        once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(None));
-
     {
-        let cur = CURRENT.lock();
+        let cur = TOGGLE_CURRENT.lock();
         if cur.as_deref() == Some(accelerator) {
             // Already active: nothing to do (and re-registering the same
             // combination would fail on Windows).
@@ -631,7 +633,7 @@ pub fn register_toggle_shortcut(app: &AppHandle, accelerator: &str) -> bool {
     TOGGLE_REGISTERED.store(true, Ordering::Relaxed);
     crate::debug_log::qs_log(&format!("hotkey: register {accelerator:?} ok"));
     // The new combination works — release the old one.
-    let mut cur = CURRENT.lock();
+    let mut cur = TOGGLE_CURRENT.lock();
     if let Some(old) = cur.as_ref() {
         if old != accelerator {
             if let Ok(old_sc) = old.parse::<Shortcut>() {
@@ -641,4 +643,57 @@ pub fn register_toggle_shortcut(app: &AppHandle, accelerator: &str) -> bool {
     }
     *cur = Some(accelerator.to_string());
     true
+}
+
+/// Hand the main combination back to the system.
+///
+/// Called when the switch that owns it is turned off: a shortcut that stayed
+/// registered would keep the combination away from every other program while
+/// doing nothing, which is exactly what the switch promises not to do. Clearing
+/// [`TOGGLE_TARGET`] also stops the watchdog from putting it back on the next
+/// tick.
+pub fn release_toggle_shortcut(app: &AppHandle) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+    let old = take_toggle_current();
+    if let Some(old) = old {
+        if let Ok(sc) = old.parse::<Shortcut>() {
+            let _ = app.global_shortcut().unregister(sc);
+        }
+        crate::debug_log::qs_log(&format!("hotkey: released {old:?}"));
+    }
+}
+
+/// Forget the registered combination and return it.
+///
+/// Clearing [`TOGGLE_TARGET`] is the part that matters beyond the unregister
+/// call: the watchdog reads it every tick and would happily register the
+/// combination again, so a switch that reads "off" would come back on by
+/// itself a few seconds later.
+fn take_toggle_current() -> Option<String> {
+    TOGGLE_TARGET.lock().clear();
+    TOGGLE_REGISTERED.store(false, Ordering::Relaxed);
+    TOGGLE_CURRENT.lock().take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn releasing_forgets_the_target() {
+        *TOGGLE_CURRENT.lock() = Some("Ctrl+Alt+K".into());
+        *TOGGLE_TARGET.lock() = "Ctrl+Alt+K".into();
+        TOGGLE_REGISTERED.store(true, Ordering::Relaxed);
+
+        let old = take_toggle_current();
+
+        assert_eq!(old.as_deref(), Some("Ctrl+Alt+K"));
+        assert!(
+            TOGGLE_TARGET.lock().is_empty(),
+            "a non-empty target lets the watchdog register the shortcut again"
+        );
+        assert!(!TOGGLE_REGISTERED.load(Ordering::Relaxed));
+        assert!(TOGGLE_CURRENT.lock().is_none());
+    }
 }

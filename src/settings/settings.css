@@ -692,6 +692,15 @@ textarea.input {
   color: var(--accent-text);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
+/* The switch above owns the shortcut; while it is off the recorded value stays
+   visible for reference but cannot be edited. */
+.hk:disabled,
+.hk:disabled:hover {
+  background: var(--surface-2);
+  color: var(--text-3);
+  opacity: 0.6;
+  cursor: default;
+}
 
 /* hotkey presets */
 .hk-presets {
@@ -723,6 +732,14 @@ textarea.input {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border-color: var(--accent-text);
   color: var(--accent-text);
+}
+.hk-preset:disabled,
+.hk-preset:disabled:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text-3);
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* responsive: narrower settings window */
