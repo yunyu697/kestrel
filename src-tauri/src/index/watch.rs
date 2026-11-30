@@ -336,9 +336,7 @@ fn apply_batch(
                 None => {
                     // Too large to index piecemeal: the only honest answer is a
                     // full rebuild.
-                    crate::debug_log::qs_log(&format!(
-                        "index: subtree too large to patch: {s}"
-                    ));
+                    crate::debug_log::qs_log(&format!("index: subtree too large to patch: {s}"));
                     on_overflow();
                 }
             }

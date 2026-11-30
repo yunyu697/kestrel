@@ -399,6 +399,9 @@ mod tests {
         ] {
             assert!(path_is_excluded(p, &excludes), "{p}");
         }
-        assert!(!path_is_excluded(r"D:\Users\Tyler Zhang\Documents\a.txt", &excludes));
+        assert!(!path_is_excluded(
+            r"D:\Users\Tyler Zhang\Documents\a.txt",
+            &excludes
+        ));
     }
 }
