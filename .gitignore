@@ -16,6 +16,7 @@ build-info.json
 
 # local scratch (probes, logs, test fixtures output)
 .tmp/
+*.log
 
 # editors / OS
 .vscode/
