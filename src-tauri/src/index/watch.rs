@@ -5,7 +5,7 @@ use notify::{Event, EventKind, RecursiveMode, Watcher};
 use parking_lot::Mutex;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -163,7 +163,6 @@ pub fn start(
         let index = index.clone();
         let excludes_apply = excludes.clone();
         let dirty = dirty.clone();
-        let on_overflow = on_overflow.clone();
         std::thread::Builder::new()
             .name("kestrel-index-apply".into())
             .spawn(move || {
@@ -181,7 +180,6 @@ pub fn start(
                         &excludes_apply,
                         include_hidden,
                         &dirty,
-                        &on_overflow,
                         set.into_iter().collect(),
                     );
                 }
@@ -268,7 +266,6 @@ fn apply_batch(
     excludes: &[String],
     include_hidden: bool,
     dirty: &AtomicBool,
-    on_overflow: &impl Fn(),
     batch: Vec<PathBuf>,
 ) {
     // Deletions are collected and applied once: one write lock per tick
@@ -322,6 +319,9 @@ fn apply_batch(
             if !stale {
                 continue;
             }
+            if too_large_known(&s) {
+                continue;
+            }
             match scan::scan_subtree(&s, excludes, include_hidden, SUBTREE_BUDGET) {
                 Some(entries) => {
                     // A directory event describes the whole subtree. The old
@@ -334,10 +334,18 @@ fn apply_batch(
                     dirty.store(true, Ordering::Relaxed);
                 }
                 None => {
-                    // Too large to index piecemeal: the only honest answer is a
-                    // full rebuild.
-                    crate::debug_log::qs_log(&format!("index: subtree too large to patch: {s}"));
-                    on_overflow();
+                    // Too large to index piecemeal. This must *not* escalate to
+                    // a full walk: a build tree (`target`, `node_modules`)
+                    // changes every few seconds and easily holds more than
+                    // `SUBTREE_BUDGET` entries, so escalating turned "the
+                    // compiler ran" into a twenty-minute scan of every drive —
+                    // measured on this repo, which sits on a watched drive.
+                    // The snapshot for that one directory stays as it was; the
+                    // daily walk is what eventually refreshes it. Remembered so
+                    // the next write into the same tree does not walk the
+                    // whole budget again just to give up again.
+                    too_large_remember(&s);
+                    too_large_logged(&s);
                 }
             }
         } else if let Some(e) = make_entry(&p) {
@@ -349,6 +357,55 @@ fn apply_batch(
         index.remove_paths(&removals);
         dirty.store(true, Ordering::Relaxed);
     }
+}
+
+/// Note a subtree that blew the walk budget, at most once every ten minutes.
+///
+/// A build tree fires this on every write, so it is rate-limited; the directory
+/// is left with its previous snapshot and the daily walk picks it up later.
+fn too_large_logged(path: &str) {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = now_ms();
+    let last = LAST.load(Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 600_000 {
+        return;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    crate::debug_log::qs_log(&format!(
+        "index: subtree too large to patch, left stale: {path}"
+    ));
+}
+
+/// Directories that already blew the walk budget, with when they did.
+///
+/// Checking the budget costs the full budget: `scan_subtree` walks up to
+/// `SUBTREE_BUDGET` entries before it returns `None`. A build tree fires a
+/// directory event roughly once a second while it is written, so without this
+/// memory every one of those events paid seconds of disk work to reach the same
+/// verdict. Thirty minutes is long enough to cover a build, short enough that a
+/// directory that shrank comes back without a restart.
+static TOO_LARGE: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+const TOO_LARGE_TTL_MS: i64 = 30 * 60 * 1000;
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn too_large_known(path: &str) -> bool {
+    let now = now_ms();
+    let mut list = TOO_LARGE.lock();
+    list.retain(|(_, t)| now.saturating_sub(*t) < TOO_LARGE_TTL_MS);
+    list.iter().any(|(p, _)| p == path)
+}
+
+fn too_large_remember(path: &str) {
+    let now = now_ms();
+    let mut list = TOO_LARGE.lock();
+    list.retain(|(p, t)| p != path && now.saturating_sub(*t) < TOO_LARGE_TTL_MS);
+    list.push((path.to_string(), now));
 }
 
 #[cfg(test)]
