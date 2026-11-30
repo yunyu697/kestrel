@@ -112,15 +112,25 @@ pub fn dismiss_after_blur(app: AppHandle) {
         // ending on `Progman` about a second after appearing — the launcher
         // looked like it refused to open. Take the foreground back instead,
         // and only while the show is still fresh.
-        let fg = crate::win::window::foreground();
-        if fg != 0 && !same_window(fg, &win) {
-            let class = crate::win::class_name(fg);
-            if SHELL_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c))
-                && shown_recently(SHELL_SETTLE_MS)
-            {
-                crate::debug_log::qs_log(&format!("blur to shell ({class}) -> reclaim focus"));
+        if shown_recently(SHELL_SETTLE_MS) {
+            let fg = crate::win::window::foreground();
+            // Nothing owns the foreground at all. Windows reports this for a
+            // moment while a fresh show settles, and it means the same thing
+            // as the desktop holding it: the window was deactivated with
+            // nothing taking its place. Treating it as a dismissal is what
+            // made the launcher appear and vanish right after a double Ctrl.
+            if fg == 0 {
+                crate::debug_log::qs_log("blur with no foreground -> reclaim focus");
                 reclaim_focus(&app);
                 return;
+            }
+            if !same_window(fg, &win) {
+                let class = crate::win::class_name(fg);
+                if SHELL_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c)) {
+                    crate::debug_log::qs_log(&format!("blur to shell ({class}) -> reclaim focus"));
+                    reclaim_focus(&app);
+                    return;
+                }
             }
         }
         crate::debug_log::qs_log("blur confirmed -> hide_launcher");
