@@ -203,6 +203,11 @@ export default function Launcher() {
   const seq = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const qsTimer = useRef<number | null>(null);
+  // Every context read answers "where is the dialog now". They are async and
+  // they overlap — the one issued before a jump can land after it and drag the
+  // box back to the previous folder, which then resolves the next relative
+  // path against the wrong place. Only the newest answer may apply.
+  const qsSeq = useRef(0);
   const [narrow, setNarrow] = useState(false);
   // Icon cache lives in a ref so the loader callback stays stable.
   const iconCache = useRef<Record<string, string>>({});
@@ -311,9 +316,13 @@ export default function Launcher() {
 
   /** Re-read where the attached dialog stands, and what is inside it. */
   const loadQsContext = useCallback(() => {
+    const s = ++qsSeq.current;
     void api
       .qsContext()
       .then((c) => {
+        // A newer read was issued while this one was in flight (a jump just
+        // happened, most likely): its answer is the stale one.
+        if (s !== qsSeq.current) return;
         if (c.home) setQsHome(c.home);
         if (c.folder) setQsFolder(normFolder(c.folder));
         setQsKids(c.children || []);

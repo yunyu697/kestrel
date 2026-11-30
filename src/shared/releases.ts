@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.7",
+    date: "2026-11-30",
+    title: {
+      zh: "快速切换跳转修正",
+      en: "Quick Switch jump fixes",
+      ja: "クイック切替の移動を修正",
+      es: "Correcciones al salto de cambio rápido",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "跳转没有生效时不再弹出资源管理器窗口",
+          en: "A jump that does not land no longer opens a File Explorer window",
+          ja: "移動できなかったときにエクスプローラーを開かないようにしました",
+          es: "Un salto fallido ya no abre una ventana del Explorador",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "选中文件只填入对话框，跳转失败也不会直接打开该文件",
+          en: "A chosen file only fills the dialog; a failed jump no longer launches it",
+          ja: "選んだファイルはダイアログに入るだけで、開いてしまいません",
+          es: "Un archivo elegido solo rellena el diálogo y ya no se abre solo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "跳转后切换栏的当前目录不再回退到上一个文件夹",
+          en: "After a jump the bar keeps the new folder instead of falling back",
+          ja: "移動後も切り替えバーの現在地が前のフォルダーに戻りません",
+          es: "Tras un salto la barra conserva la carpeta nueva",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "系统对话框短暂无响应时，写入路径不再被判为失败",
+          en: "A briefly unresponsive dialog no longer counts the path write as failed",
+          ja: "ダイアログの一時的な無応答でパスの書き込みを失敗扱いにしません",
+          es: "Un diálogo lento ya no hace fallar la escritura de la ruta",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.6",
     date: "2026-11-30",
     title: {

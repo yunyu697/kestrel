@@ -179,17 +179,36 @@ pub async fn quick_switch_apply(
 ) -> Result<bool, String> {
     let target = *state.dialog.lock();
     let Some(dialog) = target else {
-        // No dialog captured: fall back to just opening the folder.
+        // No dialog captured: the box is not attached to anything, so the only
+        // sensible meaning of "go there" is to open the folder.
         return Ok(shell::open_path(&path));
     };
     if std::path::Path::new(&path).is_dir() {
         if apply_path_to_dialog(&state, dialog, &path) {
             return Ok(true);
         }
-    } else if window::fill_filename(dialog, &path) {
+        // Let the shell finish whatever it was doing and try once more: a
+        // dialog that is still switching folders drops writes that arrive in
+        // the middle of the switch.
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if apply_path_to_dialog(&state, dialog, &path) {
+            return Ok(true);
+        }
+        crate::debug_log::qs_log(&format!(
+            "apply: dialog {dialog:#x} would not move to {path}"
+        ));
+        return Ok(false);
+    }
+    if window::fill_filename(dialog, &path) {
         return Ok(true);
     }
-    Ok(shell::open_path(&path))
+    // No `open_path` here on purpose. A dialog is attached, so the user asked
+    // for the *dialog* to be filled in; opening the file instead would launch
+    // it in whichever app owns it, which is worse than doing nothing.
+    crate::debug_log::qs_log(&format!(
+        "apply: dialog {dialog:#x} would not take the name {path}"
+    ));
+    Ok(false)
 }
 
 #[tauri::command]

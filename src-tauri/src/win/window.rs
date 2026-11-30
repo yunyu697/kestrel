@@ -887,12 +887,23 @@ pub fn get_text(hwnd: HWND) -> String {
     }
 }
 
-/// Write into a control of another process without risking a hang.
+/// A write into another process is worth waiting for: one jump does exactly
+/// one. Keeping it short only turns a slow shell into a false alarm.
+const WRITE_TIMEOUT_MS: u32 = 1_200;
+/// Every foreign read. `SMTO_ABORTIFHUNG` returns at once for a dead target,
+/// so this is the budget for "slow but alive" — a folder that is still
+/// enumerating, which is exactly when the answer still matters.
+const READ_TIMEOUT_MS: u32 = 300;
+
+/// Write into a control of another process without risking a hang, and
+/// without mistaking "slow" for "failed".
 ///
-/// Same reason as `get_text_timeout`: `WM_SETTEXT` is synchronous, so an app
-/// that stopped pumping messages takes the caller with it. The Quick Switch
-/// box applies a folder from the UI thread, which used to mean one hung
-/// Explorer/Acrobat dialog froze the launcher.
+/// `WM_SETTEXT` is synchronous, so an app that stopped pumping messages used
+/// to take the caller with it. The bound alone is not enough though: a shell
+/// dialog parses the path inside its own handler, which on a cold or network
+/// folder routinely outlives any timeout worth setting. `SendMessageTimeoutW`
+/// returning 0 then means "no answer in time", not "not delivered" — so the
+/// control is asked what it holds, and only a real mismatch counts as failure.
 fn set_text_timeout(hwnd: HWND, text: &str, timeout_ms: u32) -> bool {
     let w = wide(text);
     let mut out: usize = 0;
@@ -902,12 +913,48 @@ fn set_text_timeout(hwnd: HWND, text: &str, timeout_ms: u32) -> bool {
             WM_SETTEXT,
             0,
             w.as_ptr() as LPARAM,
-            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            SMTO_ABORTIFHUNG,
             timeout_ms,
             &mut out,
         )
     };
-    ok != 0
+    if ok != 0 {
+        return true;
+    }
+    // The shell may have normalised what it stored (trailing separator, case),
+    // so compare the way folders are compared rather than byte for byte.
+    let back = get_text_timeout(hwnd, READ_TIMEOUT_MS);
+    !back.is_empty() && (back.trim() == text.trim() || same_folder(&back, text))
+}
+
+/// Press Enter in a control of another process, bounded.
+///
+/// The reply is deliberately ignored: the shell navigates inside its own
+/// handler, so a missing answer says nothing about whether the key arrived.
+/// Posted messages were tried here and are not equivalent — the address band
+/// acts on the key state it reads while dispatching, not on the message alone.
+fn send_enter(edit: HWND) {
+    let mut out: usize = 0;
+    unsafe {
+        SendMessageTimeoutW(
+            edit,
+            WM_KEYDOWN,
+            VK_RETURN as WPARAM,
+            0,
+            SMTO_ABORTIFHUNG,
+            400,
+            &mut out,
+        );
+        SendMessageTimeoutW(
+            edit,
+            WM_KEYUP,
+            VK_RETURN as WPARAM,
+            0,
+            SMTO_ABORTIFHUNG,
+            400,
+            &mut out,
+        );
+    }
 }
 
 /// Read a control's text without risking a hang.
@@ -924,7 +971,7 @@ fn get_text_timeout(hwnd: HWND, timeout_ms: u32) -> String {
             WM_GETTEXT,
             buf.len(),
             buf.as_mut_ptr() as LPARAM,
-            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            SMTO_ABORTIFHUNG,
             timeout_ms,
             &mut out,
         )
@@ -947,7 +994,7 @@ extern "system" fn scan_address_text(hwnd: HWND, lparam: LPARAM) -> BOOL {
     // `qs_context`, from the UI thread — a hung Acrobat/Explorer dialog used
     // to take the whole window with it. Same policy as the other foreign
     // reads in this file: bounded timeout, empty answer when it expires.
-    let t = get_text_timeout(hwnd, 150);
+    let t = get_text_timeout(hwnd, READ_TIMEOUT_MS);
     // The band's text is "地址: C:\Windows" — the path starts after the last
     // space that precedes the drive colon.
     if let Some(idx) = t.find(":\\") {
@@ -983,7 +1030,7 @@ pub fn dialog_current_folder(hwnd: HWND) -> Option<String> {
     // dialog holds the folder itself (WinRAR's destination path).
     if let Some(edit) = dialog_edit(hwnd) {
         // Foreign edit control: bounded, see `scan_address_text`.
-        let t = get_text_timeout(edit, 150);
+        let t = get_text_timeout(edit, READ_TIMEOUT_MS);
         if t.contains(":\\") {
             let p = std::path::PathBuf::from(&t);
             if p.is_dir() {
@@ -1129,19 +1176,21 @@ fn jump_via_address_band(dialog: HWND, path: &str) -> bool {
     let Some(edit) = address_band_edit(dialog) else {
         return false;
     };
-    if !set_text_timeout(edit, &path.replace('/', "\\"), 400) {
+    if !set_text_timeout(edit, &path.replace('/', "\\"), WRITE_TIMEOUT_MS) {
+        crate::debug_log::qs_log(&format!(
+            "navigate: address band kept its old text for {path}"
+        ));
         return false;
     }
-    // Posted, not sent: the dialog's own thread does the work, and a dialog
-    // that stopped pumping can no longer block this one.
-    unsafe {
-        PostMessageW(edit, WM_KEYDOWN, VK_RETURN as WPARAM, 0);
-        PostMessageW(edit, WM_KEYUP, VK_RETURN as WPARAM, 0);
-    }
+    // Sent, not posted: the band navigates inside its handler and reads the
+    // key state while dispatching. The wait is bounded, and the reply is not
+    // consulted — see `send_enter`.
+    send_enter(edit);
     // The band updates when the shell has actually switched, which takes a few
     // hundred milliseconds on a cold folder; poll rather than guess a delay.
-    for _ in 0..25 {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1_500);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(25));
         if dialog_closing(dialog) {
             return false;
         }
@@ -1283,7 +1332,7 @@ pub fn navigate_to_folder(dialog: HWND, path: &str) -> bool {
         crate::debug_log::qs_log("navigate: address bar did not open");
         return false;
     };
-    if !set_text_timeout(edit, path, 400) {
+    if !set_text_timeout(edit, path, WRITE_TIMEOUT_MS) {
         crate::debug_log::qs_log("navigate: address bar did not accept the path");
         return false;
     }
@@ -1334,7 +1383,7 @@ fn fill_path_field(dialog: HWND, path: &str) -> bool {
     let Some(edit) = dialog_edit(dialog) else {
         return false;
     };
-    if !set_text_timeout(edit, path, 400) {
+    if !set_text_timeout(edit, path, WRITE_TIMEOUT_MS) {
         return false;
     }
     // Select it so the user can simply overwrite, or accept it as it is.
@@ -1353,7 +1402,7 @@ pub fn fill_filename(dialog: HWND, path: &str) -> bool {
     let Some(edit) = filename_edit(dialog) else {
         return false;
     };
-    if !set_text_timeout(edit, path, 400) {
+    if !set_text_timeout(edit, path, WRITE_TIMEOUT_MS) {
         return false;
     }
     // Select the text: the user can overwrite it by typing, or press Enter
