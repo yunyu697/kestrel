@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.4",
+    date: "2026-11-30",
+    title: {
+      zh: "主快捷键可以单独关闭",
+      en: "The main shortcut can be switched off on its own",
+      ja: "メインのショートカットを個別にオフに",
+      es: "El atajo principal se puede desactivar por separado",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "快捷键页可关闭主快捷键，组合键交还系统后只留双击 Ctrl",
+          en: "The shortcuts page can switch the main shortcut off, handing the combination back to the system",
+          ja: "ショートカット画面でメインのショートカットをオフにでき、キーの組み合わせはシステムに返ります",
+          es: "La página de atajos desactiva el atajo principal y devuelve la combinación al sistema",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "双击 Ctrl 呼出后不再一闪即隐",
+          en: "A double Ctrl no longer makes the launcher appear and vanish",
+          ja: "Ctrl の 2 回押しで呼び出したウィンドウがすぐ消えなくなりました",
+          es: "El doble Ctrl ya no hace que el lanzador aparezca y desaparezca",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.3",
     date: "2026-11-29",
     title: {
