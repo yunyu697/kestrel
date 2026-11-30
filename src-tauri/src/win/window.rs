@@ -887,11 +887,27 @@ pub fn get_text(hwnd: HWND) -> String {
     }
 }
 
-pub fn set_text(hwnd: HWND, text: &str) {
+/// Write into a control of another process without risking a hang.
+///
+/// Same reason as `get_text_timeout`: `WM_SETTEXT` is synchronous, so an app
+/// that stopped pumping messages takes the caller with it. The Quick Switch
+/// box applies a folder from the UI thread, which used to mean one hung
+/// Explorer/Acrobat dialog froze the launcher.
+fn set_text_timeout(hwnd: HWND, text: &str, timeout_ms: u32) -> bool {
     let w = wide(text);
-    unsafe {
-        SendMessageW(hwnd, WM_SETTEXT, 0, w.as_ptr() as LPARAM);
-    }
+    let mut out: usize = 0;
+    let ok = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_SETTEXT,
+            0,
+            w.as_ptr() as LPARAM,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK,
+            timeout_ms,
+            &mut out,
+        )
+    };
+    ok != 0
 }
 
 /// Read a control's text without risking a hang.
@@ -925,7 +941,13 @@ extern "system" fn scan_address_text(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if class_name(hwnd) != "ToolbarWindow32" {
         return 1;
     }
-    let t = get_text(hwnd);
+    // A dialog belongs to another process, and `WM_GETTEXT` sent to a process
+    // that is not pumping blocks the caller for as long as that app hangs.
+    // This runs while the Quick Switch box is being placed and, through
+    // `qs_context`, from the UI thread — a hung Acrobat/Explorer dialog used
+    // to take the whole window with it. Same policy as the other foreign
+    // reads in this file: bounded timeout, empty answer when it expires.
+    let t = get_text_timeout(hwnd, 150);
     // The band's text is "地址: C:\Windows" — the path starts after the last
     // space that precedes the drive colon.
     if let Some(idx) = t.find(":\\") {
@@ -960,7 +982,8 @@ pub fn dialog_current_folder(hwnd: HWND) -> Option<String> {
     // name box holds a *file*, so its folder is the parent; an app's folder
     // dialog holds the folder itself (WinRAR's destination path).
     if let Some(edit) = dialog_edit(hwnd) {
-        let t = get_text(edit);
+        // Foreign edit control: bounded, see `scan_address_text`.
+        let t = get_text_timeout(edit, 150);
         if t.contains(":\\") {
             let p = std::path::PathBuf::from(&t);
             if p.is_dir() {
@@ -1106,10 +1129,14 @@ fn jump_via_address_band(dialog: HWND, path: &str) -> bool {
     let Some(edit) = address_band_edit(dialog) else {
         return false;
     };
-    set_text(edit, &path.replace('/', "\\"));
+    if !set_text_timeout(edit, &path.replace('/', "\\"), 400) {
+        return false;
+    }
+    // Posted, not sent: the dialog's own thread does the work, and a dialog
+    // that stopped pumping can no longer block this one.
     unsafe {
-        SendMessageW(edit, WM_KEYDOWN, VK_RETURN as WPARAM, 0);
-        SendMessageW(edit, WM_KEYUP, VK_RETURN as WPARAM, 0);
+        PostMessageW(edit, WM_KEYDOWN, VK_RETURN as WPARAM, 0);
+        PostMessageW(edit, WM_KEYUP, VK_RETURN as WPARAM, 0);
     }
     // The band updates when the shell has actually switched, which takes a few
     // hundred milliseconds on a cold folder; poll rather than guess a delay.
@@ -1256,7 +1283,10 @@ pub fn navigate_to_folder(dialog: HWND, path: &str) -> bool {
         crate::debug_log::qs_log("navigate: address bar did not open");
         return false;
     };
-    set_text(edit, path);
+    if !set_text_timeout(edit, path, 400) {
+        crate::debug_log::qs_log("navigate: address bar did not accept the path");
+        return false;
+    }
     std::thread::sleep(std::time::Duration::from_millis(30));
     unsafe {
         keybd_event(VK_RETURN, 0, 0, 0);
@@ -1304,10 +1334,12 @@ fn fill_path_field(dialog: HWND, path: &str) -> bool {
     let Some(edit) = dialog_edit(dialog) else {
         return false;
     };
-    set_text(edit, path);
+    if !set_text_timeout(edit, path, 400) {
+        return false;
+    }
     // Select it so the user can simply overwrite, or accept it as it is.
     unsafe {
-        SendMessageW(edit, 0x00B1 /* EM_SETSEL */, 0, -1);
+        PostMessageW(edit, 0x00B1 /* EM_SETSEL */, 0, -1);
     }
     activate(dialog);
     crate::debug_log::qs_log(&format!("fill path: dialog {dialog:#x} -> {path}"));
@@ -1321,11 +1353,13 @@ pub fn fill_filename(dialog: HWND, path: &str) -> bool {
     let Some(edit) = filename_edit(dialog) else {
         return false;
     };
-    set_text(edit, path);
+    if !set_text_timeout(edit, path, 400) {
+        return false;
+    }
     // Select the text: the user can overwrite it by typing, or press Enter
     // themselves when they are sure.
     unsafe {
-        SendMessageW(edit, 0x00B1 /* EM_SETSEL */, 0, -1);
+        PostMessageW(edit, 0x00B1 /* EM_SETSEL */, 0, -1);
     }
     activate(dialog);
     crate::debug_log::qs_log(&format!("fill filename: {path}"));

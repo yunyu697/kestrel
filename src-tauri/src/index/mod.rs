@@ -240,23 +240,125 @@ impl Index {
         }
     }
 
+    /// Whether the index holds this exact path.
+    ///
+    /// Used to skip work for deletions the index never knew about: a file that
+    /// was never indexed cannot own indexed children either, because every
+    /// directory the walker sees is upserted as an entry of its own.
+    pub fn knows(&self, path: &str) -> bool {
+        self.store.read().by_path.contains_key(path)
+    }
+
+    /// Remove one path and everything under it.
     pub fn remove_path(&self, path: &str) {
-        let prefix = format!("{}\\", path.trim_end_matches('\\'));
+        self.remove_matching(&[path]);
+    }
+
+    /// Remove a whole batch of paths (and whatever they contain) with one
+    /// write lock.
+    ///
+    /// This is the shape the watcher needs. A busy folder produces dozens of
+    /// deletions per tick, and the old `remove_path` ran `retain` over the
+    /// whole index — 1.6 M entries here — plus a full rebuild of the path map
+    /// for *each* one. That is hundreds of milliseconds of write lock per
+    /// event, several thousand times an hour: the search side then waits
+    /// behind the writer and the window looks frozen, while the watcher thread
+    /// sits at a full core with no disk traffic at all.
+    pub fn remove_paths(&self, paths: &[String]) -> usize {
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        self.remove_matching(&refs)
+    }
+
+    fn remove_matching(&self, paths: &[&str]) -> usize {
+        if paths.is_empty() {
+            return 0;
+        }
         let mut store = self.store.write();
-        let before = store.entries.len();
-        store
-            .entries
-            .retain(|e| &*e.path != path && !e.path.starts_with(&prefix));
-        if store.entries.len() != before {
-            // Field-level split so the rebuild can read `entries` while
-            // inserting into `by_path`.
-            let Store { entries, by_path } = &mut *store;
+        let Store { entries, by_path } = &mut *store;
+        let mut removed = 0usize;
+        let mut map_dirty = false;
+        let mut trees: Vec<&str> = Vec::new();
+
+        for p in paths {
+            match by_path.get(*p) {
+                // A directory notification describes its whole subtree.
+                Some(&idx) if entries[idx].is_dir => trees.push(*p),
+                Some(&idx) => {
+                    // Exact hit: swap-remove keeps this O(1) instead of a pass
+                    // over every entry.
+                    let last = entries.len() - 1;
+                    entries.swap_remove(idx);
+                    by_path.remove(*p);
+                    if idx != last {
+                        let moved = entries[idx].path.clone();
+                        by_path.insert(moved, idx);
+                    }
+                    removed += 1;
+                    map_dirty = true;
+                }
+                // Unknown path: nothing indexed, nothing under it.
+                None => {}
+            }
+        }
+
+        if !trees.is_empty() {
+            let prefixes: Vec<String> = trees
+                .iter()
+                .map(|p| format!("{}\\", p.trim_end_matches('\\')))
+                .collect();
+            let mut keep = Vec::with_capacity(entries.len());
+            let mut victims = 0usize;
+            for e in entries.drain(..) {
+                let hit = trees
+                    .iter()
+                    .zip(prefixes.iter())
+                    .any(|(t, pre)| &*e.path == *t || e.path.starts_with(pre.as_str()));
+                if hit {
+                    victims += 1;
+                } else {
+                    keep.push(e);
+                }
+            }
+            *entries = keep;
+            removed += victims;
+            map_dirty |= victims > 0;
+        }
+
+        if map_dirty {
             by_path.clear();
             by_path.reserve(entries.len());
             for (i, e) in entries.iter().enumerate() {
                 by_path.insert(e.path.clone(), i);
             }
         }
+        removed
+    }
+
+    /// Swap a directory's whole subtree for a fresh walk of it, in one write
+    /// lock. Used after a directory event: the old snapshot goes (its files may
+    /// have vanished without a notification of their own) and the new walk is
+    /// the only truth.
+    pub fn replace_subtree(&self, root: &str, fresh: Vec<Entry>) -> usize {
+        let mut store = self.store.write();
+        let Store { entries, by_path } = &mut *store;
+        let prefix = format!("{}\\", root.trim_end_matches('\\'));
+        let mut keep = Vec::with_capacity(entries.len() + fresh.len());
+        let mut removed = 0usize;
+        for e in entries.drain(..) {
+            if &*e.path == root || e.path.starts_with(&prefix) {
+                removed += 1;
+            } else {
+                keep.push(e);
+            }
+        }
+        keep.extend(fresh);
+        *entries = keep;
+        by_path.clear();
+        by_path.reserve(entries.len());
+        for (i, e) in entries.iter().enumerate() {
+            by_path.insert(e.path.clone(), i);
+        }
+        removed
     }
 
     pub fn clear(&self) {
@@ -703,6 +805,86 @@ mod tests {
         assert_eq!(store.by_path.len(), 1);
         drop(store);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The watcher deletes in batches now, with one write lock for the lot.
+    /// Exact hits vanish, a directory hit takes its children, and a path the
+    /// index never had must stay a no-op — including the prefix trap: deleting
+    /// `…\a` must not swallow `…\database\f.txt`.
+    #[test]
+    fn a_batch_removes_files_and_subtrees_without_touching_siblings() {
+        let dir = temp("batch");
+        let tree = dir.join("tree");
+        let deep = tree.join("deep");
+        std::fs::create_dir_all(&deep).expect("tree");
+        let tree_file = deep.join("x.txt");
+        std::fs::write(&tree_file, b"x").expect("tree file");
+        let keep_dir = dir.join("database");
+        std::fs::create_dir_all(&keep_dir).expect("dir");
+        let keep_file = keep_dir.join("f.txt");
+        std::fs::write(&keep_file, b"x").expect("keep file");
+        let loose = dir.join("a.txt");
+        std::fs::write(&loose, b"x").expect("file");
+
+        let index = Index::new();
+        for p in [&tree, &tree_file, &keep_file, &loose] {
+            index.upsert(entry(&p.to_string_lossy()));
+        }
+        assert_eq!(index.count(), 4);
+
+        let removed = index.remove_paths(&[
+            loose.to_string_lossy().to_string(),
+            tree.to_string_lossy().to_string(),
+            // Never indexed: must be ignored, not turned into a prefix match.
+            dir.join("a").to_string_lossy().to_string(),
+        ]);
+
+        assert_eq!(removed, 3, "one file plus a two-entry subtree");
+        assert_eq!(index.count(), 1);
+        assert!(
+            index.knows(&keep_file.to_string_lossy()),
+            "deleting …\\a took …\\database\\f.txt with it"
+        );
+        assert!(!index.knows(&tree_file.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A directory event swaps the whole snapshot of that directory. Anything
+    /// that vanished from disk has to go with the old snapshot, and a sibling
+    /// directory must be left exactly as it was.
+    #[test]
+    fn replacing_a_subtree_drops_what_is_gone() {
+        let dir = temp("subtree");
+        let tree = dir.join("tree");
+        std::fs::create_dir_all(&tree).expect("tree");
+        let gone = tree.join("gone.txt");
+        std::fs::write(&gone, b"x").expect("file");
+        let sibling = dir.join("other.txt");
+        std::fs::write(&sibling, b"x").expect("file");
+
+        let index = Index::new();
+        index.upsert(entry(&tree.to_string_lossy()));
+        index.upsert(entry(&gone.to_string_lossy()));
+        index.upsert(entry(&sibling.to_string_lossy()));
+
+        std::fs::remove_file(&gone).expect("remove");
+        let fresh = tree.join("fresh.txt");
+        std::fs::write(&fresh, b"x").expect("file");
+
+        let removed = index.replace_subtree(
+            &tree.to_string_lossy(),
+            vec![
+                entry(&tree.to_string_lossy()),
+                entry(&fresh.to_string_lossy()),
+            ],
+        );
+
+        assert_eq!(removed, 2, "the directory entry plus the deleted file");
+        assert_eq!(index.count(), 3, "sibling plus the fresh pair");
+        assert!(index.knows(&fresh.to_string_lossy()));
+        assert!(!index.knows(&gone.to_string_lossy()));
+        assert!(index.knows(&sibling.to_string_lossy()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -430,8 +430,21 @@
   font-size: var(--fs-sm);
 }
 [data-style="ant"] .sb-content {
-  padding: 20px 28px 48px;
+  padding: 20px 24px 48px;
   background: var(--bg-sunken);
+  /* Reserve the scrollbar on both sides. Without it the 10 px the bar takes
+     land on the right only, and a fluid column then looks 10 px off-centre
+     against its own left gutter. */
+  scrollbar-gutter: stable both-edges;
+}
+/* Ant's column is fluid, not a centred 720 px reading column.
+   With the shared cap the cards stopped 56 px short of the right edge and the
+   scrollbar floated in that empty band, which reads as a broken right margin:
+   56 px of dead space on one side against 43 px on the other. Admin layouts in
+   this family use one gutter (24 px) and let the card take the rest. */
+[data-style="ant"] .sb-pane {
+  max-width: none;
+  margin: 0;
 }
 [data-style="ant"] .sb-pane h1 {
   font-size: calc(20px * var(--font-scale, 1));

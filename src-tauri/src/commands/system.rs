@@ -168,21 +168,28 @@ pub fn apply_path_to_dialog(_state: &Arc<AppState>, dialog: isize, path: &str) -
 
 /// Apply the Quick Switch: move the focused file dialog to the chosen folder,
 /// or drop a chosen file's name into the filename box. Never presses OK.
+///
+/// Async so the work leaves the window thread: applying a folder writes into
+/// another process and then waits for the shell to catch up, and a dialog that
+/// stopped responding used to freeze the launcher for as long as it hung.
 #[tauri::command]
-pub fn quick_switch_apply(state: State<'_, Arc<AppState>>, path: String) -> bool {
+pub async fn quick_switch_apply(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+) -> Result<bool, String> {
     let target = *state.dialog.lock();
     let Some(dialog) = target else {
         // No dialog captured: fall back to just opening the folder.
-        return shell::open_path(&path);
+        return Ok(shell::open_path(&path));
     };
     if std::path::Path::new(&path).is_dir() {
         if apply_path_to_dialog(&state, dialog, &path) {
-            return true;
+            return Ok(true);
         }
     } else if window::fill_filename(dialog, &path) {
-        return true;
+        return Ok(true);
     }
-    shell::open_path(&path)
+    Ok(shell::open_path(&path))
 }
 
 #[tauri::command]
@@ -201,6 +208,11 @@ pub fn has_dialog_target(state: State<'_, Arc<AppState>>) -> bool {
 
 /// Where the Quick Switch box is standing: the folder the captured dialog is
 /// showing, the user's home (for `~`), and the subfolders of the current one.
+///
+/// Async on purpose: everything below talks to another process (bounded
+/// `WM_GETTEXT`) or to the disk (`read_dir` on what may be a network or
+/// OneDrive folder). A synchronous command runs on the window's own thread, so
+/// one slow folder used to stall the whole settings/launcher window.
 ///
 /// The box needs these to resolve typed paths (`..`, `\`, `D:`, `~`) and to
 /// let arrow keys walk the tree. Reading them from the dialog every time would
@@ -250,17 +262,17 @@ fn child_dirs(folder: &str) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn qs_context(state: State<'_, Arc<AppState>>) -> QsContext {
+pub async fn qs_context(state: State<'_, Arc<AppState>>) -> Result<QsContext, String> {
     let home = dirs::home_dir()
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| std::env::var("USERPROFILE").unwrap_or_default());
     let folder = state.dialog.lock().and_then(window::dialog_current_folder);
     let children = folder.as_deref().map(child_dirs).unwrap_or_default();
-    QsContext {
+    Ok(QsContext {
         folder,
         home,
         children,
-    }
+    })
 }
 
 // ---------------- Watchdog service (安装为服务) ----------------

@@ -3,9 +3,12 @@
 use crate::index::{self as idx, scan::ScanOptions, watch};
 use crate::model::IndexStatus;
 use crate::state::AppState;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
+
+/// When the watcher last asked for a rebuild because it lost events.
+static LAST_OVERFLOW_REBUILD: AtomicU64 = AtomicU64::new(0);
 
 pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
     let scanning = state.index.scanning.load(Ordering::Relaxed);
@@ -49,6 +52,23 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
             // to leave the index permanently stale until the next manual
             // rebuild. Rebuild here; `spawn_rebuild` is a no-op while a scan
             // is already running, so repeated overflows cannot pile up.
+            //
+            // Throttled: a full walk of C: and D: takes minutes here, and a
+            // busy tree can overflow the notification buffer several times a
+            // minute. Without the floor the app spent its life re-walking the
+            // disks, which reads as the window freezing.
+            const OVERFLOW_COOLDOWN_MS: u64 = 10 * 60 * 1000;
+            let now = crate::commands::now_ms() as u64;
+            let prev = LAST_OVERFLOW_REBUILD.load(Ordering::Relaxed);
+            if prev != 0 && now.saturating_sub(prev) < OVERFLOW_COOLDOWN_MS {
+                crate::debug_log::qs_log(&format!(
+                    "index: watcher overflow (last rebuild {}s ago, staying incremental)",
+                    now.saturating_sub(prev) / 1000
+                ));
+                return;
+            }
+            LAST_OVERFLOW_REBUILD.store(now, Ordering::Relaxed);
+            crate::debug_log::qs_log("index: watcher overflow -> full rebuild");
             spawn_rebuild(app_handle.clone(), st.clone());
         },
     );

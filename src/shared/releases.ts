@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.6",
+    date: "2026-11-30",
+    title: {
+      zh: "Ant 风格留白与卡顿修正",
+      en: "Ant spacing and stutter fixes",
+      ja: "Ant の余白と引っかかりを修正",
+      es: "Correcciones de márgenes y tirones en Ant",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "Ant Design 风格的内容区改为通栏，左右留白一致",
+          en: "The Ant Design pane uses a full-width column with even gutters",
+          ja: "Ant Design の内容を全幅にし、左右の余白を揃えました",
+          es: "El panel Ant Design ocupa todo el ancho con márgenes parejos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "删除文件不再重建整个索引，索引刷新时占用明显下降",
+          en: "Deleting files no longer rebuilds the whole index, so refresh costs far less",
+          ja: "ファイル削除でインデックス全体を再構築せず、更新時の負荷が下がりました",
+          es: "Borrar archivos ya no reconstruye todo el índice y el refresco cuesta menos",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "系统对话框无响应时不再拖住设置窗口与切换栏",
+          en: "An unresponsive system dialog no longer stalls the settings window or the switch bar",
+          ja: "システムダイアログが応答しない場合でも設定画面が固まりません",
+          es: "Un diálogo del sistema bloqueado ya no congela los ajustes ni la barra",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引缓冲区溢出后的重建改为限频，避免反复扫描磁盘",
+          en: "Rebuilds after a watcher overflow are rate-limited instead of rescanning the disks",
+          ja: "監視バッファ溢れ後の再構築を間引き、ディスクの再走査を抑えました",
+          es: "Las reconstrucciones tras un desbordamiento se limitan en frecuencia",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.5",
     date: "2026-11-30",
     title: {

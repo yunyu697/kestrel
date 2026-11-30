@@ -157,11 +157,17 @@ pub fn start(
                             continue;
                         }
                         let batch: Vec<PathBuf> = pending.drain().collect();
+                        // Deletions are collected and applied once: one write
+                        // lock per tick instead of one per event.
+                        let mut removals: Vec<String> = Vec::new();
                         for p in batch {
                             let s = p.to_string_lossy().to_string();
                             if !p.exists() {
-                                index.remove_path(&s);
-                                dirty_thread.store(true, Ordering::Relaxed);
+                                // A path the index never held cannot own
+                                // indexed children either, so this is a no-op.
+                                if index.knows(&s) {
+                                    removals.push(s);
+                                }
                                 continue;
                             }
                             // The walker skips hidden entries when the setting
@@ -214,15 +220,11 @@ pub fn start(
                                 ) {
                                     Some(entries) => {
                                         // A directory event describes the
-                                        // whole subtree. Dropping the old
-                                        // snapshot first removes files that
-                                        // vanished without their own Remove
-                                        // notification; the walk below puts
-                                        // everything still on disk back.
-                                        index.remove_path(&s);
-                                        for e in entries {
-                                            index.upsert(e);
-                                        }
+                                        // whole subtree. The old snapshot is
+                                        // replaced in one write lock, which
+                                        // also drops files that vanished
+                                        // without their own Remove event.
+                                        index.replace_subtree(&s, entries);
                                         if let Some(dir) = make_entry(&p) {
                                             index.upsert(dir);
                                         }
@@ -238,6 +240,10 @@ pub fn start(
                                 index.upsert(e);
                                 dirty_thread.store(true, Ordering::Relaxed);
                             }
+                        }
+                        if !removals.is_empty() {
+                            index.remove_paths(&removals);
+                            dirty_thread.store(true, Ordering::Relaxed);
                         }
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
