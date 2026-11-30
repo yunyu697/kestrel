@@ -21,7 +21,33 @@ const SUBTREE_BUDGET: usize = 20_000;
 /// Without this the persisted file only ever held the last *full* scan, so a
 /// restart silently reverted to a snapshot that could be weeks old — the very
 /// state that makes "search cannot find X" come back.
-const SAVE_QUIET: Duration = Duration::from_secs(20);
+///
+/// Five minutes, not twenty seconds. Writing the whole store means deflating
+/// every entry and rewriting ~14 MB, which is seconds of CPU and tens of
+/// megabytes of writes; on a machine that changes files constantly, a 20-second
+/// timer fires every cycle and the "background" save becomes the loudest thing
+/// the process does. The index is a cache: losing a few minutes of incremental
+/// updates to a crash costs one stale-mtime check per directory, while saving
+/// that often costs battery and disk all day.
+const SAVE_QUIET: Duration = Duration::from_secs(300);
+
+/// How often collected events are applied to the index.
+///
+/// They used to be applied only when `recv_timeout(500ms)` actually timed out,
+/// i.e. only when the filesystem went quiet for half a second. A machine that
+/// streams events — a VM, an IDE, a package manager — never provides that gap,
+/// so the buffer filled up and was then *cleared*: every change since the last
+/// quiet moment was dropped and a full walk was requested instead. On this
+/// machine that produced an "overflow" about every ten seconds with nothing
+/// actually overflowing.
+const DRAIN_INTERVAL: Duration = Duration::from_millis(400);
+
+/// Buffer size that forces an immediate drain regardless of the interval.
+const PENDING_DRAIN_NOW: usize = 1_500;
+
+/// The only size at which the buffer is genuinely thrown away, as a memory
+/// guard. Reaching this is a real bug, not normal load.
+const PENDING_HARD_CAP: usize = 60_000;
 
 /// Whether a notification names the snapshot this watcher itself just wrote.
 fn is_own_index_path(low: &str, save_path: &str, save_tmp: &str) -> bool {
@@ -86,7 +112,6 @@ pub fn start(
     let paused = Arc::new(AtomicBool::new(false));
     let paused_thread = paused.clone();
     let dirty = Arc::new(AtomicBool::new(false));
-    let dirty_thread = dirty.clone();
 
     // Debounced write-back. Keeping this off the event thread matters: saving
     // compresses the whole index and would stall notifications for seconds.
@@ -107,8 +132,17 @@ pub fn start(
                     dirty.store(true, Ordering::Relaxed);
                     continue;
                 }
+                let started = std::time::Instant::now();
                 if let Err(e) = super::save(&index, &save_path) {
                     crate::debug_log::qs_log(&format!("index: background save failed: {e}"));
+                } else {
+                    // Worth one line every five minutes: it is the only visible
+                    // sign of how much the store actually changes, and the
+                    // symptom that started this thread was a save loop.
+                    crate::debug_log::qs_log(&format!(
+                        "index: background save took {}ms",
+                        started.elapsed().as_millis()
+                    ));
                 }
             })
             .ok()?;
@@ -117,10 +151,49 @@ pub fn start(
     let overflow_for_events = on_overflow.clone();
     let save_path_s = save_path_s.clone();
     let save_tmp_s = save_tmp_s.clone();
+
+    // Applying a batch can walk a subtree: seconds of disk work under a write
+    // lock. It used to run on the thread that receives notifications, so while
+    // it ran the notify channel backed up and then reported itself as
+    // overflowed — and an overflow asks for a full rebuild, the very loop this
+    // file exists to avoid. The receiver now only collects paths; a second
+    // thread owns every write to the index.
+    let (batch_tx, batch_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
+    {
+        let index = index.clone();
+        let excludes_apply = excludes.clone();
+        let dirty = dirty.clone();
+        let on_overflow = on_overflow.clone();
+        std::thread::Builder::new()
+            .name("kestrel-index-apply".into())
+            .spawn(move || {
+                while let Ok(first) = batch_rx.recv() {
+                    // Anything already queued is folded into this pass. The
+                    // walker can be slower than the event rate, and applying
+                    // five small batches would cost five write locks in a row
+                    // for the same tree.
+                    let mut set: HashSet<PathBuf> = first.into_iter().collect();
+                    while let Ok(more) = batch_rx.try_recv() {
+                        set.extend(more);
+                    }
+                    apply_batch(
+                        &index,
+                        &excludes_apply,
+                        include_hidden,
+                        &dirty,
+                        &on_overflow,
+                        set.into_iter().collect(),
+                    );
+                }
+            })
+            .ok()?;
+    }
+
     std::thread::Builder::new()
         .name("kestrel-watch".into())
         .spawn(move || {
             let mut pending: HashSet<PathBuf> = HashSet::new();
+            let mut last_drain = std::time::Instant::now();
             loop {
                 match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(Ok(event)) => {
@@ -139,7 +212,7 @@ pub fn start(
                                         pending.insert(p);
                                     }
                                 }
-                                if pending.len() > 4000 {
+                                if pending.len() > PENDING_HARD_CAP {
                                     pending.clear();
                                     overflow_for_events();
                                 }
@@ -148,105 +221,30 @@ pub fn start(
                             _ => {}
                         }
                     }
-                    Ok(Err(_)) => {
-                        // Buffer overflow or watch error: ask for a full rebuild.
+                    Ok(Err(e)) => {
+                        // The channel itself failed: notifications are really
+                        // missing, so a full walk is the only honest answer.
+                        crate::debug_log::qs_log(&format!("index: watcher channel error: {e}"));
                         overflow_for_events();
                     }
-                    Err(RecvTimeoutError::Timeout) => {
-                        if pending.is_empty() {
-                            continue;
-                        }
-                        let batch: Vec<PathBuf> = pending.drain().collect();
-                        // Deletions are collected and applied once: one write
-                        // lock per tick instead of one per event.
-                        let mut removals: Vec<String> = Vec::new();
-                        for p in batch {
-                            let s = p.to_string_lossy().to_string();
-                            if !p.exists() {
-                                // A path the index never held cannot own
-                                // indexed children either, so this is a no-op.
-                                if index.knows(&s) {
-                                    removals.push(s);
-                                }
-                                continue;
-                            }
-                            // The walker skips hidden entries when the setting
-                            // is off; the watcher has to reach the same
-                            // verdict on its own, or hidden paths creep in.
-                            if !include_hidden {
-                                let hidden = std::fs::symlink_metadata(&p)
-                                    .map(|m| super::is_hidden(&m, &p))
-                                    .unwrap_or(false);
-                                if hidden {
-                                    continue;
-                                }
-                            }
-                            // A directory notification describes the directory
-                            // only. Anything it now contains has to be walked,
-                            // or a tree that was deleted and recreated (or
-                            // moved in whole) never comes back into the index.
-                            //
-                            // Only for directories the index does not know:
-                            // `Modify` fires for the parent whenever a file
-                            // inside changes, and re-walking a build tree on
-                            // every write would keep the disk busy forever.
-                            if p.is_dir() {
-                                let disk = std::fs::symlink_metadata(&p)
-                                    .ok()
-                                    .and_then(|m| m.modified().ok())
-                                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                    .map(|d| d.as_secs() as i64);
-                                let stale = match index.mtime_of(&s) {
-                                    // MSRV is 1.77: `Option::is_none_or` is newer, so spell it out.
-                                    Some(indexed) => match disk {
-                                        // Not `>`: a whole tree can be copied
-                                        // into an existing directory within
-                                        // one second, and a preserved timestamp
-                                        // can also move backwards. Any change
-                                        // has to make the snapshot stale.
-                                        Some(d) => d != indexed,
-                                        None => true,
-                                    },
-                                    None => true,
-                                };
-                                if !stale {
-                                    continue;
-                                }
-                                match scan::scan_subtree(
-                                    &s,
-                                    &excludes,
-                                    include_hidden,
-                                    SUBTREE_BUDGET,
-                                ) {
-                                    Some(entries) => {
-                                        // A directory event describes the
-                                        // whole subtree. The old snapshot is
-                                        // replaced in one write lock, which
-                                        // also drops files that vanished
-                                        // without their own Remove event.
-                                        index.replace_subtree(&s, entries);
-                                        if let Some(dir) = make_entry(&p) {
-                                            index.upsert(dir);
-                                        }
-                                        dirty_thread.store(true, Ordering::Relaxed);
-                                    }
-                                    None => {
-                                        // Too large to index piecemeal: the
-                                        // only honest answer is a full rebuild.
-                                        overflow_for_events();
-                                    }
-                                }
-                            } else if let Some(e) = make_entry(&p) {
-                                index.upsert(e);
-                                dirty_thread.store(true, Ordering::Relaxed);
-                            }
-                        }
-                        if !removals.is_empty() {
-                            index.remove_paths(&removals);
-                            dirty_thread.store(true, Ordering::Relaxed);
-                        }
-                    }
+                    Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
+                }
+                // Hand the batch over on a deadline. The old code applied it
+                // only when `recv_timeout` timed out, i.e. only when the disk
+                // went quiet for half a second: a machine that streams events
+                // never provides that gap, so `pending` grew to the cap and was
+                // then thrown away — every change dropped, and a pointless full
+                // walk requested instead.
+                if pending.is_empty() {
+                    continue;
+                }
+                if last_drain.elapsed() < DRAIN_INTERVAL && pending.len() < PENDING_DRAIN_NOW {
+                    continue;
+                }
+                last_drain = std::time::Instant::now();
+                if batch_tx.send(pending.drain().collect()).is_err() {
+                    break;
                 }
             }
         })
@@ -257,6 +255,102 @@ pub fn start(
         paused,
         dirty,
     })
+}
+
+/// Fold one collected batch of paths into the index.
+///
+/// Runs on its own thread so the notification channel is always read promptly;
+/// see the comment in `start`. Every write here must stay under one batch:
+/// deletions are gathered and applied once, which keeps the write lock to one
+/// acquisition per tick instead of one per event.
+fn apply_batch(
+    index: &Index,
+    excludes: &[String],
+    include_hidden: bool,
+    dirty: &AtomicBool,
+    on_overflow: &impl Fn(),
+    batch: Vec<PathBuf>,
+) {
+    // Deletions are collected and applied once: one write lock per tick
+    // instead of one per event.
+    let mut removals: Vec<String> = Vec::new();
+    for p in batch {
+        let s = p.to_string_lossy().to_string();
+        if !p.exists() {
+            // A path the index never held cannot own indexed children either,
+            // so this is a no-op.
+            if index.knows(&s) {
+                removals.push(s);
+            }
+            continue;
+        }
+        // The walker skips hidden entries when the setting is off; the watcher
+        // has to reach the same verdict on its own, or hidden paths creep in.
+        if !include_hidden {
+            let hidden = std::fs::symlink_metadata(&p)
+                .map(|m| super::is_hidden(&m, &p))
+                .unwrap_or(false);
+            if hidden {
+                continue;
+            }
+        }
+        // A directory notification describes the directory only. Anything it
+        // now contains has to be walked, or a tree that was deleted and
+        // recreated (or moved in whole) never comes back into the index.
+        //
+        // Only for directories the index does not know: `Modify` fires for the
+        // parent whenever a file inside changes, and re-walking a build tree on
+        // every write would keep the disk busy forever.
+        if p.is_dir() {
+            let disk = std::fs::symlink_metadata(&p)
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64);
+            let stale = match index.mtime_of(&s) {
+                // MSRV is 1.77: `Option::is_none_or` is newer, so spell it out.
+                Some(indexed) => match disk {
+                    // Not `>`: a whole tree can be copied into an existing
+                    // directory within one second, and a preserved timestamp
+                    // can also move backwards. Any change has to make the
+                    // snapshot stale.
+                    Some(d) => d != indexed,
+                    None => true,
+                },
+                None => true,
+            };
+            if !stale {
+                continue;
+            }
+            match scan::scan_subtree(&s, excludes, include_hidden, SUBTREE_BUDGET) {
+                Some(entries) => {
+                    // A directory event describes the whole subtree. The old
+                    // snapshot is replaced in one write lock, which also drops
+                    // files that vanished without their own Remove event.
+                    index.replace_subtree(&s, entries);
+                    if let Some(dir) = make_entry(&p) {
+                        index.upsert(dir);
+                    }
+                    dirty.store(true, Ordering::Relaxed);
+                }
+                None => {
+                    // Too large to index piecemeal: the only honest answer is a
+                    // full rebuild.
+                    crate::debug_log::qs_log(&format!(
+                        "index: subtree too large to patch: {s}"
+                    ));
+                    on_overflow();
+                }
+            }
+        } else if let Some(e) = make_entry(&p) {
+            index.upsert(e);
+            dirty.store(true, Ordering::Relaxed);
+        }
+    }
+    if !removals.is_empty() {
+        index.remove_paths(&removals);
+        dirty.store(true, Ordering::Relaxed);
+    }
 }
 
 #[cfg(test)]

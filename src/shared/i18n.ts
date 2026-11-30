@@ -22,6 +22,9 @@ export const LANGS: { id: Lang; label: string }[] = [
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  "移除排除项": "Remove exclusion",
+  "移除 {d} 后，索引会重新收录该目录下的全部临时文件：索引体积会明显增大，全量扫描会变慢，文件搜索也可能跟着变慢。之后可以手动加回。确定移除？":
+    "Removing {d} makes the index pick up every temporary file under that folder again: the index grows noticeably, a full walk takes longer, and file search can slow down with it. It can be added back later. Remove it?",
   "搜索结果的打开权限": "Privilege for opened results",
   "普通权限": "Normal",
   "跟随应用": "Follow Kestrel",
@@ -538,6 +541,9 @@ const en: Dict = {
 };
 
 const ja: Dict = {
+  "移除排除项": "除外項目を削除",
+  "移除 {d} 后，索引会重新收录该目录下的全部临时文件：索引体积会明显增大，全量扫描会变慢，文件搜索也可能跟着变慢。之后可以手动加回。确定移除？":
+    "{d} を削除すると、そのフォルダー内の一時ファイルがすべて再び索引に入ります。索引は目に見えて大きくなり、全体の走査に時間がかかり、ファイル検索も遅くなることがあります。後から追加し直せます。削除しますか？",
   "搜索结果的打开权限": "検索結果を開くときの権限",
   "普通权限": "通常権限",
   "跟随应用": "Kestrel に従う",
@@ -1055,6 +1061,9 @@ const ja: Dict = {
 };
 
 const es: Dict = {
+  "移除排除项": "Quitar exclusión",
+  "移除 {d} 后，索引会重新收录该目录下的全部临时文件：索引体积会明显增大，全量扫描会变慢，文件搜索也可能跟着变慢。之后可以手动加回。确定移除？":
+    "Al quitar {d}, el índice volverá a recoger todos los archivos temporales de esa carpeta: el índice crece de forma notable, la exploración completa tarda más y la búsqueda de archivos también puede ralentizarse. Más tarde se puede volver a añadir. ¿Quitar de todos modos?",
   "搜索结果的打开权限": "Permisos al abrir resultados",
   "普通权限": "Normal",
   "跟随应用": "Seguir a Kestrel",
@@ -1588,6 +1597,9 @@ const es: Dict = {
 };
 
 const zhTW: Dict = {
+  "移除排除项": "移除排除項",
+  "移除 {d} 后，索引会重新收录该目录下的全部临时文件：索引体积会明显增大，全量扫描会变慢，文件搜索也可能跟着变慢。之后可以手动加回。确定移除？":
+    "移除 {d} 後，索引會重新收錄該目錄下的全部暫存檔案：索引體積會明顯增大，完整掃描會變慢，檔案搜尋也可能跟著變慢。之後可以手動加回。確定移除？",
   "搜索结果的打开权限": "搜尋結果的開啟權限",
   "普通权限": "一般權限",
   "跟随应用": "跟隨 Kestrel",

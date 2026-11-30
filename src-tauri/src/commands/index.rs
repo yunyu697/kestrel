@@ -7,8 +7,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
-/// When the watcher last asked for a rebuild because it lost events.
-static LAST_OVERFLOW_REBUILD: AtomicU64 = AtomicU64::new(0);
+/// When the last full walk **finished**, in ms since the app started.
+///
+/// Measured from the end on purpose. A walk of `C:\` + `D:\` takes ~11 minutes
+/// here (1.17M entries), and a cooldown measured from its *start* was always
+/// already expired when it ended — so the first overflow after every walk
+/// triggered the next one, back to back, forever: 29 walks between 21:48 and
+/// 03:00, with the index rebuilding ~95% of the time and one core pinned at
+/// 80%.
+static LAST_REBUILD_DONE: AtomicU64 = AtomicU64::new(0);
+
+/// Gap between two automatic walks. The index stays usable between them: the
+/// watcher keeps applying what it did see, and an overflowing buffer only
+/// means "some paths may be stale", not "throw the index away".
+const OVERFLOW_COOLDOWN_MS: u64 = 30 * 60 * 1000;
 
 pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
     let scanning = state.index.scanning.load(Ordering::Relaxed);
@@ -49,25 +61,29 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
         move || {
             let _ = app_handle.emit("index://overflow", ());
             // Nothing listens to that event: an overflowed watcher buffer used
-            // to leave the index permanently stale until the next manual
-            // rebuild. Rebuild here; `spawn_rebuild` is a no-op while a scan
-            // is already running, so repeated overflows cannot pile up.
+            // to leave the index permanently stale, so a walk has to be
+            // requested from here.
             //
-            // Throttled: a full walk of C: and D: takes minutes here, and a
-            // busy tree can overflow the notification buffer several times a
-            // minute. Without the floor the app spent its life re-walking the
-            // disks, which reads as the window freezing.
-            const OVERFLOW_COOLDOWN_MS: u64 = 10 * 60 * 1000;
+            // But an overflow is not a reason to re-walk the disks right away.
+            // The walk itself floods the very volume the watcher is watching,
+            // so its own I/O is what produces the next overflow; treating that
+            // as "rebuild now" was the self-feeding loop. Three rules:
+            //   1. an overflow during a walk is self-inflicted and ignored,
+            //   2. after a walk, nothing automatic for OVERFLOW_COOLDOWN_MS,
+            //   3. the watcher keeps its own incremental updates either way.
             let now = crate::commands::now_ms() as u64;
-            let prev = LAST_OVERFLOW_REBUILD.load(Ordering::Relaxed);
-            if prev != 0 && now.saturating_sub(prev) < OVERFLOW_COOLDOWN_MS {
+            if st.index.scanning.load(Ordering::Relaxed) {
+                crate::debug_log::qs_log("index: watcher overflow during a walk, ignored");
+                return;
+            }
+            let done = LAST_REBUILD_DONE.load(Ordering::Relaxed);
+            if done != 0 && now.saturating_sub(done) < OVERFLOW_COOLDOWN_MS {
                 crate::debug_log::qs_log(&format!(
-                    "index: watcher overflow (last rebuild {}s ago, staying incremental)",
-                    now.saturating_sub(prev) / 1000
+                    "index: watcher overflow (last walk finished {}s ago, staying incremental)",
+                    now.saturating_sub(done) / 1000
                 ));
                 return;
             }
-            LAST_OVERFLOW_REBUILD.store(now, Ordering::Relaxed);
             crate::debug_log::qs_log("index: watcher overflow -> full rebuild");
             spawn_rebuild(app_handle.clone(), st.clone());
         },
@@ -108,7 +124,11 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
                     *st.index.current.write() = cur.to_string();
                     let now = crate::commands::now_ms() as u64;
                     let prev = last_emit.load(Ordering::Relaxed);
-                    if now.saturating_sub(prev) > 220 {
+                    // Once a second, not every 220 ms: each event makes the
+                    // frontend re-render the whole launcher, and during a walk
+                    // that is a steady drag on the window the user is typing
+                    // into. The counter is decoration; 1 Hz reads as smooth.
+                    if now.saturating_sub(prev) > 1000 {
                         last_emit.store(now, Ordering::Relaxed);
                         let _ = app_progress.emit(
                             "index://progress",
@@ -128,6 +148,9 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
                 ));
                 drop(entries);
                 state.index.scanning.store(false, Ordering::SeqCst);
+                // This walk also counts as "the disks were just walked": an
+                // overflow right after a cancelled one must not start another.
+                LAST_REBUILD_DONE.store(crate::commands::now_ms() as u64, Ordering::Relaxed);
                 *state.index.current.write() = String::new();
                 if let Some(w) = state.watcher.lock().as_ref() {
                     w.paused.store(false, Ordering::Relaxed);
@@ -154,6 +177,7 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
             }
             state.index.scanning.store(false, Ordering::SeqCst);
             *state.index.current.write() = String::new();
+            LAST_REBUILD_DONE.store(crate::commands::now_ms() as u64, Ordering::Relaxed);
 
             if let Some(w) = state.watcher.lock().as_ref() {
                 w.paused.store(false, Ordering::Relaxed);

@@ -291,6 +291,15 @@ pub struct Settings {
     pub max_results: u32,
     pub indexed_drives: Vec<String>,
     pub exclude_dirs: Vec<String>,
+    /// Which generation of the built-in exclusion list this profile has been
+    /// migrated to. 0 = a profile written before the stamp existed.
+    ///
+    /// Needed because "is this list still the default?" cannot answer the
+    /// question that matters after the user deliberately removes a built-in
+    /// entry: the result of that removal is *also* a list that differs from
+    /// the defaults, so an equality test would either re-add the entry every
+    /// start or never migrate anyone. A stamp can only move forward.
+    pub excludes_version: u32,
     pub index_hidden_files: bool,
     pub match_path: bool,
     pub pinyin_search: bool,
@@ -367,6 +376,10 @@ impl Default for Settings {
             max_results: 60,
             indexed_drives: drives,
             exclude_dirs: default_excludes(),
+            // 0, not the current stamp: `#[serde(default)]` on the struct fills
+            // a missing field from this value, and an upgrade must be able to
+            // see that this profile has never been through a migration.
+            excludes_version: 0,
             index_hidden_files: false,
             match_path: true,
             pinyin_search: true,
@@ -408,6 +421,14 @@ pub fn default_excludes() -> Vec<String> {
         "C:\\ProgramData".into(),
         "C:\\$Recycle.Bin".into(),
         "C:\\System Volume Information".into(),
+        // Per-user scratch space. On the machine this was measured on, AppData
+        // alone held 707,428 of 1,175,260 indexed entries (60%) and produced
+        // 174 of the 330 filesystem events seen in 20 quiet seconds. Component
+        // form, so every account and every drive is covered; `%TEMP%` is
+        // expanded by the matcher, which keeps it pointing at the profile of
+        // whoever is signed in.
+        "AppData".into(),
+        "%TEMP%".into(),
         "node_modules".into(),
         ".git".into(),
         ".svn".into(),
@@ -421,24 +442,69 @@ pub fn default_excludes() -> Vec<String> {
     ]
 }
 
-/// The exclusion list shipped before the smarter defaults above.
-pub const LEGACY_DEFAULT_EXCLUDES: [&str; 3] = [
+/// Generation of [`default_excludes`], bumped whenever the built-in list
+/// changes so an existing profile can be migrated exactly once.
+pub const DEFAULT_EXCLUDES_VERSION: u32 = 2;
+
+/// The list shipped before 1.3.8 (the "smarter defaults": no AppData, no temp).
+const PREV_DEFAULT_EXCLUDES: [&str; 16] = [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+    "C:\\ProgramData",
+    "C:\\$Recycle.Bin",
+    "C:\\System Volume Information",
+    "node_modules",
+    ".git",
+    ".svn",
+    ".hg",
+    ".venv",
+    "__pycache__",
+    ".gradle",
+    ".nuget",
+    ".cargo",
+    ".rustup",
+];
+
+/// The exclusion list shipped before that, when it was three entries long.
+const LEGACY_DEFAULT_EXCLUDES: [&str; 3] = [
     "C:\\Windows",
     "C:\\$Recycle.Bin",
     "C:\\System Volume Information",
 ];
 
-/// True when the stored exclusions are exactly the legacy defaults, i.e. the
-/// user never touched them and the smarter defaults may be adopted.
-pub fn uses_legacy_default_excludes(stored: &[String]) -> bool {
-    if stored.len() != LEGACY_DEFAULT_EXCLUDES.len() {
+fn same_exclude_set(stored: &[String], expected: &[&str]) -> bool {
+    stored.len() == expected.len()
+        && stored.iter().all(|s| {
+            expected
+                .iter()
+                .any(|e| s.trim().trim_end_matches('\\').eq_ignore_ascii_case(e))
+        })
+}
+
+/// Bring a stored exclusion list up to the current built-in generation.
+///
+/// Only profiles that still hold an *untouched* historical default are
+/// rewritten. Anything else is left exactly as it is and merely stamped, which
+/// is what makes a deliberate removal stick: after the stamp reaches
+/// [`DEFAULT_EXCLUDES_VERSION`] this function never touches the list again, so
+/// removing `AppData` (with the warning the UI shows) is a permanent decision
+/// until the user re-adds it.
+///
+/// Returns whether the **list itself** changed — the caller owes a
+/// reconciliation walk in that case, because the cached index still holds
+/// everything the new entries cover. The stamp is always advanced.
+pub fn migrate_excludes(stored: &mut Vec<String>, version: &mut u32) -> bool {
+    if *version >= DEFAULT_EXCLUDES_VERSION {
         return false;
     }
-    stored.iter().all(|s| {
-        LEGACY_DEFAULT_EXCLUDES
-            .iter()
-            .any(|l| s.trim_end_matches('\\').eq_ignore_ascii_case(l))
-    })
+    let adopt = same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES)
+        || same_exclude_set(stored, &LEGACY_DEFAULT_EXCLUDES);
+    if adopt {
+        *stored = default_excludes();
+    }
+    *version = DEFAULT_EXCLUDES_VERSION;
+    adopt
 }
 
 pub fn detect_drives() -> Vec<String> {
@@ -591,6 +657,50 @@ pub struct AppEntry {
     pub lnk: String,
     pub icon: Option<String>,
     pub source: String,
+}
+
+#[cfg(test)]
+mod exclude_migration_tests {
+    use super::*;
+
+    fn to_vec(set: &[&str]) -> Vec<String> {
+        set.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn untouched_previous_defaults_gain_the_scratch_folders() {
+        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES);
+        let mut version = 0;
+        assert!(migrate_excludes(&mut stored, &mut version));
+        assert!(stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        assert!(stored.iter().any(|s| s == "%TEMP%"));
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
+    }
+
+    #[test]
+    fn a_customised_list_is_never_rewritten() {
+        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES[..10]);
+        stored.push("D:\\Games".into());
+        let mut version = 0;
+        assert!(!migrate_excludes(&mut stored, &mut version));
+        assert_eq!(stored.len(), 11, "the user's own list must survive");
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION, "but it is stamped");
+    }
+
+    #[test]
+    fn removing_a_builtin_entry_sticks_across_restarts() {
+        // The whole point of the stamp: "AppData" missing on purpose is not a
+        // sign of an un-migrated profile, so it must not come back.
+        let mut stored: Vec<String> = default_excludes()
+            .into_iter()
+            .filter(|s| !s.eq_ignore_ascii_case("AppData") && s != "%TEMP%")
+            .collect();
+        let mut version = DEFAULT_EXCLUDES_VERSION;
+        for _ in 0..3 {
+            assert!(!migrate_excludes(&mut stored, &mut version));
+            assert!(!stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        }
+    }
 }
 
 #[cfg(test)]

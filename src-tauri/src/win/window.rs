@@ -677,6 +677,24 @@ fn scan_dialog_facts(hwnd: HWND, shape: DialogShape) -> DialogFacts {
     f
 }
 
+/// Children below this are treated as "the dialog is still being built".
+///
+/// An empty `#32770` is what the foreground event sees while the shell is
+/// still creating its view: probing it and concluding "not a file dialog" is
+/// exactly the mistake that made the box never appear on a slow dialog.
+pub const MIN_BUILT_CHILDREN: usize = 3;
+
+/// Structural probe only: window class plus child class names, no
+/// cross-process reads.
+///
+/// Safe to run on the foreground event thread — it is a handful of local
+/// `GetClassNameW` calls even for a dialog with hundreds of children. The
+/// expensive part of `is_quick_switch_target` (text read out of another
+/// process, each read bounded by its timeout) must stay off that thread.
+pub fn dialog_shape_probe(hwnd: HWND) -> Option<DialogShape> {
+    dialog_shape(hwnd)
+}
+
 /// Can the Quick Switch attach here?
 pub fn is_quick_switch_target(hwnd: HWND) -> bool {
     let Some(shape) = dialog_shape(hwnd) else {

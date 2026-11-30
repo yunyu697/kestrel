@@ -49,6 +49,9 @@ pub struct AppState {
     pub clipboard: RwLock<Vec<ClipboardItem>>,
     pub watcher: Mutex<Option<WatcherHandle>>,
     pub paths: Paths,
+    /// The built-in exclusion list grew on this start: the persisted index
+    /// still contains what the new entries cover, so it has to be walked once.
+    pub excludes_migrated: std::sync::atomic::AtomicBool,
     pub self_pid: u32,
     /// HWND of the file dialog we are currently serving (Quick Switch).
     pub dialog: Mutex<Option<isize>>,
@@ -123,11 +126,16 @@ impl AppState {
                 settings_changed = true;
             }
         }
-        // Migration: adopt the smarter default exclusions when the user
-        // never changed them. The old defaults indexed node_modules, .git and
-        // the whole Program Files tree, which produced a 500 MB index.
-        if crate::model::uses_legacy_default_excludes(&settings.exclude_dirs) {
-            settings.exclude_dirs = crate::model::default_excludes();
+        // Migration: adopt the built-in exclusions this profile has not seen
+        // yet. Only an untouched historical default is rewritten — a list the
+        // user edited, including one they shrank on purpose, is never touched
+        // again (see `migrate_excludes`).
+        let stamp_before = settings.excludes_version;
+        let excludes_migrated = crate::model::migrate_excludes(
+            &mut settings.exclude_dirs,
+            &mut settings.excludes_version,
+        );
+        if excludes_migrated || stamp_before != settings.excludes_version {
             settings_changed = true;
         }
         // Migration: the built-in folders are pinned and can never disappear.
@@ -158,6 +166,7 @@ impl AppState {
             clipboard: RwLock::new(clipboard),
             watcher: Mutex::new(None),
             paths,
+            excludes_migrated: std::sync::atomic::AtomicBool::new(excludes_migrated),
             self_pid: std::process::id(),
             dialog: Mutex::new(None),
             qs_dismissed: Mutex::new(Vec::new()),

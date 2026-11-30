@@ -27,6 +27,93 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.9",
+    date: "2026-12-01",
+    title: {
+      zh: "文件变化不再被丢弃",
+      en: "File changes are no longer dropped",
+      ja: "ファイル変更の取りこぼしを解消",
+      es: "Los cambios de archivo ya no se pierden",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "文件监听改为按 400 毫秒批量落盘，持续写入时不再丢弃变更",
+          en: "Watcher events are applied every 400 ms, so a disk that never goes quiet no longer loses changes",
+          ja: "ファイル監視は 400 ミリ秒ごとにまとめて反映され、変更を取りこぼしません",
+          es: "Los eventos se aplican cada 400 ms: un disco siempre ocupado ya no pierde cambios",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "持续的写入不再触发多余的溢出重建请求",
+          en: "A steady stream of writes no longer asks for a pointless rebuild",
+          ja: "絶え間ない書き込みで不要な再構築を要求しなくなりました",
+          es: "Una ráfaga constante de escrituras ya no pide una reconstrucción inútil",
+        },
+      },
+    ],
+  },
+  {
+    version: "1.3.8",
+    date: "2026-12-01",
+    title: {
+      zh: "切换更快、索引更安静",
+      en: "Faster switching, a quieter index",
+      ja: "切り替えが速く、索引が静かに",
+      es: "Cambio más rápido e índice más silencioso",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "快速切换栏不再等待对话框，慢到数秒才出现的问题已修复",
+          en: "The Quick Switch bar no longer waits for the dialog: text and folder reads moved off the event thread, so the 4-second appearances are gone",
+          ja: "クイック切替バーがダイアログの準備を待たなくなりました。4 秒かかる現象は解消します",
+          es: "La barra de cambio rápido ya no espera al diálogo: las lecturas salieron del hilo de eventos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引不再反复全量重建，全量扫描最多 30 分钟一次",
+          en: "The index no longer rebuilds in a loop: at most one full walk per 30 minutes, and the walk's own events no longer trigger the next",
+          ja: "索引の全走査が繰り返されなくなりました（30 分に最大 1 回）",
+          es: "El índice ya no se reconstruye en bucle: como máximo un recorrido cada 30 minutos",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "AppData 与临时目录默认排除，可手动移除并需确认",
+          en: "AppData and the temp folder are excluded by default; either one can be removed after a warning",
+          ja: "AppData と一時フォルダーは既定で除外されます（手動で外せます・確認あり）",
+          es: "AppData y la carpeta temporal se excluyen por defecto; se pueden quitar con aviso",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "Apple 外观下开关打开时显示强调色，不再像不可用",
+          en: "In the Apple style an on switch is filled with the accent colour instead of looking greyed out",
+          ja: "Apple スタイルでオン時のスイッチがアクセント色になります",
+          es: "En el estilo Apple el interruptor activo usa el color de acento",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引进度每秒刷新，输入时不再被打断",
+          en: "Index progress updates once a second and no longer interrupts typing",
+          ja: "索引の進捗は 1 秒に 1 回になり、入力の邪魔をしません",
+          es: "El progreso del índice se actualiza una vez por segundo y no interrumpe la escritura",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.7",
     date: "2026-11-30",
     title: {

@@ -149,6 +149,12 @@ function buildActions(hit: SearchHit) {
 
 export default function Launcher() {
   const [query, setQuery] = useState("");
+  // Mirror of `query` for event listeners registered once on mount: they close
+  // over the first render's value otherwise.
+  const queryRef = useRef("");
+  useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
@@ -367,9 +373,14 @@ export default function Launcher() {
         setTimeout(() => inputRef.current?.focus(), 30);
       }
     });
-    const u3 = await win.listen("index://progress", () =>
-      api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned })),
-    );
+    const u3 = await win.listen("index://progress", () => {
+      // A walk reports once a second for ~11 minutes, and each report costs a
+      // round trip plus a full re-render of this window. While the user has a
+      // query on screen that is pure interference — the scanned counter is
+      // decoration, not information they act on.
+      if (queryRef.current) return;
+      api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned }));
+    });
     const u4 = await win.listen("index://done", () =>
       api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned })),
     );

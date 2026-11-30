@@ -1335,8 +1335,33 @@ function IndexPane({
     }
   };
 
-  const removeExclude = (d: string) =>
+  // The two scratch folders the app ships excluded (see `default_excludes` in
+  // the backend). Removing one is the user's call — but never a silent one:
+  // they are the single biggest source of both index size and filesystem
+  // events here, and the damage shows up minutes later as a slower, heavier
+  // index rather than as an immediate error.
+  const isScratchExclude = (d: string) => {
+    const k = d.trim().toLowerCase().replace(/\\+$/, "");
+    return (
+      k === "appdata" ||
+      k.endsWith("\\appdata") ||
+      k === "%temp%" ||
+      k.endsWith("\\temp")
+    );
+  };
+  const removeExclude = async (d: string) => {
+    if (isScratchExclude(d)) {
+      const ok = await confirmDialog(
+        t(
+          "移除 {d} 后，索引会重新收录该目录下的全部临时文件：索引体积会明显增大，全量扫描会变慢，文件搜索也可能跟着变慢。之后可以手动加回。确定移除？",
+          { d },
+        ),
+        { title: t("移除排除项"), kind: "warning" },
+      ).catch(() => false);
+      if (!ok) return;
+    }
     update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
+  };
   const addExclude = async () => {
     const p = await dialogOpen({ directory: true, multiple: false });
     if (typeof p === "string" && !s.excludeDirs.includes(p))

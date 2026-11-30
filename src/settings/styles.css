@@ -516,6 +516,13 @@
   background: color-mix(in srgb, var(--text) 14%, transparent);
   border: 0;
 }
+/* Apple HIG: an on switch is filled with the tint colour. Without this rule
+   the greyscale background above — same specificity, later stylesheet — also
+   won on `[data-on="true"]`, so "on" and "off" were the same light grey and
+   every switch looked disabled (measured: track #DEDEDF in both states). */
+[data-style="apple"] .switch[data-on="true"] {
+  background: var(--accent);
+}
 [data-style="apple"] .switch::after {
   width: 18px;
   height: 18px;

@@ -244,7 +244,21 @@ pub fn run() {
                             .map(|d| d.as_secs() as i64)
                             .unwrap_or(*st.index.last_built.read());
                         let age = chrono::Local::now().timestamp() - written;
-                        if age > 24 * 3600 {
+                        // The built-in exclusion list just grew (AppData and the
+                        // temp folder). The cached index still holds everything
+                        // those entries cover — 60% of it on this machine — and
+                        // the watcher no longer sees those directories, so
+                        // nothing else would ever ask for a walk that drops
+                        // them. Reconcile once, right here.
+                        if st
+                            .excludes_migrated
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            debug_log::qs_log(
+                                "index: exclusions grew on this start -> reconciling once",
+                            );
+                            commands::index::spawn_rebuild(h.clone(), st.clone());
+                        } else if age > 24 * 3600 {
                             debug_log::qs_log(&format!(
                                 "index: cache is {age}s old, reconciling in the background"
                             ));

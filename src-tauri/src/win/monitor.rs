@@ -338,74 +338,98 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
 
     // File dialog: attach the Quick Switch box below it.
     if class == "#32770" {
-        let mut ready = window::is_quick_switch_target(hwnd);
+        let attach_started = Instant::now();
+        // Structure only: window class plus child class names, no reads into
+        // the other process. `is_quick_switch_target` falls through to
+        // `scan_dialog_facts`, which reads every Edit and up to 24 Buttons with
+        // a 150/100 ms timeout each; while the dialog's UI thread is busy
+        // building its shell view those reads burn the full timeout. Running
+        // that on the serial foreground-event thread is what made the box take
+        // seconds to appear (measured: 4.8 s from "dialog took focus" to "box
+        // on screen", 41 of them never appearing at all).
+        let Some(shape) = window::dialog_shape_probe(hwnd) else {
+            return;
+        };
+        let mut ready = shape.is_file_dialog();
         if !ready {
-            // Dialogs are often still building their child controls when the
-            // foreground event fires, and on a loaded machine they can take
-            // well over a second to reach ShowWindow (measured: 1.5-2.3s).
-            // Giving up here was the actual cause of "the first switch does
-            // nothing": the dialog was dismissed as "not a file dialog", and
-            // because a window *becoming* visible does not raise another
-            // foreground event, there was no second chance — the user had to
-            // click the dialog again to get the box to appear.
-            for i in 0..8 {
-                std::thread::sleep(Duration::from_millis(200));
-                unsafe {
-                    if IsWindow(hwnd) == 0 {
-                        crate::debug_log::qs_log("dialog died during retry");
-                        return;
-                    }
-                }
-                ready = window::is_quick_switch_target(hwnd);
-                if ready {
-                    break;
-                }
-                // On screen but still not a file dialog: almost certainly a
-                // message box (also #32770). Only stop once the window is
-                // really visible — bailing out on a hidden window is what
-                // killed slow file dialogs.
-                if i >= 2 && unsafe { IsWindowVisible(hwnd) } != 0 {
-                    break;
-                }
-            }
-            if !ready {
-                if unsafe { IsWindowVisible(hwnd) } != 0 {
-                    crate::debug_log::qs_log("dialog #32770 not a file dialog (visible)");
-                    return;
-                }
-                // Still hidden after ~1.6s: merely a slow dialog. Hand the
-                // wait to a poller instead of blocking the serial event
-                // queue, and let it re-enter this function once the dialog is
-                // genuinely ready.
-                crate::debug_log::qs_log("dialog #32770 still hidden -> late attach");
+            let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+            if !visible {
+                // Still hidden: the shell has not shown it yet. Waiting here
+                // blocks the serial event queue (the old code slept 8×200 ms),
+                // so a single slow dialog stalled everything behind it. The
+                // poller re-enters this path when the dialog is really up.
+                crate::debug_log::qs_log(&format!(
+                    "dialog #32770 hidden at first probe (children={}) -> late attach",
+                    shape.children
+                ));
                 spawn_late_attach(hwnd, gen);
                 return;
             }
-            // Dialog became ready late; only proceed if the user has not
-            // already moved on. Comparing against the exact hwnd was too
-            // strict: while a common dialog is still coming up, the
-            // foreground window is often its owner or one of its own child
-            // windows, and the attach was abandoned even though the dialog was
-            // right there. Same process is the meaningful test.
-            let fg = window::foreground();
-            if fg != hwnd {
-                let mut fg_pid = 0u32;
-                unsafe { GetWindowThreadProcessId(fg, &mut fg_pid) };
-                if fg_pid != pid {
+            // On screen. Give the controls a moment to be created — local
+            // `GetClassNameW` calls only, never a text read, bounded at 300 ms.
+            // The old loop re-ran the *text* scan up to eight times and each
+            // scan costs up to 150 ms per Edit plus 100 ms per Button while the
+            // dialog's UI thread is busy: that is the measured 4.8 s.
+            let mut children = shape.children;
+            for _ in 0..6 {
+                if children >= window::MIN_BUILT_CHILDREN {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                if unsafe { IsWindow(hwnd) } == 0 {
+                    crate::debug_log::qs_log("dialog died during settle");
+                    return;
+                }
+                match window::dialog_shape_probe(hwnd) {
+                    Some(s) => {
+                        children = s.children;
+                        if s.is_file_dialog() {
+                            ready = true;
+                            break;
+                        }
+                    }
+                    None => return,
+                }
+            }
+            if !ready {
+                // Not the shell's dialog: an app's own folder picker (WinRAR,
+                // 7-Zip) is the only thing left that can qualify, and that
+                // decision needs the text — read once, not in a loop.
+                ready = window::is_quick_switch_target(hwnd);
+                if !ready {
                     crate::debug_log::qs_log(&format!(
-                        "dialog ready but foreground moved to {fg:#x} pid={fg_pid} class={:?}",
-                        class_name(fg)
+                        "dialog #32770 not a file dialog (visible, children={children})"
                     ));
                     return;
+                }
+                // Decided late: only proceed if the user has not already moved
+                // on. Comparing against the exact hwnd was too strict: while a
+                // common dialog is still coming up, the foreground window is
+                // often its owner or one of its own child windows. Same process
+                // is the meaningful test.
+                let fg = window::foreground();
+                if fg != hwnd {
+                    let mut fg_pid = 0u32;
+                    unsafe { GetWindowThreadProcessId(fg, &mut fg_pid) };
+                    if fg_pid != pid {
+                        crate::debug_log::qs_log(&format!(
+                            "dialog ready but foreground moved to {fg:#x} pid={fg_pid} class={:?}",
+                            class_name(fg)
+                        ));
+                        return;
+                    }
                 }
             }
         }
 
-        // Dialogs are created hidden and shown a moment later. Waiting briefly
+        // Dialogs are created hidden and shown a moment later. A short grace
         // gives us the real rect (a hidden window can still report a stale
         // one); if it never shows up we attach anyway and let the follower
-        // place the box once the dialog is on screen.
-        if !wait_dialog_visible(hwnd, Duration::from_millis(400)) {
+        // place the box once the dialog is on screen. 120 ms, not 400: this
+        // runs on the event thread.
+        if unsafe { IsWindowVisible(hwnd) } == 0
+            && !wait_dialog_visible(hwnd, Duration::from_millis(120))
+        {
             crate::debug_log::qs_log("dialog not visible yet -> attach anyway");
             if unsafe { IsWindow(hwnd) } == 0 {
                 return;
@@ -440,10 +464,21 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // it on every focus change rewrote the JSON file and shuffled the
         // list each time the user clicked between two dialogs.
         if !already {
-            if let Some(dir) = window::dialog_current_folder(hwnd) {
-                state.push_qs_dir(dir);
-            }
+            // Reading the address bar walks the dialog's toolbar windows with a
+            // 300 ms timeout each — more cross-process reads on the event
+            // thread. The folder only feeds the history list, so nothing
+            // downstream waits for it: read it after we have let go.
+            let hist_state = state.clone();
+            std::thread::spawn(move || {
+                if let Some(dir) = window::dialog_current_folder(hwnd) {
+                    hist_state.push_qs_dir(dir);
+                }
+            });
         }
+        crate::debug_log::qs_log(&format!(
+            "qs attach: probe took {}ms (history read moved off thread)",
+            attach_started.elapsed().as_millis()
+        ));
         // Read only the two flags we need: cloning the whole settings
         // (favorites, engines, commands) on every focus change was pure
         // waste.
@@ -576,6 +611,15 @@ fn spawn_late_attach(hwnd: HWND, gen: u64) {
                 continue;
             }
             seen_visible = true;
+            // Structure first, text second — the same two-stage rule as the
+            // event path, so a dialog that is visible but still empty is not
+            // scanned (or rejected) while it is being built.
+            let built = window::dialog_shape_probe(hwnd)
+                .map(|s| s.is_file_dialog() || s.children >= window::MIN_BUILT_CHILDREN)
+                .unwrap_or(false);
+            if !built {
+                continue;
+            }
             if !window::is_quick_switch_target(hwnd) {
                 continue;
             }

@@ -20,10 +20,42 @@ enum Exclude {
     Component(String),
 }
 
+/// Expand `%TEMP%`-style references so a built-in exclusion can name a
+/// per-user folder without hard-coding an account name. Unknown variables are
+/// left verbatim, which simply means the entry never matches anything.
+fn expand_env(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('%') else {
+            out.push('%');
+            out.push_str(after);
+            return out;
+        };
+        let name = &after[..close];
+        match std::env::var(name) {
+            Ok(v) if !v.is_empty() => out.push_str(&v),
+            _ => {
+                out.push('%');
+                out.push_str(name);
+                out.push('%');
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn build_excludes(excludes: &[String]) -> Vec<Exclude> {
     excludes
         .iter()
-        .map(|e| e.trim().trim_end_matches('\\').to_lowercase())
+        .map(|e| expand_env(e).trim().trim_end_matches('\\').to_lowercase())
         .filter(|e| !e.is_empty())
         .map(|e| {
             if e.contains(':') {
@@ -341,5 +373,32 @@ mod tests {
         let t = std::time::Instant::now();
         let entries = scan(&opts, &cancel, &counter, |_, _| {});
         println!("{} entries in {:?}", entries.len(), t.elapsed());
+    }
+
+    #[test]
+    fn a_variable_in_an_exclude_is_expanded_before_matching() {
+        // The built-in list names the per-user scratch folder as `%TEMP%` so it
+        // follows whoever is signed in; matching it verbatim would exclude
+        // nothing at all.
+        let temp = std::env::temp_dir();
+        let inside = temp.join("kestrel-exclude-probe");
+        let excludes = vec!["%TEMP%".to_string()];
+        assert!(path_is_excluded(&inside.to_string_lossy(), &excludes));
+        // And an unknown variable is inert instead of silently matching
+        // everything.
+        let unknown = vec!["%KESTREL_NO_SUCH_VAR%".to_string()];
+        assert!(!path_is_excluded(&inside.to_string_lossy(), &unknown));
+    }
+
+    #[test]
+    fn an_appdata_component_excludes_every_account_and_drive() {
+        let excludes = vec!["AppData".to_string()];
+        for p in [
+            r"C:\Users\Tyler Zhang\AppData\Local\Temp\x.tmp",
+            r"D:\Users\Other\AppData\Roaming\app\data.json",
+        ] {
+            assert!(path_is_excluded(p, &excludes), "{p}");
+        }
+        assert!(!path_is_excluded(r"D:\Users\Tyler Zhang\Documents\a.txt", &excludes));
     }
 }
