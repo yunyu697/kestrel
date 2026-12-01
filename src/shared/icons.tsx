@@ -124,6 +124,7 @@ const paths: Record<string, JSX.Element> = {
   minus: <path d="M5 12h14" />,
   "chevron-right": <path d="m9 5 7 7-7 7" />,
   "chevron-down": <path d="m5 9 7 7 7-7" />,
+  "chevron-up": <path d="m5 15 7-7 7 7" />,
   "arrow-up": <path d="M12 20V4M5 11l7-7 7 7" />,
   "arrow-down": <path d="M12 4v16M19 13l-7 7-7-7" />,
   "corner-down-left": <path d="M20 5v6a3 3 0 0 1-3 3H5m0 0 4-4m-4 4 4 4" />,

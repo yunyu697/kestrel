@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.11",
+    date: "2026-12-01",
+    title: {
+      zh: "AI 工具的临时目录不再进索引",
+      en: "AI tool scratch folders stay out of the index",
+      ja: "AI ツールの一時フォルダを索引に含めない",
+      es: "Las carpetas temporales de las herramientas de IA quedan fuera del índice",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "默认排除 temp_* 编号目录，以及主流 AI 工具的会话与缓存目录",
+          en: "Numbered temp_* folders and the session and cache folders of mainstream AI tools are excluded by default",
+          ja: "temp_* の番号付きフォルダと主要 AI ツールのセッション・キャッシュを既定で除外します",
+          es: "Se excluyen por defecto las carpetas numeradas temp_* y las de sesión y caché de las herramientas de IA más usadas",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "排除项按目录名匹配，用户目录在 D 盘或已改名时同样生效",
+          en: "Exclusions match by folder name, so they work when the profile lives on another drive or has been renamed",
+          ja: "除外はフォルダ名で照合するため、ユーザーフォルダが別ドライブや別名でも有効です",
+          es: "Las exclusiones se comparan por nombre de carpeta, así que funcionan con el perfil en otro disco o con otro nombre",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "已有配置自动升级一次，手动改过的排除列表保持原样",
+          en: "Existing settings upgrade once; a list edited by hand is left alone",
+          ja: "既存の設定は一度だけ自動更新され、手動で編集したリストは変更されません",
+          es: "Los ajustes existentes se actualizan una vez; una lista editada a mano no se toca",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.10",
     date: "2026-12-01",
     title: {

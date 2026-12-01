@@ -1284,6 +1284,12 @@ function IndexPane({
   setStatus: (v: IndexStatus | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  // The built-in list is around fifty entries once AI tooling is covered, and
+  // rendering every one of them as a chip turns this card into a wall. The
+  // first few stay visible (they are the ones people actually edit — drives and
+  // AppData); the rest unfold on demand.
+  const [showAllExcludes, setShowAllExcludes] = useState(false);
+  const EXCLUDE_PEEK = 8;
   const scanning = status?.state === "scanning";
 
   const refreshStatus = useCallback(() => {
@@ -1335,19 +1341,61 @@ function IndexPane({
     }
   };
 
-  // The two scratch folders the app ships excluded (see `default_excludes` in
-  // the backend). Removing one is the user's call — but never a silent one:
-  // they are the single biggest source of both index size and filesystem
-  // events here, and the damage shows up minutes later as a slower, heavier
-  // index rather than as an immediate error.
+  // The scratch folders the app ships excluded (see `default_excludes` in the
+  // backend). Removing one is the user's call — but never a silent one: they
+  // are the single biggest source of both index size and filesystem events
+  // here, and the damage shows up minutes later as a slower, heavier index
+  // rather than as an immediate error.
   const isScratchExclude = (d: string) => {
     const k = d.trim().toLowerCase().replace(/\\+$/, "");
-    return (
+    if (
       k === "appdata" ||
       k.endsWith("\\appdata") ||
       k === "%temp%" ||
       k.endsWith("\\temp")
-    );
+    ) {
+      return true;
+    }
+    // AI tooling scratch: the numbered `temp_*` folders and the per-tool
+    // session/cache directories. Removing those is exactly the case that made
+    // this warning exist, so they must not slip past it.
+    if (k.startsWith("temp_")) return true;
+    const leaf = k.split("\\").pop() ?? "";
+    // Mirrors AI_SCRATCH_EXCLUDES in the backend (model.rs), which is the
+    // authority: this list only decides whether removing an entry is worth a
+    // warning, so a missing name there would skip the warning, not the exclusion.
+    return [
+      ".claude",
+      ".codex",
+      ".copilot",
+      ".gemini",
+      ".qwen",
+      ".kimi",
+      ".opencode",
+      ".goose",
+      ".crush",
+      ".amp",
+      ".aider",
+      ".continue",
+      ".openhands",
+      ".kiro",
+      ".junie",
+      ".devin",
+      ".factory",
+      ".cursor",
+      ".cursor-server",
+      ".windsurf",
+      ".codeium",
+      ".codeium-server",
+      ".trae",
+      ".trae-cn",
+      ".zed",
+      ".void",
+      ".ollama",
+      ".lmstudio",
+      ".lm-studio",
+      ".gpt4all",
+    ].includes(leaf);
   };
   const removeExclude = async (d: string) => {
     if (isScratchExclude(d)) {
@@ -1467,7 +1515,7 @@ function IndexPane({
         <div className="card">
           <div className="row" style={{ flexWrap: "wrap" }}>
             <div className="chips">
-              {s.excludeDirs.map((d) => (
+              {(showAllExcludes ? s.excludeDirs : s.excludeDirs.slice(0, EXCLUDE_PEEK)).map((d) => (
                 <button
                   key={d}
                   className="chip"
@@ -1482,6 +1530,17 @@ function IndexPane({
                   </span>
                 </button>
               ))}
+              {s.excludeDirs.length > EXCLUDE_PEEK && (
+                <button
+                  className="chip"
+                  onClick={() => setShowAllExcludes((v) => !v)}
+                >
+                  <Icon name={showAllExcludes ? "chevron-up" : "chevron-down"} size={14} />
+                  {showAllExcludes
+                    ? t("收起")
+                    : t("显示全部 {n} 项", { n: String(s.excludeDirs.length) })}
+                </button>
+              )}
               <button className="chip" onClick={addExclude}>
                 <Icon name="plus" size={14} />{t("添加排除")}</button>
             </div>

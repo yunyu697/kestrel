@@ -14,10 +14,17 @@ pub struct ScanOptions<'a> {
 
 /// An exclude without a drive prefix (e.g. "node_modules") matches any path
 /// component; one with a drive prefix (e.g. "C:\Windows") matches by prefix.
+///
+/// A component may contain `*` (e.g. "temp_*"), which is how the built-in list
+/// names scratch folders whose names carry a timestamp. It has to be a
+/// component rather than an absolute path: this machine's profile lives on `D:`
+/// (`D:\Users\Tyler Zhang`), so anything anchored to `C:\Users\...` would miss
+/// every per-user folder here — and on the next machine with a moved profile.
 #[derive(Clone, Debug)]
 enum Exclude {
     Prefix(String),
     Component(String),
+    ComponentGlob(String),
 }
 
 /// Expand `%TEMP%`-style references so a built-in exclusion can name a
@@ -60,11 +67,44 @@ fn build_excludes(excludes: &[String]) -> Vec<Exclude> {
         .map(|e| {
             if e.contains(':') {
                 Exclude::Prefix(e)
+            } else if e.contains('*') {
+                Exclude::ComponentGlob(e)
             } else {
                 Exclude::Component(e)
             }
         })
         .collect()
+}
+
+/// Match one path component against a `*`-only pattern, case-insensitively.
+///
+/// Only `*` is special (any run of characters, including none); there is no
+/// `?` and no character class, because the only thing this has to express is
+/// "every folder the tools name `temp_<date>`". Two-pointer backtracking rather
+/// than recursion: the patterns are tiny and this sits on the scan hot path.
+fn glob_component(part: &str, pat: &str) -> bool {
+    let (p, s) = (pat.as_bytes(), part.as_bytes());
+    let (mut pi, mut si) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while si < s.len() {
+        if pi < p.len() && p[pi] == s[si] {
+            pi += 1;
+            si += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star = Some((pi, si));
+            pi += 1;
+        } else if let Some((sp, ss)) = star {
+            pi = sp + 1;
+            si = ss + 1;
+            star = Some((sp, ss + 1));
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 fn is_excluded(path: &str, excludes: &[Exclude]) -> bool {
@@ -80,6 +120,7 @@ fn is_excluded(path: &str, excludes: &[Exclude]) -> bool {
             None => false,
         },
         Exclude::Component(c) => lower.split('\\').any(|part| part == c.as_str()),
+        Exclude::ComponentGlob(g) => lower.split('\\').any(|part| glob_component(part, g)),
     })
 }
 
@@ -430,5 +471,36 @@ mod tests {
             r"D:\Users\Tyler Zhang\Documents\a.txt",
             &excludes
         ));
+    }
+
+    #[test]
+    fn a_glob_component_catches_the_numbered_scratch_dirs() {
+        // The real layout, on a profile that lives on D:. The editor writes
+        // `temp_<stamp>` folders next to a project the user actually opens, so
+        // the whole parent cannot be excluded and the name is not fixed.
+        let excludes = vec!["temp_*".to_string()];
+        assert!(path_is_excluded(
+            r"D:\Users\Tyler Zhang\Documents\Trae-CN\temp_20261106_08\palune\build\main.js",
+            &excludes
+        ));
+        assert!(path_is_excluded(
+            r"C:\Users\Other\Documents\Anything\temp_1\a.txt",
+            &excludes
+        ));
+        // The project sitting beside those folders must stay searchable.
+        assert!(!path_is_excluded(
+            r"D:\Users\Tyler Zhang\Documents\Trae-CN\Renomio\src\main.ts",
+            &excludes
+        ));
+        // Not a prefix match on the whole path: a file called `temp_*` in an
+        // unrelated folder name must not drag the folder out.
+        assert!(!path_is_excluded(r"D:\Work\tempo\a.txt", &excludes));
+        assert!(glob_component("temp_20261201_01", "temp_*"));
+        assert!(glob_component("temp_", "temp_*"));
+        assert!(!glob_component("temp", "temp_*"));
+        assert!(glob_component("a.log", "*.log"));
+        assert!(!glob_component("a.logs", "*.log"));
+        assert!(glob_component("x", "*"));
+        assert!(!glob_component("", "*x"));
     }
 }

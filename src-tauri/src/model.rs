@@ -440,14 +440,105 @@ pub fn default_excludes() -> Vec<String> {
         ".cargo".into(),
         ".rustup".into(),
     ]
+    .into_iter()
+    .chain(AI_SCRATCH_EXCLUDES.iter().copied().map(str::to_string))
+    .collect()
 }
+
+/// Scratch, session and model folders belonging to AI tooling.
+///
+/// Why these are excluded by default: every tool here rewrites its own session
+/// or cache directory continuously while it runs, so indexing them means the
+/// watcher works all day (and the index grows by tens of thousands of entries)
+/// to produce files nobody opens from a launcher. Measured on this machine:
+/// one editor's numbered scratch tree alone cost 0.4-0.8 s of disk walk per
+/// touch.
+///
+/// Rules this list follows, so it keeps working for machines and tools other
+/// than the one it was written on:
+///
+/// * **Folder names only, never absolute paths.** A profile can live on any
+///   drive (`D:\Users\Tyler Zhang` here) and can be renamed, so
+///   `C:\Users\<name>\...` would silently exclude nothing.
+/// * **`temp_*` as a glob** catches the numbered scratch folders an editor
+///   creates next to real projects (`Documents\Trae-CN\temp_20261201_01` sits
+///   beside `Renomio`), where the whole parent folder must stay indexed.
+/// * **Only folders whose contents are regenerable.** Nothing a user launches
+///   lives in a `.claude` or an `.ollama`; the cost of being wrong is a hidden
+///   folder, while the cost of indexing them is a permanently busy watcher.
+/// * **On Windows most of these tools actually store data under `AppData`**,
+///   which is already excluded above. What this list adds is the part that
+///   lands directly in the profile — dot-folders and model stores.
+///
+/// The list is deliberately broad rather than tailored to one install: users
+/// run different tools, and a missing name is what makes an index quietly fat.
+const AI_SCRATCH_EXCLUDES: [&str; 31] = [
+    // Numbered scratch trees (editors, generators, sandboxes).
+    "temp_*",
+    // Agent / CLI assistants: session logs, conversation history, caches.
+    ".claude",
+    ".codex",
+    ".copilot",
+    ".gemini",
+    ".qwen",
+    ".kimi",
+    ".opencode",
+    ".goose",
+    ".crush",
+    ".amp",
+    ".aider",
+    ".continue",
+    ".openhands",
+    ".kiro",
+    ".junie",
+    ".devin",
+    ".factory",
+    // Editors and IDE agents whose per-workspace state lives in the profile.
+    ".cursor",
+    ".cursor-server",
+    ".windsurf",
+    ".codeium",
+    ".codeium-server",
+    ".trae",
+    ".trae-cn",
+    ".zed",
+    ".void",
+    // Local model stores: multi-gigabyte weights, never launchable.
+    ".ollama",
+    ".lmstudio",
+    ".lm-studio",
+    ".gpt4all",
+];
 
 /// Generation of [`default_excludes`], bumped whenever the built-in list
 /// changes so an existing profile can be migrated exactly once.
-pub const DEFAULT_EXCLUDES_VERSION: u32 = 2;
+pub const DEFAULT_EXCLUDES_VERSION: u32 = 3;
+
+/// The 18-entry list shipped in 1.3.8-1.3.10 (AppData and `%TEMP%`, no AI
+/// scratch folders).
+const PREV_DEFAULT_EXCLUDES_V2: [&str; 18] = [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+    "C:\\ProgramData",
+    "C:\\$Recycle.Bin",
+    "C:\\System Volume Information",
+    "AppData",
+    "%TEMP%",
+    "node_modules",
+    ".git",
+    ".svn",
+    ".hg",
+    ".venv",
+    "__pycache__",
+    ".gradle",
+    ".nuget",
+    ".cargo",
+    ".rustup",
+];
 
 /// The list shipped before 1.3.8 (the "smarter defaults": no AppData, no temp).
-const PREV_DEFAULT_EXCLUDES: [&str; 16] = [
+const PREV_DEFAULT_EXCLUDES_V1: [&str; 16] = [
     "C:\\Windows",
     "C:\\Program Files",
     "C:\\Program Files (x86)",
@@ -498,7 +589,8 @@ pub fn migrate_excludes(stored: &mut Vec<String>, version: &mut u32) -> bool {
     if *version >= DEFAULT_EXCLUDES_VERSION {
         return false;
     }
-    let adopt = same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES)
+    let adopt = same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES_V2)
+        || same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES_V1)
         || same_exclude_set(stored, &LEGACY_DEFAULT_EXCLUDES);
     if adopt {
         *stored = default_excludes();
@@ -669,17 +761,29 @@ mod exclude_migration_tests {
 
     #[test]
     fn untouched_previous_defaults_gain_the_scratch_folders() {
-        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES);
+        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V2);
         let mut version = 0;
         assert!(migrate_excludes(&mut stored, &mut version));
         assert!(stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
         assert!(stored.iter().any(|s| s == "%TEMP%"));
+        assert!(stored.iter().any(|s| s == "temp_*"));
+        assert!(stored.iter().any(|s| s == ".ollama"));
         assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
     }
 
     #[test]
+    fn the_older_defaults_still_migrate_in_one_step() {
+        // Two generations back must land on the current list, not on the one in
+        // between, or an old profile keeps the junk for another release.
+        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V1);
+        let mut version = 0;
+        assert!(migrate_excludes(&mut stored, &mut version));
+        assert_eq!(stored.len(), default_excludes().len());
+    }
+
+    #[test]
     fn a_customised_list_is_never_rewritten() {
-        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES[..10]);
+        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V2[..10]);
         stored.push("D:\\Games".into());
         let mut version = 0;
         assert!(!migrate_excludes(&mut stored, &mut version));
@@ -699,6 +803,29 @@ mod exclude_migration_tests {
         for _ in 0..3 {
             assert!(!migrate_excludes(&mut stored, &mut version));
             assert!(!stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        }
+    }
+
+    #[test]
+    fn no_default_entry_hard_codes_a_profile_path() {
+        // A profile that lives on another drive (`D:\Users\...` here) must get
+        // the same treatment as one on C:. Only system locations may be
+        // absolute; everything per-user has to be a component or `%VAR%`.
+        for entry in default_excludes() {
+            let lower = entry.to_lowercase();
+            if lower.contains("users") {
+                panic!("default exclude {entry} hard-codes a profile path");
+            }
+            if lower.contains(':') {
+                assert!(
+                    lower.starts_with("c:\\windows")
+                        || lower.starts_with("c:\\program files")
+                        || lower.starts_with("c:\\programdata")
+                        || lower.starts_with("c:\\$recycle.bin")
+                        || lower.starts_with("c:\\system volume information"),
+                    "unexpected absolute default: {entry}"
+                );
+            }
         }
     }
 }
