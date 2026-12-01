@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.15",
+    date: "2026-12-01",
+    title: {
+      zh: "快速切换不再和对话框抢层级，闪动随之消失",
+      en: "Quick Switch stops fighting the dialog for z-order, so the flicker is gone",
+      ja: "クイック切替がダイアログと重なり順を争わなくなり、ちらつきが消えました",
+      es: "El cambio rápido deja de pelearse por el orden con el diálogo y el parpadeo desaparece",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "层级只在对话框移动且两者确实重叠时重设，不再按定时器反复触发",
+          en: "Z-order is only re-asserted when the dialog moved and the two windows actually overlap, instead of on a timer",
+          ja: "重なり順の再設定は、ダイアログが動いて実際に重なったときだけにしました",
+          es: "El orden solo se reafirma cuando el diálogo se movió y las ventanas se solapan de verdad",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "日志里一秒最多 7 次的层级重设已归零，切换栏不再间歇性狂闪",
+          en: "The up-to-seven-per-second z-order churn is gone; the box no longer flickers wildly",
+          ja: "毎秒最大7回の重なり順の再設定をなくし、激しいちらつきを解消しました",
+          es: "Ya no hay hasta siete reajustes por segundo: la caja deja de parpadear sin control",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.14",
     date: "2026-12-01",
     title: {

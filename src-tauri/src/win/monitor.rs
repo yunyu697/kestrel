@@ -1267,15 +1267,14 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             //
             // Throttled and conditional: an unconditional SetWindowPos on
             // every 16 ms tick made the box flicker.
-            if last_z.elapsed() > Duration::from_millis(150) {
-                last_z = Instant::now();
-                if let Ok(qs) = win.hwnd() {
-                    let qs = qs.0 as isize;
-                    if unsafe { GetForegroundWindow() } == h && crate::win::keep_above(qs, h) {
-                        crate::debug_log::qs_log("follower: z-order re-asserted above dialog");
-                    }
-                }
-            }
+            //
+            // The re-assert moved below the "did the dialog move" guard: while
+            // the dialog sits still, the box cannot have changed its z-relation
+            // either, and re-asserting on a timer is what the log shows as a
+            // flicker — 311 re-asserts in one session, 255 of them 60-200 ms
+            // apart, up to 7 per second. Each one is two SetWindowPos calls on
+            // a translucent layered window, and the dialog raises itself again
+            // on the next keystroke, so the two tug at each other indefinitely.
 
             // Follow the dialog: only touch the window when something
             // actually changed (repeated set_size / set_position cause
@@ -1314,6 +1313,36 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
             last_rect = rect;
             last_rows = rows;
+
+            // Z-order: only after the box was actually re-placed, and only
+            // while the two windows overlap. When the box sits outside the
+            // dialog — below it, or shrunk to sit above it — the order cannot
+            // be seen by anyone, so re-asserting it is pure churn: two
+            // SetWindowPos calls on a translucent window, and the foreground
+            // dialog raises itself again on the next keystroke.
+            if last_z.elapsed() > Duration::from_millis(400) {
+                if let Ok(qs) = win.hwnd() {
+                    let qs = qs.0 as isize;
+                    let mut qr = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    let overlaps = unsafe { GetWindowRect(qs, &mut qr) } != 0
+                        && qr.left < rect.right
+                        && rect.left < qr.right
+                        && qr.top < rect.bottom
+                        && rect.top < qr.bottom;
+                    if overlaps
+                        && unsafe { GetForegroundWindow() } == h
+                        && crate::win::keep_above(qs, h)
+                    {
+                        last_z = Instant::now();
+                        crate::debug_log::qs_log("follower: z-order re-asserted above dialog");
+                    }
+                }
+            }
         }
     });
 }
