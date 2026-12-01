@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.14",
+    date: "2026-12-01",
+    title: {
+      zh: "快速切换的选中高亮只留一层，界面风格按四套规范各自成形",
+      en: "Quick Switch draws one selection layer; the style picker follows each spec",
+      ja: "クイック切替の選択ハイライトを1層に、スタイル選択は各規格どおりに",
+      es: "El cambio rápido usa una sola capa de selección y el selector de estilo sigue cada norma",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换的选中高亮不再跨过「最近访问的目录」标题，也不再和行本身的底色叠成两层",
+          en: "The Quick Switch highlight no longer runs over the “Recently visited” heading or stacks a second block underneath it",
+          ja: "クイック切替のハイライトが「最近アクセスしたフォルダー」の見出しに重ならず、行の下地と二重にもなりません",
+          es: "El resaltado del cambio rápido ya no invade el encabezado de carpetas recientes ni se duplica bajo la fila",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "去掉每次按键都重绘的整块高亮层，快速切换里的闪动因此消失",
+          en: "Removed the full-width highlight layer that repainted on every keystroke, which is what made Quick Switch flicker",
+          ja: "キー入力のたびに再描画していた帯状ハイライトを廃止し、クイック切替のちらつきを解消しました",
+          es: "Se eliminó la capa de resaltado que se redibujaba con cada tecla, causante del parpadeo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "界面风格的四张预览卡各按自身规范取圆角与内距（HIG 10、Fluent 4、M3 12、Ant 8），不再共用一套数值",
+          en: "The four style previews take their own corner radius and inset (HIG 10, Fluent 4, M3 12, Ant 8) instead of one shared set",
+          ja: "スタイル選択の4枚のカードが自前の角丸と余白を使用（HIG 10、Fluent 4、M3 12、Ant 8）",
+          es: "Las cuatro tarjetas de estilo usan su propio radio y margen (HIG 10, Fluent 4, M3 12, Ant 8)",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "Ant 的预览卡不再被全宽栏位拉成横幅，行高不再被两行文案撑破",
+          en: "Ant's preview cards are no longer stretched into banners by the full-width column, and its rows no longer grow past their declared height",
+          ja: "Ant のカードが全幅カラムで横長に伸びる問題と、2行の説明で行高が崩れる問題を修正しました",
+          es: "Las tarjetas de Ant ya no se estiran como pancartas en la columna completa y sus filas respetan su altura",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.13",
     date: "2026-12-01",
     title: {
