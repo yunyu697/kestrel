@@ -34,6 +34,7 @@ import type {
   AppEntry,
   BuildInfo,
   CustomCommand,
+  ExcludePresetView,
   Favorite,
   IndexStatus,
   Settings,
@@ -1284,12 +1285,17 @@ function IndexPane({
   setStatus: (v: IndexStatus | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  // The built-in list is around fifty entries once AI tooling is covered, and
-  // rendering every one of them as a chip turns this card into a wall. The
-  // first few stay visible (they are the ones people actually edit — drives and
-  // AppData); the rest unfold on demand.
-  const [showAllExcludes, setShowAllExcludes] = useState(false);
-  const EXCLUDE_PEEK = 8;
+  // Built-in exclusions come from the build, not from settings.json, so the
+  // catalogue is fetched once and the on/off state read from the settings
+  // themselves — otherwise a toggle would lag a round trip behind the click.
+  const [presets, setPresets] = useState<ExcludePresetView[]>([]);
+  useEffect(() => {
+    api.excludePresets().then(setPresets).catch(() => {});
+  }, []);
+  // Sixty-odd AI folders on one screen would bury the two sections people
+  // actually edit; each section folds on its own.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const PRESET_PEEK = 6;
   const scanning = status?.state === "scanning";
 
   const refreshStatus = useCallback(() => {
@@ -1397,6 +1403,37 @@ function IndexPane({
       ".gpt4all",
     ].includes(leaf);
   };
+  // A preset is switched off by name, never deleted: `EXCLUDE_PRESETS` in the
+  // backend ships the catalogue, so there is no list to shrink and nothing to
+  // restore. Only folders the user added can be removed.
+  const presetOff = new Set(s.excludePresetsOff.map((v) => v.trim().toLowerCase()));
+  const presetOn = (value: string) => !presetOff.has(value.trim().toLowerCase());
+  const setPreset = (value: string, on: boolean) => {
+    const key = value.trim().toLowerCase();
+    const rest = s.excludePresetsOff.filter((v) => v.trim().toLowerCase() !== key);
+    update("excludePresetsOff", on ? rest : [...rest, value]);
+  };
+  const groups: { id: ExcludePresetView["group"]; title: string; desc: string }[] = [
+    {
+      id: "system",
+      title: t("系统与程序目录"),
+      desc: t("系统盘上的程序安装位置与系统自带目录，启动器不需要在这里找东西。"),
+    },
+    {
+      id: "dev",
+      title: t("开发与构建产物"),
+      desc: t("依赖、版本库与编译输出，工程自己可以重新生成。"),
+    },
+    {
+      id: "ai",
+      title: t("AI 工具与模型"),
+      desc: t("各 AI 工具的会话、缓存与模型目录，运行时会持续写入。"),
+    },
+  ];
+
+  // Removing an entry the user added is always their call. The built-ins no
+  // longer appear here at all, so the old "this is a scratch folder" warning
+  // only still applies to a folder someone added by hand that duplicates one.
   const removeExclude = async (d: string) => {
     if (isScratchExclude(d)) {
       const ok = await confirmDialog(
@@ -1513,37 +1550,102 @@ function IndexPane({
 
       <Section title={t("排除目录")}>
         <div className="card">
-          <div className="row" style={{ flexWrap: "wrap" }}>
-            <div className="chips">
-              {(showAllExcludes ? s.excludeDirs : s.excludeDirs.slice(0, EXCLUDE_PEEK)).map((d) => (
-                <button
-                  key={d}
-                  className="chip"
-                  data-on={false}
-                  onClick={() => removeExclude(d)}
-                  title={t("点击移除排除")}
-                >
-                  <Icon name="folder" size={14} />
-                  {d}
-                  <span className="chip-x">
-                    <Icon name="close" size={12} />
+          <p className="excl-note">
+            {t("预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。")}
+          </p>
+          {groups.map((g) => {
+            const rows = presets.filter((p) => p.group === g.id);
+            if (rows.length === 0) return null;
+            const on = rows.filter((p) => presetOn(p.value)).length;
+            const opened = openGroups[g.id] ?? false;
+            const shown = opened ? rows : rows.slice(0, PRESET_PEEK);
+            return (
+              <div className="excl-group" key={g.id}>
+                <div className="excl-head">
+                  <span className="excl-title">{g.title}</span>
+                  <span className="excl-count">
+                    {t("已启用 {m}/{n}", { m: String(on), n: String(rows.length) })}
                   </span>
-                </button>
-              ))}
-              {s.excludeDirs.length > EXCLUDE_PEEK && (
-                <button
-                  className="chip"
-                  onClick={() => setShowAllExcludes((v) => !v)}
-                >
-                  <Icon name={showAllExcludes ? "chevron-up" : "chevron-down"} size={14} />
-                  {showAllExcludes
-                    ? t("收起")
-                    : t("显示全部 {n} 项", { n: String(s.excludeDirs.length) })}
-                </button>
-              )}
-              <button className="chip" onClick={addExclude}>
-                <Icon name="plus" size={14} />{t("添加排除")}</button>
+                </div>
+                <p className="excl-desc">{g.desc}</p>
+                <div className="excl-list">
+                  {shown.map((p) => {
+                    const isOn = presetOn(p.value);
+                    return (
+                      <label className="excl-row" data-on={isOn} key={p.value}>
+                        <span className="excl-check" data-on={isOn} aria-hidden="true">
+                          {isOn && <Icon name="check" size={12} />}
+                        </span>
+                        {/* Full path on its own line: `.claude` alone does not
+                            say where it is, and every row here is a real
+                            location on this machine. */}
+                        <span className="excl-path" title={p.display}>
+                          {p.display}
+                        </span>
+                        {p.value.includes("*") && (
+                          <span className="excl-tag">{t("任意位置")}</span>
+                        )}
+                        <input
+                          type="checkbox"
+                          className="excl-box"
+                          checked={isOn}
+                          onChange={(e) => setPreset(p.value, e.target.checked)}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+                {rows.length > PRESET_PEEK && (
+                  <button
+                    className="excl-more"
+                    onClick={() =>
+                      setOpenGroups((prev) => ({ ...prev, [g.id]: !opened }))
+                    }
+                  >
+                    <Icon name={opened ? "chevron-up" : "chevron-down"} size={13} />
+                    {opened
+                      ? t("收起")
+                      : t("显示全部 {n} 项", { n: String(rows.length) })}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="excl-group">
+            <div className="excl-head">
+              <span className="excl-title">{t("自定义目录")}</span>
+              <span className="excl-count">
+                {t("共 {n} 项", { n: String(s.excludeDirs.length) })}
+              </span>
             </div>
+            <p className="excl-desc">
+              {t("你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。")}
+            </p>
+            {s.excludeDirs.length > 0 && (
+              <div className="excl-list">
+                {s.excludeDirs.map((d) => (
+                  <div className="excl-row" data-on={true} key={d}>
+                    <span className="excl-check" data-on={true} aria-hidden="true">
+                      <Icon name="check" size={12} />
+                    </span>
+                    <span className="excl-path" title={d}>
+                      {d}
+                    </span>
+                    <button
+                      className="excl-del"
+                      onClick={() => removeExclude(d)}
+                      title={t("点击移除排除")}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="excl-more" onClick={addExclude}>
+              <Icon name="plus" size={13} />{t("添加排除")}
+            </button>
           </div>
         </div>
       </Section>

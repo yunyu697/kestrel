@@ -344,6 +344,143 @@ textarea.input {
   letter-spacing: -0.01em;
 }
 
+/* exclusion groups: one full path per line, checkbox per built-in entry */
+.excl-note {
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.excl-group + .excl-group {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.excl-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.excl-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+}
+.excl-count {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.excl-desc {
+  margin: 2px 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.excl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.excl-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.excl-row:hover {
+  background: var(--surface-2);
+}
+.excl-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.excl-check[data-on="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.excl-row:focus-within .excl-check {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.excl-path {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl; /* keep the leaf folder visible when the path is too long */
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+.excl-row[data-on="false"] .excl-path {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 60%, transparent);
+}
+/* The real checkbox stays focusable for keyboard use but is drawn above. */
+.excl-box {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.excl-tag {
+  flex: none;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+  background: var(--surface-2);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.excl-del {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  background: transparent;
+  border: 0;
+}
+.excl-del:hover {
+  background: var(--active);
+  color: var(--text);
+}
+.excl-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--sp-2);
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  background: transparent;
+  border: 0;
+}
+.excl-more:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 /* chips */
 .chips {
   display: flex;

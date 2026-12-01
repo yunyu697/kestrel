@@ -234,6 +234,23 @@ const en: Dict = {
   "点击移除排除": "Click to remove",
   "收起": "Collapse",
   "显示全部 {n} 项": "Show all {n}",
+  "任意位置": "Anywhere",
+  "系统与程序目录": "System and program folders",
+  "系统盘上的程序安装位置与系统自带目录，启动器不需要在这里找东西。":
+    "Program install locations on the system drive, plus the folders Windows owns; the launcher never finds anything to open there.",
+  "开发与构建产物": "Build output",
+  "依赖、版本库与编译输出，工程自己可以重新生成。":
+    "Dependencies, repositories and compiled output; the project can regenerate them.",
+  "AI 工具与模型": "AI tools and models",
+  "各 AI 工具的会话、缓存与模型目录，运行时会持续写入。":
+    "Session, cache and model folders kept by AI tools, written continuously while they run.",
+  "自定义目录": "Your own folders",
+  "你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。":
+    "Folders added by hand, removable at any time. Projects on other drives and download folders belong here.",
+  "共 {n} 项": "{n} entries",
+  "已启用 {m}/{n}": "{m} of {n} on",
+  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
+    "Built-in entries can be switched off but not deleted, because there is no restore-defaults action to bring one back.",
   "版本": "Version",
   "用于高亮、开关与主按钮": "Used for highlights, switches and primary buttons",
   "用记事本编辑": "Edit in Notepad",
@@ -754,6 +771,23 @@ const ja: Dict = {
   "点击移除排除": "クリックで削除",
   "收起": "折りたたむ",
   "显示全部 {n} 项": "全 {n} 件を表示",
+  "任意位置": "任意の場所",
+  "系统与程序目录": "システムとプログラムのフォルダー",
+  "系统盘上的程序安装位置与系统自带目录，启动器不需要在这里找东西。":
+    "システムドライブのインストール先と Windows 自身のフォルダー。ランチャーがここから開くものはありません。",
+  "开发与构建产物": "ビルド生成物",
+  "依赖、版本库与编译输出，工程自己可以重新生成。":
+    "依存関係、リポジトリ、コンパイル出力。プロジェクトが再生成できます。",
+  "AI 工具与模型": "AI ツールとモデル",
+  "各 AI 工具的会话、缓存与模型目录，运行时会持续写入。":
+    "AI ツールが持つセッション、キャッシュ、モデルのフォルダー。実行中は常に書き込まれます。",
+  "自定义目录": "追加したフォルダー",
+  "你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。":
+    "自分で追加したフォルダー。いつでも削除できます。別ドライブのプロジェクトやダウンロード先はここへ。",
+  "共 {n} 项": "{n} 件",
+  "已启用 {m}/{n}": "{n} 件中 {m} 件が有効",
+  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
+    "プリセットは削除できず、オフにするだけです。既定に戻す入口がないため、削除すると復元できません。",
   "版本": "バージョン",
   "用于高亮、开关与主按钮": "ハイライト、スイッチ、主要ボタンに使用",
   "用记事本编辑": "メモ帳で編集",
@@ -1285,6 +1319,23 @@ const es: Dict = {
   "点击移除排除": "Haz clic para quitar",
   "收起": "Contraer",
   "显示全部 {n} 项": "Mostrar las {n} entradas",
+  "任意位置": "Cualquier ubicación",
+  "系统与程序目录": "Sistema y programas",
+  "系统盘上的程序安装位置与系统自带目录，启动器不需要在这里找东西。":
+    "Ubicaciones de instalación del disco del sistema y carpetas propias de Windows; el lanzador no abre nada desde ahí.",
+  "开发与构建产物": "Compilación y artefactos",
+  "依赖、版本库与编译输出，工程自己可以重新生成。":
+    "Dependencias, repositorios y resultados de compilación; el proyecto puede regenerarlos.",
+  "AI 工具与模型": "Herramientas y modelos de IA",
+  "各 AI 工具的会话、缓存与模型目录，运行时会持续写入。":
+    "Carpetas de sesión, caché y modelos de herramientas de IA, que se escriben sin parar mientras funcionan.",
+  "自定义目录": "Tus carpetas",
+  "你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。":
+    "Carpetas añadidas a mano, que puedes quitar cuando quieras. Los proyectos de otros discos y las descargas van aquí.",
+  "共 {n} 项": "{n} entradas",
+  "已启用 {m}/{n}": "{m} de {n} activas",
+  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
+    "Las entradas predefinidas se pueden desactivar, pero no borrar: no hay acción para restaurar los valores iniciales.",
   "版本": "Versión",
   "用于高亮、开关与主按钮":
     "Se usa en resaltados, interruptores y botones principales",
@@ -1809,6 +1860,23 @@ const zhTW: Dict = {
   "点击移除排除": "點擊移除排除",
   "收起": "收合",
   "显示全部 {n} 项": "顯示全部 {n} 項",
+  "任意位置": "任意位置",
+  "系统与程序目录": "系統與程式目錄",
+  "系统盘上的程序安装位置与系统自带目录，启动器不需要在这里找东西。":
+    "系統磁碟上的程式安裝位置與系統自帶目錄，啟動器不需要在這裡找東西。",
+  "开发与构建产物": "開發與建置產物",
+  "依赖、版本库与编译输出，工程自己可以重新生成。":
+    "相依套件、版本庫與編譯輸出，專案自己可以重新產生。",
+  "AI 工具与模型": "AI 工具與模型",
+  "各 AI 工具的会话、缓存与模型目录，运行时会持续写入。":
+    "各 AI 工具的工作階段、快取與模型目錄，執行時會持續寫入。",
+  "自定义目录": "自訂目錄",
+  "你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。":
+    "你自己加入的目錄，可以隨時移除；其它磁碟上的專案、下載目錄適合放這裡。",
+  "共 {n} 项": "共 {n} 項",
+  "已启用 {m}/{n}": "已啟用 {m}/{n}",
+  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
+    "預設項不能刪除，只能關閉：應用程式沒有恢復預設的入口，刪掉就再也找不回來。",
   "版本": "版本",
   "用于高亮、开关与主按钮": "用於高亮、開關與主按鈕",
   "用记事本编辑": "用記事本編輯",

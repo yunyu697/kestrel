@@ -55,7 +55,7 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
     let handle = watch::start(
         state.index.clone(),
         settings.indexed_drives.clone(),
-        settings.exclude_dirs.clone(),
+        settings.effective_excludes(),
         settings.index_hidden_files,
         state.paths.index(),
         move || {
@@ -105,13 +105,14 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
         .name("kestrel-scan".into())
         .spawn(move || {
             let settings = state.settings.read().clone();
+            let excludes = settings.effective_excludes();
             let started = std::time::Instant::now();
             let app_progress = app.clone();
             let last_emit = std::sync::atomic::AtomicU64::new(0);
 
             let opts = ScanOptions {
                 roots: &settings.indexed_drives,
-                excludes: &settings.exclude_dirs,
+                excludes: &excludes,
                 include_hidden: settings.index_hidden_files,
             };
 

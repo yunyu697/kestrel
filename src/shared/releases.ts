@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.12",
+    date: "2026-12-01",
+    title: {
+      zh: "排除目录分组显示，预设项改为开关",
+      en: "Exclusions are grouped, and built-in entries become switches",
+      ja: "除外フォルダを分類し、プリセットはスイッチに",
+      es: "Las exclusiones se agrupan y las entradas predefinidas pasan a interruptores",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "排除项分为系统与程序目录、开发与构建产物、AI 工具与模型三类，另设自定义目录",
+          en: "Exclusions are split into system and program folders, build output, and AI tools and models, plus user-added folders",
+          ja: "除外項目をシステムとプログラム、ビルド生成物、AI ツールとモデルの 3 分類と追加フォルダーに分けました",
+          es: "Las exclusiones se dividen en sistema y programas, compilación, y herramientas y modelos de IA, más carpetas añadidas",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每行显示一个目录的完整路径，一屏能看清排除的到底是什么",
+          en: "One folder per line with its full path, so it is clear what is actually excluded",
+          ja: "1 行に 1 フォルダーの完全なパスを表示し、何が除外されているか分かるようにしました",
+          es: "Una carpeta por línea con su ruta completa, para ver qué se excluye en realidad",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "预设项改用复选框开关，默认启用；预设不能删除，自定义目录仍可增删",
+          en: "Built-in entries get an on/off checkbox, on by default; they cannot be deleted, while added folders still can",
+          ja: "プリセットはチェックボックスでオン・オフでき、既定はオン。削除はできず、追加したフォルダーは削除できます",
+          es: "Las entradas predefinidas usan una casilla, activadas por defecto; no se borran y las carpetas añadidas sí",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "补充更多小众 AI 工具与本地模型目录，覆盖不同用户的安装习惯",
+          en: "More niche AI tools and local model folders are covered, so other setups are handled too",
+          ja: "より多くの AI ツールとローカルモデルのフォルダーに対応し、他の環境でも効きます",
+          es: "Se cubren más herramientas de IA poco comunes y carpetas de modelos locales, para otras instalaciones",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "旧版本中手动移除过的预设项，升级后保持关闭，不会自行恢复",
+          en: "A built-in entry removed in an older version stays off after upgrading instead of coming back",
+          ja: "以前のバージョンで削除したプリセットは、更新後もオフのままで戻りません",
+          es: "Una entrada quitada en una versión anterior sigue desactivada tras actualizar, en lugar de volver",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.11",
     date: "2026-12-01",
     title: {

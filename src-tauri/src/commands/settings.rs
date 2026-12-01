@@ -37,6 +37,17 @@ pub fn apply_side_effects(app: &AppHandle, state: &Arc<AppState>) {
     }
 }
 
+/// The built-in exclusions, grouped and resolved for display.
+///
+/// Kept out of `Settings` on purpose: the catalogue belongs to the build, not
+/// to the profile, so it ships with the command and is rendered fresh — a new
+/// preset appears in the page after an upgrade without touching settings.json.
+#[tauri::command]
+pub fn exclude_presets(state: State<'_, Arc<AppState>>) -> Vec<crate::model::ExcludePresetView> {
+    let off = state.settings.read().exclude_presets_off.clone();
+    crate::model::exclude_presets_view(&off)
+}
+
 #[tauri::command]
 pub fn save_settings(
     app: AppHandle,
@@ -44,7 +55,9 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<(), String> {
     let old_roots = state.settings.read().indexed_drives.clone();
-    let old_excludes = state.settings.read().exclude_dirs.clone();
+    // Compare what the index actually applies, not the stored fields: presets
+    // moved out of `exclude_dirs`, so the raw list no longer says what is on.
+    let old_excludes = state.settings.read().effective_excludes();
     let old_lang = state.settings.read().language.clone();
     let mut settings = settings;
     // The built-in folders are pinned: a full-settings save must never be
@@ -69,7 +82,9 @@ pub fn save_settings(
         }
     }
 
-    if old_roots != settings.indexed_drives || old_excludes != settings.exclude_dirs {
+    if old_roots != settings.indexed_drives
+        || old_excludes != settings.effective_excludes()
+    {
         crate::commands::index::restart_watcher(&app, state.inner());
         crate::commands::index::spawn_rebuild(app.clone(), state.inner().clone());
     }

@@ -290,15 +290,22 @@ pub struct Settings {
     // ---- search & index ----
     pub max_results: u32,
     pub indexed_drives: Vec<String>,
+    /// Folders the user added themselves. Built-in entries live in
+    /// [`EXCLUDE_PRESETS`] and are *not* stored here any more: they cannot be
+    /// deleted, only switched off (see `exclude_presets_off`).
     pub exclude_dirs: Vec<String>,
+    /// Built-in presets switched off in the settings page. Empty means every
+    /// preset is on, which is the default.
+    #[serde(default)]
+    pub exclude_presets_off: Vec<String>,
     /// Which generation of the built-in exclusion list this profile has been
     /// migrated to. 0 = a profile written before the stamp existed.
     ///
     /// Needed because "is this list still the default?" cannot answer the
-    /// question that matters after the user deliberately removes a built-in
-    /// entry: the result of that removal is *also* a list that differs from
-    /// the defaults, so an equality test would either re-add the entry every
-    /// start or never migrate anyone. A stamp can only move forward.
+    /// question that matters: the result of a deliberate change is also a list
+    /// that differs from the defaults, so an equality test would either undo
+    /// the change every start or never migrate anyone. A stamp only moves
+    /// forward.
     pub excludes_version: u32,
     pub index_hidden_files: bool,
     pub match_path: bool,
@@ -375,7 +382,11 @@ impl Default for Settings {
 
             max_results: 60,
             indexed_drives: drives,
-            exclude_dirs: default_excludes(),
+            // Presets are not copied in: they come from `EXCLUDE_PRESETS` on
+            // every read, so a new generation reaches every profile without a
+            // migration and a switched-off one is remembered by name.
+            exclude_dirs: Vec::new(),
+            exclude_presets_off: Vec::new(),
             // 0, not the current stamp: `#[serde(default)]` on the struct fills
             // a missing field from this value, and an upgrade must be able to
             // see that this profile has never been through a migration.
@@ -406,76 +417,285 @@ impl Default for Settings {
     }
 }
 
-/// Folders that are excluded from the index by default.
-///
-/// The old defaults only skipped `C:\Windows` and the recycle bin, so the
-/// index walked every `node_modules`, every `.git` directory and the whole
-/// Program Files tree — that alone produced a 500 MB index on a typical
-/// machine. Entries without a drive letter match a path component anywhere
-/// (see `index::scan`).
-pub fn default_excludes() -> Vec<String> {
-    vec![
-        "C:\\Windows".into(),
-        "C:\\Program Files".into(),
-        "C:\\Program Files (x86)".into(),
-        "C:\\ProgramData".into(),
-        "C:\\$Recycle.Bin".into(),
-        "C:\\System Volume Information".into(),
-        // Per-user scratch space. On the machine this was measured on, AppData
-        // alone held 707,428 of 1,175,260 indexed entries (60%) and produced
-        // 174 of the 330 filesystem events seen in 20 quiet seconds. Component
-        // form, so every account and every drive is covered; `%TEMP%` is
-        // expanded by the matcher, which keeps it pointing at the profile of
-        // whoever is signed in.
-        "AppData".into(),
-        "%TEMP%".into(),
-        "node_modules".into(),
-        ".git".into(),
-        ".svn".into(),
-        ".hg".into(),
-        ".venv".into(),
-        "__pycache__".into(),
-        ".gradle".into(),
-        ".nuget".into(),
-        ".cargo".into(),
-        ".rustup".into(),
-    ]
-    .into_iter()
-    .chain(AI_SCRATCH_EXCLUDES.iter().copied().map(str::to_string))
-    .collect()
+/// One preset as the settings page needs it: the pattern that is matched, the
+/// full path a person can recognise, the section, and whether it is on.
+#[derive(serde::Serialize)]
+pub struct ExcludePresetView {
+    pub value: String,
+    pub group: &'static str,
+    pub display: String,
+    pub enabled: bool,
 }
 
-/// Scratch, session and model folders belonging to AI tooling.
+/// Expand `%VAR%` references; unknown variables are left as they are.
+fn expand_vars(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('%') else {
+            out.push('%');
+            out.push_str(after);
+            return out;
+        };
+        match std::env::var(&after[..close]) {
+            Ok(v) if !v.is_empty() => out.push_str(&v),
+            _ => {
+                out.push('%');
+                out.push_str(&after[..close]);
+                out.push('%');
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The presets, resolved for display.
 ///
-/// Why these are excluded by default: every tool here rewrites its own session
-/// or cache directory continuously while it runs, so indexing them means the
-/// watcher works all day (and the index grows by tens of thousands of entries)
-/// to produce files nobody opens from a launcher. Measured on this machine:
-/// one editor's numbered scratch tree alone cost 0.4-0.8 s of disk walk per
-/// touch.
+/// A component preset such as `.claude` has no path of its own — it matches
+/// that folder name anywhere, so it is shown under the signed-in profile, which
+/// is both where these tools actually put it and a path the user can paste into
+/// Explorer. Absolute entries are shown as they are.
+pub fn exclude_presets_view(off: &[String]) -> Vec<ExcludePresetView> {
+    let profile = expand_vars("%USERPROFILE%");
+    let is_off = |value: &str| off.iter().any(|o| o.trim().eq_ignore_ascii_case(value));
+    EXCLUDE_PRESETS
+        .iter()
+        .map(|p| {
+            let expanded = expand_vars(p.value);
+            // A glob has no single location — `temp_*` matches that folder name
+            // under any parent — so it is shown as the pattern it is rather
+            // than under a profile path that would be a guess.
+            let display = if p.value.contains('*') {
+                p.value.to_string()
+            } else if expanded.contains(':') {
+                expanded
+            } else {
+                format!("{profile}\\{}", p.value)
+            };
+            ExcludePresetView {
+                value: p.value.to_string(),
+                group: p.group.id(),
+                display,
+                enabled: !is_off(p.value),
+            }
+        })
+        .collect()
+}
+
+impl Settings {
+    /// The list the index actually applies: every preset that is switched on,
+    /// then the folders the user added.
+    ///
+    /// One implementation, so the scan, the watcher, the settings page and the
+    /// rebuild trigger cannot drift apart.
+    pub fn effective_excludes(&self) -> Vec<String> {
+        let off = &self.exclude_presets_off;
+        let mut out: Vec<String> = EXCLUDE_PRESETS
+            .iter()
+            .filter(|p| !off.iter().any(|o| o.trim().eq_ignore_ascii_case(p.value)))
+            .map(|p| p.value.to_string())
+            .collect();
+        out.extend(self.exclude_dirs.iter().cloned());
+        out
+    }
+}
+
+/// Which section of the settings page a preset is listed under.
 ///
-/// Rules this list follows, so it keeps working for machines and tools other
-/// than the one it was written on:
+/// The split is by *what the folder is*, not by who owns it: system locations,
+/// build output, and AI tooling behave differently and people look for them in
+/// different places.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ExcludeGroup {
+    System,
+    Dev,
+    Ai,
+}
+
+impl ExcludeGroup {
+    pub fn id(self) -> &'static str {
+        match self {
+            ExcludeGroup::System => "system",
+            ExcludeGroup::Dev => "dev",
+            ExcludeGroup::Ai => "ai",
+        }
+    }
+}
+
+/// One entry of the built-in list.
+pub struct ExcludePreset {
+    pub value: &'static str,
+    pub group: ExcludeGroup,
+}
+
+const fn p(value: &'static str, group: ExcludeGroup) -> ExcludePreset {
+    ExcludePreset { value, group }
+}
+
+/// The built-in exclusion list, as shown in the settings page.
 ///
-/// * **Folder names only, never absolute paths.** A profile can live on any
-///   drive (`D:\Users\Tyler Zhang` here) and can be renamed, so
-///   `C:\Users\<name>\...` would silently exclude nothing.
+/// Why these are excluded by default:
+///
+/// * **System locations** cannot hold anything worth launching, and walking
+///   them is what once turned the index into 500 MB of WinSxS manifest names.
+/// * **Build output** (`node_modules`, `.git`, `target`-style trees) is
+///   regenerable, churns while a compiler runs, and duplicates project files
+///   the index already has.
+/// * **AI tooling** rewrites its own session, cache and model directories
+///   continuously while it runs, so indexing them means the watcher works all
+///   day to return files nobody opens from a launcher. Measured on this
+///   machine: one editor's numbered scratch tree alone cost 0.4-0.8 s of disk
+///   walk on every touch.
+///
+/// Rules the list follows, so it keeps working on machines other than the one
+/// it was written on:
+///
+/// * **Folder names, never absolute paths, for anything per-user.** A profile
+///   can live on any drive (`D:\Users\Tyler Zhang` here) and can be renamed, so
+///   `C:\Users\<name>\...` would quietly exclude nothing. `%TEMP%` is expanded
+///   by the matcher.
 /// * **`temp_*` as a glob** catches the numbered scratch folders an editor
 ///   creates next to real projects (`Documents\Trae-CN\temp_20261201_01` sits
-///   beside `Renomio`), where the whole parent folder must stay indexed.
-/// * **Only folders whose contents are regenerable.** Nothing a user launches
-///   lives in a `.claude` or an `.ollama`; the cost of being wrong is a hidden
-///   folder, while the cost of indexing them is a permanently busy watcher.
-/// * **On Windows most of these tools actually store data under `AppData`**,
-///   which is already excluded above. What this list adds is the part that
-///   lands directly in the profile — dot-folders and model stores.
+///   beside `Renomio`), where the parent folder must stay indexed.
+/// * **Only folders whose contents are regenerable.** The cost of being wrong
+///   is a hidden folder; the cost of indexing them is a permanently busy
+///   watcher.
+/// * **Broad rather than tailored to one install.** Users run different tools,
+///   and a missing name is what makes an index quietly fat.
 ///
-/// The list is deliberately broad rather than tailored to one install: users
-/// run different tools, and a missing name is what makes an index quietly fat.
-const AI_SCRATCH_EXCLUDES: [&str; 31] = [
+/// Presets can be switched off in the settings page but never deleted: there is
+/// no "restore defaults" gesture, so deleting one would be unrecoverable.
+pub const EXCLUDE_PRESETS: &[ExcludePreset] = &[
+    // ---- system locations ----
+    p("C:\\Windows", ExcludeGroup::System),
+    p("C:\\Program Files", ExcludeGroup::System),
+    p("C:\\Program Files (x86)", ExcludeGroup::System),
+    p("C:\\ProgramData", ExcludeGroup::System),
+    p("C:\\$Recycle.Bin", ExcludeGroup::System),
+    p("C:\\System Volume Information", ExcludeGroup::System),
+    // Per-user OS scratch. On the machine this was measured on, AppData alone
+    // held 707,428 of 1,175,260 indexed entries (60%) and produced 174 of the
+    // 330 filesystem events seen in 20 quiet seconds.
+    p("AppData", ExcludeGroup::System),
+    p("%TEMP%", ExcludeGroup::System),
+    // ---- build output ----
+    p("node_modules", ExcludeGroup::Dev),
+    p(".git", ExcludeGroup::Dev),
+    p(".svn", ExcludeGroup::Dev),
+    p(".hg", ExcludeGroup::Dev),
+    p(".venv", ExcludeGroup::Dev),
+    p("__pycache__", ExcludeGroup::Dev),
+    p(".gradle", ExcludeGroup::Dev),
+    p(".nuget", ExcludeGroup::Dev),
+    p(".cargo", ExcludeGroup::Dev),
+    p(".rustup", ExcludeGroup::Dev),
+    // ---- AI tooling ----
     // Numbered scratch trees (editors, generators, sandboxes).
-    "temp_*",
+    p("temp_*", ExcludeGroup::Ai),
     // Agent / CLI assistants: session logs, conversation history, caches.
+    p(".claude", ExcludeGroup::Ai),
+    p(".claude-flow", ExcludeGroup::Ai),
+    p(".codex", ExcludeGroup::Ai),
+    p(".copilot", ExcludeGroup::Ai),
+    p(".gemini", ExcludeGroup::Ai),
+    p(".aider", ExcludeGroup::Ai),
+    p(".continue", ExcludeGroup::Ai),
+    p(".openhands", ExcludeGroup::Ai),
+    p(".goose", ExcludeGroup::Ai),
+    p(".crush", ExcludeGroup::Ai),
+    p(".amp", ExcludeGroup::Ai),
+    p(".opencode", ExcludeGroup::Ai),
+    p(".plandex", ExcludeGroup::Ai),
+    p(".mods", ExcludeGroup::Ai),
+    p(".gpt-engineer", ExcludeGroup::Ai),
+    // IDE agents and their per-workspace state.
+    p(".cursor", ExcludeGroup::Ai),
+    p(".cursor-server", ExcludeGroup::Ai),
+    p(".windsurf", ExcludeGroup::Ai),
+    p(".codeium", ExcludeGroup::Ai),
+    p(".codeium-server", ExcludeGroup::Ai),
+    p(".trae", ExcludeGroup::Ai),
+    p(".trae-cn", ExcludeGroup::Ai),
+    p(".zed", ExcludeGroup::Ai),
+    p(".void", ExcludeGroup::Ai),
+    p(".cline", ExcludeGroup::Ai),
+    p(".roo", ExcludeGroup::Ai),
+    p(".kilocode", ExcludeGroup::Ai),
+    p(".augment", ExcludeGroup::Ai),
+    p(".tabnine", ExcludeGroup::Ai),
+    p(".supermaven", ExcludeGroup::Ai),
+    p(".sourcegraph", ExcludeGroup::Ai),
+    p(".kiro", ExcludeGroup::Ai),
+    p(".junie", ExcludeGroup::Ai),
+    p(".devin", ExcludeGroup::Ai),
+    p(".factory", ExcludeGroup::Ai),
+    // Chinese-market assistants, which keep their state in the profile too.
+    p(".qwen", ExcludeGroup::Ai),
+    p(".tongyi", ExcludeGroup::Ai),
+    p(".lingma", ExcludeGroup::Ai),
+    p(".comate", ExcludeGroup::Ai),
+    p(".marscode", ExcludeGroup::Ai),
+    p(".iflow", ExcludeGroup::Ai),
+    p(".zhipu", ExcludeGroup::Ai),
+    p(".chatglm", ExcludeGroup::Ai),
+    p(".kimi", ExcludeGroup::Ai),
+    p(".moonshot", ExcludeGroup::Ai),
+    p(".minimax", ExcludeGroup::Ai),
+    p(".doubao", ExcludeGroup::Ai),
+    p(".ernie", ExcludeGroup::Ai),
+    // Local model stores: multi-gigabyte weights, never launchable.
+    p(".ollama", ExcludeGroup::Ai),
+    p(".lmstudio", ExcludeGroup::Ai),
+    p(".lm-studio", ExcludeGroup::Ai),
+    p(".gpt4all", ExcludeGroup::Ai),
+    p(".jan", ExcludeGroup::Ai),
+    p(".llama", ExcludeGroup::Ai),
+    p("huggingface", ExcludeGroup::Ai),
+];
+
+/// The values of [`EXCLUDE_PRESETS`], in display order.
+pub fn default_excludes() -> Vec<String> {
+    EXCLUDE_PRESETS
+        .iter()
+        .map(|p| p.value.to_string())
+        .collect()
+}
+
+/// Generation of [`EXCLUDE_PRESETS`], bumped whenever the built-in list
+/// changes so an existing profile can be migrated exactly once.
+pub const DEFAULT_EXCLUDES_VERSION: u32 = 4;
+
+/// The 49 presets of generation 3 (1.3.11), the last release that kept them in
+/// the same flat list as user folders.
+///
+/// Only these can be *reported as switched off* when an older profile is
+/// split: a preset that did not exist yet cannot have been removed on purpose,
+/// so it must arrive switched on. Without this list every new release would
+/// silently disable its own new entries for every existing profile.
+const PREV_EXCLUDE_PRESETS_V3: [&str; 49] = [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+    "C:\\ProgramData",
+    "C:\\$Recycle.Bin",
+    "C:\\System Volume Information",
+    "AppData",
+    "%TEMP%",
+    "node_modules",
+    ".git",
+    ".svn",
+    ".hg",
+    ".venv",
+    "__pycache__",
+    ".gradle",
+    ".nuget",
+    ".cargo",
+    ".rustup",
+    "temp_*",
     ".claude",
     ".codex",
     ".copilot",
@@ -493,7 +713,6 @@ const AI_SCRATCH_EXCLUDES: [&str; 31] = [
     ".junie",
     ".devin",
     ".factory",
-    // Editors and IDE agents whose per-workspace state lives in the profile.
     ".cursor",
     ".cursor-server",
     ".windsurf",
@@ -503,16 +722,11 @@ const AI_SCRATCH_EXCLUDES: [&str; 31] = [
     ".trae-cn",
     ".zed",
     ".void",
-    // Local model stores: multi-gigabyte weights, never launchable.
     ".ollama",
     ".lmstudio",
     ".lm-studio",
     ".gpt4all",
 ];
-
-/// Generation of [`default_excludes`], bumped whenever the built-in list
-/// changes so an existing profile can be migrated exactly once.
-pub const DEFAULT_EXCLUDES_VERSION: u32 = 3;
 
 /// The 18-entry list shipped in 1.3.8-1.3.10 (AppData and `%TEMP%`, no AI
 /// scratch folders).
@@ -573,30 +787,65 @@ fn same_exclude_set(stored: &[String], expected: &[&str]) -> bool {
         })
 }
 
-/// Bring a stored exclusion list up to the current built-in generation.
+/// Bring a profile up to the current built-in generation *and* to the
+/// presets-plus-customs layout.
 ///
-/// Only profiles that still hold an *untouched* historical default are
-/// rewritten. Anything else is left exactly as it is and merely stamped, which
-/// is what makes a deliberate removal stick: after the stamp reaches
-/// [`DEFAULT_EXCLUDES_VERSION`] this function never touches the list again, so
-/// removing `AppData` (with the warning the UI shows) is a permanent decision
-/// until the user re-adds it.
+/// Two different things happened across versions and both have to survive:
 ///
-/// Returns whether the **list itself** changed — the caller owes a
-/// reconciliation walk in that case, because the cached index still holds
-/// everything the new entries cover. The stamp is always advanced.
-pub fn migrate_excludes(stored: &mut Vec<String>, version: &mut u32) -> bool {
+/// * **Historic flat list** (stamp below 4): `exclude_dirs` used to hold the
+///   built-ins and the user's own folders mixed together, and "removing" a
+///   built-in meant deleting it from that list. Splitting it now keeps the
+///   user's edits: a current preset found in the list means that preset was on;
+///   a preset that is missing was deliberately removed, so it becomes
+///   *switched off* instead of vanishing; anything that is not a preset stays a
+///   custom folder.
+/// * **A profile that never migrated** (stamp below 3) and still holds an
+///   untouched historical default: adopting the new list wholesale is both
+///   cheaper and more correct than replaying the diff.
+///
+/// Returns whether the *effective* exclusion list changed, because the caller
+/// owes a reconciliation walk in that case. The stamp is always advanced.
+pub fn migrate_excludes(dirs: &mut Vec<String>, off: &mut Vec<String>, version: &mut u32) -> bool {
     if *version >= DEFAULT_EXCLUDES_VERSION {
         return false;
     }
-    let adopt = same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES_V2)
-        || same_exclude_set(stored, &PREV_DEFAULT_EXCLUDES_V1)
-        || same_exclude_set(stored, &LEGACY_DEFAULT_EXCLUDES);
-    if adopt {
-        *stored = default_excludes();
+    let presets = default_excludes();
+    let normalize = |s: &str| s.trim().trim_end_matches('\\').to_lowercase();
+
+    let adopt_old_default = *version < 3
+        && (same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V2)
+            || same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V1)
+            || same_exclude_set(dirs, &LEGACY_DEFAULT_EXCLUDES));
+
+    let mut customs: Vec<String> = Vec::new();
+    let mut switched_off: Vec<String> = Vec::new();
+    if adopt_old_default {
+        // Everything a previous default covered is on; the user added nothing
+        // that is distinguishable from it.
+        dirs.clear();
+    } else {
+        let had: Vec<String> = dirs.iter().map(|s| normalize(s)).collect();
+        for entry in dirs.drain(..) {
+            if !presets.iter().any(|p| normalize(p) == normalize(&entry)) {
+                customs.push(entry);
+            }
+        }
+        for preset in &presets {
+            let known_before = PREV_EXCLUDE_PRESETS_V3
+                .iter()
+                .any(|p| normalize(p) == normalize(preset));
+            // A preset that existed before and is missing was removed on
+            // purpose, so it comes back switched off. One that is new in this
+            // generation was never in the list to begin with, so it arrives on.
+            if known_before && !had.iter().any(|h| *h == normalize(preset)) {
+                switched_off.push(preset.clone());
+            }
+        }
     }
+    *dirs = customs;
+    *off = switched_off;
     *version = DEFAULT_EXCLUDES_VERSION;
-    adopt
+    true
 }
 
 pub fn detect_drives() -> Vec<String> {
@@ -760,14 +1009,23 @@ mod exclude_migration_tests {
     }
 
     #[test]
-    fn untouched_previous_defaults_gain_the_scratch_folders() {
-        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V2);
+    fn untouched_previous_defaults_become_all_presets_on() {
+        let mut dirs = to_vec(&PREV_DEFAULT_EXCLUDES_V2);
+        let mut off = Vec::new();
         let mut version = 0;
-        assert!(migrate_excludes(&mut stored, &mut version));
-        assert!(stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
-        assert!(stored.iter().any(|s| s == "%TEMP%"));
-        assert!(stored.iter().any(|s| s == "temp_*"));
-        assert!(stored.iter().any(|s| s == ".ollama"));
+        assert!(migrate_excludes(&mut dirs, &mut off, &mut version));
+        assert!(dirs.is_empty(), "an untouched default leaves no customs");
+        assert!(off.is_empty(), "and nothing switched off");
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        let effective = settings.effective_excludes();
+        assert!(effective.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        assert!(effective.iter().any(|s| s == "%TEMP%"));
+        assert!(effective.iter().any(|s| s == "temp_*"));
+        assert!(effective.iter().any(|s| s == ".ollama"));
         assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
     }
 
@@ -775,42 +1033,87 @@ mod exclude_migration_tests {
     fn the_older_defaults_still_migrate_in_one_step() {
         // Two generations back must land on the current list, not on the one in
         // between, or an old profile keeps the junk for another release.
-        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V1);
+        let mut dirs = to_vec(&PREV_DEFAULT_EXCLUDES_V1);
+        let mut off = Vec::new();
         let mut version = 0;
-        assert!(migrate_excludes(&mut stored, &mut version));
-        assert_eq!(stored.len(), default_excludes().len());
+        assert!(migrate_excludes(&mut dirs, &mut off, &mut version));
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        assert_eq!(settings.effective_excludes(), default_excludes());
     }
 
     #[test]
-    fn a_customised_list_is_never_rewritten() {
-        let mut stored = to_vec(&PREV_DEFAULT_EXCLUDES_V2[..10]);
-        stored.push("D:\\Games".into());
-        let mut version = 0;
-        assert!(!migrate_excludes(&mut stored, &mut version));
-        assert_eq!(stored.len(), 11, "the user's own list must survive");
-        assert_eq!(version, DEFAULT_EXCLUDES_VERSION, "but it is stamped");
+    fn a_flat_list_splits_into_customs_and_switched_off_presets() {
+        // A v3 profile where the user had removed AppData and %TEMP% on
+        // purpose, and added a folder of their own.
+        let mut dirs = to_vec(&PREV_DEFAULT_EXCLUDES_V2[..6]);
+        dirs.push("D:\\Games".into());
+        let mut off = Vec::new();
+        let mut version = 3;
+        assert!(migrate_excludes(&mut dirs, &mut off, &mut version));
+        assert_eq!(dirs, vec!["D:\\Games".to_string()], "the user's own folder is kept");
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
+        // Presets the list did not contain were removed on purpose: they come
+        // back switched off, not enabled.
+        assert!(off.iter().any(|s| s == "AppData"));
+        assert!(off.iter().any(|s| s == "%TEMP%"));
+        assert!(!off.iter().any(|s| s == "C:\\Windows"));
+        // Presets introduced after that list existed were never removed, so
+        // they must arrive switched on.
+        assert!(!off.iter().any(|s| s == ".doubao" || s == ".cline"));
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        let effective = settings.effective_excludes();
+        assert!(effective.iter().any(|s| s == "C:\\Windows"));
+        assert!(!effective.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        assert!(effective.iter().any(|s| s == "D:\\Games"));
     }
 
     #[test]
-    fn removing_a_builtin_entry_sticks_across_restarts() {
-        // The whole point of the stamp: "AppData" missing on purpose is not a
-        // sign of an un-migrated profile, so it must not come back.
-        let mut stored: Vec<String> = default_excludes()
-            .into_iter()
-            .filter(|s| !s.eq_ignore_ascii_case("AppData") && s != "%TEMP%")
-            .collect();
+    fn a_switched_off_preset_stays_off_across_restarts() {
+        // The stamp exists so "AppData off on purpose" is not mistaken for an
+        // un-migrated profile and switched back on.
+        let mut dirs: Vec<String> = Vec::new();
+        let mut off = vec!["AppData".to_string(), "%TEMP%".to_string()];
         let mut version = DEFAULT_EXCLUDES_VERSION;
         for _ in 0..3 {
-            assert!(!migrate_excludes(&mut stored, &mut version));
-            assert!(!stored.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+            assert!(!migrate_excludes(&mut dirs, &mut off, &mut version));
+            assert_eq!(off.len(), 2);
         }
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        let effective = settings.effective_excludes();
+        assert!(!effective.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        assert!(!effective.iter().any(|s| s == "%TEMP%"));
+        assert!(effective.iter().any(|s| s == ".claude"));
     }
 
     #[test]
-    fn no_default_entry_hard_codes_a_profile_path() {
+    fn the_preset_catalogue_is_grouped_and_never_hard_codes_a_profile_path() {
         // A profile that lives on another drive (`D:\Users\...` here) must get
         // the same treatment as one on C:. Only system locations may be
         // absolute; everything per-user has to be a component or `%VAR%`.
+        let view = exclude_presets_view(&[]);
+        assert_eq!(view.len(), EXCLUDE_PRESETS.len());
+        assert!(view.iter().all(|p| p.enabled));
+        // Every section is populated, or the page shows an empty heading.
+        for group in ["system", "dev", "ai"] {
+            assert!(view.iter().any(|p| p.group == group), "empty group {group}");
+        }
+        // Display strings are readable locations: absolute for paths, a pattern
+        // for globs.
+        assert!(view
+            .iter()
+            .all(|p| p.display.contains(":\\") || p.display.ends_with('*')));
         for entry in default_excludes() {
             let lower = entry.to_lowercase();
             if lower.contains("users") {
@@ -827,6 +1130,14 @@ mod exclude_migration_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_switched_off_preset_is_reported_disabled() {
+        let view = exclude_presets_view(&["AppData".to_string()]);
+        let appdata = view.iter().find(|p| p.value == "AppData").unwrap();
+        assert!(!appdata.enabled);
+        assert_eq!(view.iter().filter(|p| !p.enabled).count(), 1);
     }
 }
 

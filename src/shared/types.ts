@@ -60,6 +60,20 @@ export interface CustomCommand {
   enabled: boolean;
 }
 
+/**
+ * A built-in exclusion as the settings page lists it.
+ *
+ * `value` is the pattern the matcher uses (a folder name, a `temp_*` glob or an
+ * absolute path); `display` is the full path shown on its own line, because a
+ * bare `.claude` does not tell anyone where it is.
+ */
+export interface ExcludePresetView {
+  value: string;
+  group: "system" | "dev" | "ai";
+  display: string;
+  enabled: boolean;
+}
+
 export interface Settings {
   launchAtStartup: boolean;
   startMinimized: boolean;
@@ -110,9 +124,13 @@ export interface Settings {
 
   maxResults: number;
   indexedDrives: string[];
+  /** Folders the user added. Built-in presets are not stored here. */
   excludeDirs: string[];
-  indexHiddenFiles: boolean;
-  matchPath: boolean;
+  /** Built-in presets switched off in the settings page. */
+  excludePresetsOff: string[];
+  /** One built-in exclusion, as the settings page lists it. */
+  excludePresets?: ExcludePresetView[];
+  indexHiddenFiles: boolean;  matchPath: boolean;
   pinyinSearch: boolean;
   fuzzySearch: boolean;
   searchApps: boolean;

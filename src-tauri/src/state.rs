@@ -127,14 +127,17 @@ impl AppState {
             }
         }
         // Migration: adopt the built-in exclusions this profile has not seen
-        // yet. Only an untouched historical default is rewritten — a list the
-        // user edited, including one they shrank on purpose, is never touched
-        // again (see `migrate_excludes`).
+        // yet, and split a flat old list into presets + user folders. A preset
+        // the user had removed is remembered as switched off rather than
+        // resurrected (see `migrate_excludes`).
+        let excludes_before = settings.effective_excludes();
         let stamp_before = settings.excludes_version;
-        let excludes_migrated = crate::model::migrate_excludes(
+        crate::model::migrate_excludes(
             &mut settings.exclude_dirs,
+            &mut settings.exclude_presets_off,
             &mut settings.excludes_version,
         );
+        let excludes_migrated = settings.effective_excludes() != excludes_before;
         if excludes_migrated || stamp_before != settings.excludes_version {
             settings_changed = true;
         }

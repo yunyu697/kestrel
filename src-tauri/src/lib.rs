@@ -370,6 +370,7 @@ pub fn run() {
             // settings & apps
             commands::settings::get_settings,
             commands::settings::save_settings,
+            commands::settings::exclude_presets,
             commands::settings::reset_settings,
             commands::settings::apply_hotkey,
             commands::settings::build_info,

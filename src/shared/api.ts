@@ -4,6 +4,7 @@ import type {
   BuildInfo,
   ClipboardItem,
   ColorSample,
+  ExcludePresetView,
   FileInfo,
   HttpProbeResult,
   IndexStatus,
@@ -28,6 +29,8 @@ export const api = {
   historyClear: () => call<void>("history_clear"),
 
   indexStatus: () => call<IndexStatus>("index_status"),
+  /** Built-in exclusions, grouped and resolved for display. */
+  excludePresets: () => call<ExcludePresetView[]>("exclude_presets"),
   rebuildIndex: () => call<void>("rebuild_index"),
   cancelIndex: () => call<void>("cancel_index"),
   clearIndex: () => call<void>("clear_index"),
