@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.16",
+    date: "2026-12-01",
+    title: {
+      zh: "置顶改成一个状态：对话框在前台才在最上，焦点一走就退出",
+      en: "Topmost becomes a state: the box floats above the dialog only while the dialog has focus",
+      ja: "最前面を状態として扱い、ダイアログが前面のときだけ上に浮かせます",
+      es: "El orden superior pasa a ser un estado: la caja flota sobre el diálogo solo mientras este tiene el foco",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "层级改为状态切换，对话框失去焦点即取消置顶，不再来回穿越置顶层",
+          en: "Z-order is now a state toggle: the box drops out of topmost as soon as the dialog loses focus, instead of bouncing through the band",
+          ja: "重なり順を状態切替にし、ダイアログが前面でなくなれば最前面を解除します",
+          es: "El orden ahora es un estado: la caja sale del modo superior en cuanto el diálogo pierde el foco",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "每秒最多 7 次的层级调用降到每次焦点切换 1 次，闪动从源头消失",
+          en: "The up-to-seven-per-second z-order calls drop to one per focus change, so the flicker is gone at the source",
+          ja: "毎秒最大7回の呼び出しを焦点切替ごとに1回に減らし、ちらつきの原因を断ちました",
+          es: "Las hasta siete llamadas por segundo bajan a una por cambio de foco: el parpadeo desaparece de raíz",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "修复 1.3.15 里切换栏缩在对话框后面、看起来像不显示的问题",
+          en: "Fixes the 1.3.15 regression where the box sat behind the dialog and looked like it had not opened",
+          ja: "1.3.15 でダイアログの後ろに隠れて表示されないように見えた不具合を修正",
+          es: "Corrige el fallo de 1.3.15 en el que la caja quedaba tras el diálogo y parecía no abrirse",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.15",
     date: "2026-12-01",
     title: {

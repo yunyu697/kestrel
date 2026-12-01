@@ -587,70 +587,16 @@ pub fn raise_no_activate(hwnd: HWND) {
     }
 }
 
-/// Drop the topmost band. `SetWindowPos(HWND_NOTOPMOST)` is used instead of
-/// Tauri's `set_always_on_top(false)` where a synchronous, no-round-trip call
-/// is needed (the follower runs at 60 Hz).
-pub fn clear_topmost(hwnd: HWND) {
-    const HWND_NOTOPMOST: HWND = -2;
-    const SWP_NOSIZE: u32 = 0x0001;
-    const SWP_NOMOVE: u32 = 0x0002;
-    const SWP_NOACTIVATE: u32 = 0x0010;
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            HWND_NOTOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
-        );
-    }
-}
-
-/// Whether `child` currently sits above `anchor` in the z-order.
+/// Put `child` in (or take it out of) the topmost band.
 ///
-/// Walks the top-level list from the front, so the answer reflects what the
-/// user actually sees. Used to avoid calling `SetWindowPos` on every follower
-/// tick: unconditional raises made the box flicker.
-pub fn is_above(child: HWND, anchor: HWND) -> bool {
-    const GW_HWNDNEXT: u32 = 2;
-    unsafe {
-        let mut h = GetTopWindow(0);
-        while h != 0 {
-            if h == child {
-                return true;
-            }
-            if h == anchor {
-                return false;
-            }
-            h = GetWindow(h, GW_HWNDNEXT);
-        }
-        false
-    }
-}
-
-/// Keep `child` one slot above `anchor`, in the same (normal) z-order band.
+/// Idempotent by construction: the current bit is read from the window, so a
+/// call that asks for the state the window is already in issues nothing at all.
+/// This is the single writer for `WS_EX_TOPMOST` — `ui::set_topmost`,
+/// `keep_above` and the "dialog closed" path all come through here, which is
+/// what keeps the bit from being cached in a second place and drifting.
 ///
-/// This is the whole "the box is part of the dialog" rule, and it is fiddly
-/// because of a Windows guarantee: the foreground window always sits at the
-/// top of its band, and `HWND_TOP` on another window of that band is silently
-/// ignored (measured on Win11: `SetWindowPos(child, HWND_TOP, ...)` returned
-/// TRUE and changed nothing). A plain raise therefore could never put the box
-/// back above the dialog it belongs to — which is why every previous attempt
-/// either did nothing or fell back to making the box topmost, and topmost put
-/// it in a *different band* than the dialog (the user's actual complaint).
-///
-/// The way around the rule is to bounce through the topmost band and come
-/// straight back out: `HWND_NOTOPMOST` inserts the window at the top of the
-/// normal band, i.e. exactly one slot above the foreground dialog. Both calls
-/// are back-to-back with no message pump in between, so the box is never
-/// painted while topmost — no flash.
-///
-/// Only does anything while `anchor` really is the foreground window; lifting
-/// the box above whatever the user switched to would be the opposite of what
-/// we want. Returns whether anything was changed.
-pub fn keep_above(child: HWND, anchor: HWND) -> bool {
+/// Returns whether the bit actually changed.
+pub fn set_topmost(child: HWND, on: bool) -> bool {
     const HWND_TOPMOST: HWND = -1;
     const HWND_NOTOPMOST: HWND = -2;
     const SWP_NOSIZE: u32 = 0x0001;
@@ -658,18 +604,47 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const GWL_EXSTYLE: i32 = -20;
     const WS_EX_TOPMOST: isize = 0x8;
-    const FLAGS: u32 = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
 
-    if unsafe { GetForegroundWindow() } != anchor {
-        return false;
-    }
-    let topmost = unsafe { GetWindowLongW(child, GWL_EXSTYLE) } & WS_EX_TOPMOST != 0;
-    if !topmost && is_above(child, anchor) {
+    let is_topmost = unsafe { GetWindowLongW(child, GWL_EXSTYLE) } & WS_EX_TOPMOST != 0;
+    if on == is_topmost {
         return false;
     }
     unsafe {
-        SetWindowPos(child, HWND_TOPMOST, 0, 0, 0, 0, FLAGS);
-        SetWindowPos(child, HWND_NOTOPMOST, 0, 0, 0, 0, FLAGS);
+        SetWindowPos(
+            child,
+            if on { HWND_TOPMOST } else { HWND_NOTOPMOST },
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+        );
     }
     true
+}
+
+/// Drop the topmost band, unconditionally and without a round trip to the UI
+/// thread. Kept for the paths that just closed a dialog and do not care
+/// whether the bit was set.
+pub fn clear_topmost(hwnd: HWND) {
+    set_topmost(hwnd, false);
+}
+
+/// Keep `child` above `anchor` exactly while `anchor` owns the foreground.
+///
+/// This is a *state*, not a repeated action. The 1.3.14 version bounced the
+/// window through `HWND_TOPMOST` and straight back to `HWND_NOTOPMOST` every
+/// 150 ms, on the theory that coming out of the topmost band lands the box one
+/// slot above the foreground dialog. Measured on 1.3.14 (one session, 14978 log
+/// lines): 311 bounces, 255 of them 60-200 ms apart, up to 7 per second — and
+/// at the end of it the box was *not* above the dialog, because Windows keeps
+/// the foreground window at the top of its band. The bounces bought no order at
+/// all and repainted a translucent layered window six times a second: that is
+/// the flicker. Toggling the bit on focus change costs one call per change and
+/// actually holds.
+///
+/// Returns whether the bit changed.
+pub fn keep_above(child: HWND, anchor: HWND) -> bool {
+    let wants_topmost = unsafe { GetForegroundWindow() } == anchor;
+    set_topmost(child, wants_topmost)
 }

@@ -1061,8 +1061,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             bottom: 0,
         };
         let mut last_rows = u32::MAX;
-        // Z-order watchdog throttle (see the loop body).
-        let mut last_z = Instant::now() - Duration::from_secs(1);
+
         // A dialog that exists but is not on screen is usually a freshly
         // created one (shown a few hundred ms later) or one that is closing
         // (hidden just before it is destroyed). Both look identical, so wait a
@@ -1255,26 +1254,21 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 continue;
             }
 
-            // Z-order watchdog.
+            // Z-order: the box belongs above the dialog exactly while the
+            // dialog owns the foreground, and nothing else has to happen —
+            // when anything else comes forward both sink together.
             //
-            // Every activation of the dialog (clicking its file list is
-            // enough) raises it to the top of the normal band, which
-            // silently pushes the box behind it — the box and the dialog
-            // then look like two different layers. While the dialog is the
-            // foreground window the box belongs one slot above it; when
-            // anything else is in front, nothing has to happen: both sink
-            // together.
-            //
-            // Throttled and conditional: an unconditional SetWindowPos on
-            // every 16 ms tick made the box flicker.
-            //
-            // The re-assert moved below the "did the dialog move" guard: while
-            // the dialog sits still, the box cannot have changed its z-relation
-            // either, and re-asserting on a timer is what the log shows as a
-            // flicker — 311 re-asserts in one session, 255 of them 60-200 ms
-            // apart, up to 7 per second. Each one is two SetWindowPos calls on
-            // a translucent layered window, and the dialog raises itself again
-            // on the next keystroke, so the two tug at each other indefinitely.
+            // `keep_above` is a state change, not an action: it toggles the
+            // topmost bit once per focus change and returns false otherwise, so
+            // calling it on every tick costs two cheap queries and no paint.
+            // The 1.3.14 version bounced through the topmost band every 150 ms
+            // instead, which repainted the box six times a second (the flicker)
+            // without ever actually leaving it above the dialog.
+            if let Ok(qs) = win.hwnd() {
+                if crate::win::keep_above(qs.0 as isize, h) {
+                    crate::debug_log::qs_log("follower: z-order follows focus");
+                }
+            }
 
             // Follow the dialog: only touch the window when something
             // actually changed (repeated set_size / set_position cause
@@ -1313,36 +1307,6 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
             last_rect = rect;
             last_rows = rows;
-
-            // Z-order: only after the box was actually re-placed, and only
-            // while the two windows overlap. When the box sits outside the
-            // dialog — below it, or shrunk to sit above it — the order cannot
-            // be seen by anyone, so re-asserting it is pure churn: two
-            // SetWindowPos calls on a translucent window, and the foreground
-            // dialog raises itself again on the next keystroke.
-            if last_z.elapsed() > Duration::from_millis(400) {
-                if let Ok(qs) = win.hwnd() {
-                    let qs = qs.0 as isize;
-                    let mut qr = RECT {
-                        left: 0,
-                        top: 0,
-                        right: 0,
-                        bottom: 0,
-                    };
-                    let overlaps = unsafe { GetWindowRect(qs, &mut qr) } != 0
-                        && qr.left < rect.right
-                        && rect.left < qr.right
-                        && qr.top < rect.bottom
-                        && rect.top < qr.bottom;
-                    if overlaps
-                        && unsafe { GetForegroundWindow() } == h
-                        && crate::win::keep_above(qs, h)
-                    {
-                        last_z = Instant::now();
-                        crate::debug_log::qs_log("follower: z-order re-asserted above dialog");
-                    }
-                }
-            }
         }
     });
 }

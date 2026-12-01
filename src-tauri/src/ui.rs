@@ -1,7 +1,7 @@
 //! Window lifecycle, tray icon and launcher placement.
 
 use crate::state::AppState;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -9,13 +9,12 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// Current always-on-top state of the shared launcher/QS window.
 ///
-/// Starts as `true` because the window is *built* with
-/// `.always_on_top(true)` (see `lib.rs`). Starting at `false` made the first
-/// `set_topmost(app, false)` a no-op — it "changed" nothing according to the
-/// flag — so the Quick Switch box kept the topmost bit it was created with and
-/// sat in a different z-order band than its dialog. That is exactly the bug the
-/// user kept reporting.
-static TOPMOST: AtomicBool = AtomicBool::new(true);
+/// The bit lives on the window (`WS_EX_TOPMOST`), so it is read from the window
+/// instead of being cached here. A cache with two writers — this and the
+/// follower's `keep_above` — drifts: a stale `true` after the follower cleared
+/// the bit made the next `set_topmost(false)` a silent no-op, and the box kept
+/// the topmost bit it was built with, sitting in a different band than its
+/// dialog. `win::set_topmost` reads, compares and only then writes.
 
 /// When the shared window was last shown, and how many times.
 ///
@@ -149,22 +148,18 @@ fn same_window(fg: isize, win: &WebviewWindow) -> bool {
     unsafe { crate::win::GetAncestor(fg, crate::win::GA_ROOT) == own }
 }
 
-/// Set the box's always-on-top state, only touching the window when it really
-/// changes. Every call is a `SetWindowPos`, and the foreground monitor calls
-/// this on each activation — unconditional calls made the box flicker.
+/// Set the box's always-on-top state.
+///
+/// Cheap and idempotent: `win::set_topmost` compares the window's actual
+/// `WS_EX_TOPMOST` bit first and issues `SetWindowPos` only on a real
+/// transition, so callers may invoke this freely on every activation without
+/// repainting the window.
 pub fn set_topmost(app: &AppHandle, on: bool) {
-    if TOPMOST.swap(on, Ordering::Relaxed) == on {
-        return;
-    }
     if let Some(win) = launcher(app) {
-        let _ = win.set_always_on_top(on);
+        if let Ok(h) = win.hwnd() {
+            crate::win::set_topmost(h.0 as isize, on);
+        }
     }
-}
-
-/// Whether the launcher/QS window is currently topmost.
-#[allow(dead_code)]
-pub fn is_topmost() -> bool {
-    TOPMOST.load(Ordering::Relaxed)
 }
 
 pub fn launcher(app: &AppHandle) -> Option<WebviewWindow> {
@@ -325,16 +320,16 @@ fn show_quick_switch_at(app: &AppHandle, state: &Arc<AppState>, hwnd: isize, tak
     let _ = win.show();
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
-    // Z-order: the box must look like part of the dialog — directly above it,
-    // in the *same* band.
+    // Z-order: the box must stay visible above the dialog while the dialog is
+    // the window the user is typing into, and must not linger over anything
+    // else afterwards.
     //
-    // Topmost was the wrong tool. It put the box in its own band, above the
-    // taskbar and above every other application, while the dialog stayed a
-    // normal window: the two were visibly on different levels, which is what
-    // the user kept reporting. Dropping topmost and raising inside the normal
-    // band instead puts the box exactly one slot above the dialog, and it
-    // still sinks together with the dialog when another app is activated.
-    set_topmost(app, false);
+    // The bit is therefore driven by the foreground window, not set once and
+    // forgotten: `keep_above` puts the box in the topmost band when the dialog
+    // has the foreground and takes it out again when it does not, so a single
+    // call already covers both halves. Issuing `set_topmost(false)` first —
+    // which the previous version did — just added a second SetWindowPos on a
+    // translucent window and was the beginning of the repaint storm.
     if let Ok(h) = win.hwnd() {
         crate::win::keep_above(h.0 as isize, hwnd);
     }
@@ -372,9 +367,8 @@ pub fn retarget_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize
     let rows = state.settings.read().qs_visible_rows;
     let scale = launcher_scale(state);
     crate::win::monitor::position_for_dialog(win.clone(), hwnd, rows, scale);
-    set_topmost(app, false);
-    // Same band as the dialog, one slot above it — never a separate topmost
-    // layer. `keep_above` is a no-op unless the dialog is in the foreground.
+    // Retargeting to a dialog that is about to take the foreground: the bit is
+    // decided from the foreground state alone, so no explicit clear here.
     if let Ok(h) = win.hwnd() {
         crate::win::keep_above(h.0 as isize, hwnd);
     }
