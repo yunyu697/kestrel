@@ -19,6 +19,30 @@ import {
   type SchemeDef,
 } from "../shared/palettes";
 import { pick, RELEASES, type ReleaseKind } from "../shared/releases";
+
+/**
+ * Native file dialogs are owned by the settings window, but the launcher sits
+ * in the always-on-top band — so the dialog opened *underneath* it and only a
+ * sliver was clickable (reported with a folder picker half hidden behind the
+ * search box). Drop the launcher's topmost flag for the lifetime of the dialog
+ * and put it back afterwards, including when the dialog is cancelled.
+ */
+async function withLauncherTopmost<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    await api.setAlwaysOnTop(false);
+  } catch {
+    /* launcher may be gone; the dialog still has to open */
+  }
+  try {
+    return await run();
+  } finally {
+    try {
+      await api.setAlwaysOnTop(true);
+    } catch {
+      /* restoring is best effort */
+    }
+  }
+}
 import {
   checkForUpdate,
   lastCheckAt,
@@ -1295,7 +1319,6 @@ function IndexPane({
   // Sixty-odd AI folders on one screen would bury the two sections people
   // actually edit; each section folds on its own.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const PRESET_PEEK = 6;
   const scanning = status?.state === "scanning";
 
   const refreshStatus = useCallback(() => {
@@ -1340,7 +1363,7 @@ function IndexPane({
   };
 
   const addDrive = async () => {
-    const p = await dialogOpen({ directory: true, multiple: false });
+    const p = await withLauncherTopmost(() => dialogOpen({ directory: true, multiple: false }));
     if (typeof p === "string") {
       const root = p.endsWith("\\") ? p : p + "\\";
       if (!s.indexedDrives.includes(root)) update("indexedDrives", [...s.indexedDrives, root]);
@@ -1448,7 +1471,7 @@ function IndexPane({
     update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
   };
   const addExclude = async () => {
-    const p = await dialogOpen({ directory: true, multiple: false });
+    const p = await withLauncherTopmost(() => dialogOpen({ directory: true, multiple: false }));
     if (typeof p === "string" && !s.excludeDirs.includes(p))
       update("excludeDirs", [...s.excludeDirs, p]);
   };
@@ -1549,45 +1572,51 @@ function IndexPane({
       </Section>
 
       <Section title={t("排除目录")}>
-        <div className="card">
-          <p className="excl-note">
-            {t("预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。")}
-          </p>
-          {groups.map((g) => {
-            const rows = presets.filter((p) => p.group === g.id);
-            if (rows.length === 0) return null;
-            const on = rows.filter((p) => presetOn(p.value)).length;
-            const opened = openGroups[g.id] ?? false;
-            const shown = opened ? rows : rows.slice(0, PRESET_PEEK);
-            return (
-              <div className="excl-group" key={g.id}>
-                <div className="excl-head">
-                  <span className="excl-title">{g.title}</span>
-                  <span className="excl-count">
-                    {t("已启用 {m}/{n}", { m: String(on), n: String(rows.length) })}
-                  </span>
-                </div>
-                <p className="excl-desc">{g.desc}</p>
-                <div className="excl-list">
-                  {shown.map((p) => {
+        <p className="acc-note">
+          {t("预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。")}
+        </p>
+        {groups.map((g) => {
+          const rows = presets.filter((p) => p.group === g.id);
+          if (rows.length === 0) return null;
+          const on = rows.filter((p) => presetOn(p.value)).length;
+          const opened = openGroups[g.id] ?? false;
+          return (
+            <div className="card acc" data-open={opened} key={g.id}>
+              <button
+                className="row acc-head"
+                aria-expanded={opened}
+                onClick={() => setOpenGroups((prev) => ({ ...prev, [g.id]: !opened }))}
+              >
+                <span className="acc-name">{g.title}</span>
+                <span className="acc-meta" data-warn={on < rows.length}>
+                  {t("已启用 {m}/{n}", { m: String(on), n: String(rows.length) })}
+                </span>
+                <span className="spacer" />
+                <span className="acc-chev">
+                  <Icon name="chevron-right" size={14} />
+                </span>
+              </button>
+              {opened && (
+                <div className="acc-body">
+                  {rows.map((p) => {
                     const isOn = presetOn(p.value);
                     return (
-                      <label className="excl-row" data-on={isOn} key={p.value}>
-                        <span className="excl-check" data-on={isOn} aria-hidden="true">
-                          {isOn && <Icon name="check" size={12} />}
+                      <label className="acc-row" data-on={isOn} key={p.value}>
+                        <span className="acc-cb" data-on={isOn} aria-hidden="true">
+                          {isOn && <Icon name="check" size={11} />}
                         </span>
                         {/* Full path on its own line: `.claude` alone does not
                             say where it is, and every row here is a real
                             location on this machine. */}
-                        <span className="excl-path" title={p.display}>
+                        <span className="acc-path" title={p.display}>
                           {p.display}
                         </span>
                         {p.value.includes("*") && (
-                          <span className="excl-tag">{t("任意位置")}</span>
+                          <span className="acc-tag">{t("任意位置")}</span>
                         )}
                         <input
                           type="checkbox"
-                          className="excl-box"
+                          className="acc-box"
                           checked={isOn}
                           onChange={(e) => setPreset(p.value, e.target.checked)}
                         />
@@ -1595,58 +1624,52 @@ function IndexPane({
                     );
                   })}
                 </div>
-                {rows.length > PRESET_PEEK && (
-                  <button
-                    className="excl-more"
-                    onClick={() =>
-                      setOpenGroups((prev) => ({ ...prev, [g.id]: !opened }))
-                    }
-                  >
-                    <Icon name={opened ? "chevron-up" : "chevron-down"} size={13} />
-                    {opened
-                      ? t("收起")
-                      : t("显示全部 {n} 项", { n: String(rows.length) })}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-
-          <div className="excl-group">
-            <div className="excl-head">
-              <span className="excl-title">{t("自定义目录")}</span>
-              <span className="excl-count">
-                {t("共 {n} 项", { n: String(s.excludeDirs.length) })}
-              </span>
+              )}
             </div>
-            <p className="excl-desc">
-              {t("你自己添加的目录，可以随时移除；其它磁盘上的工程、下载目录适合放这里。")}
-            </p>
-            {s.excludeDirs.length > 0 && (
-              <div className="excl-list">
-                {s.excludeDirs.map((d) => (
-                  <div className="excl-row" data-on={true} key={d}>
-                    <span className="excl-check" data-on={true} aria-hidden="true">
-                      <Icon name="check" size={12} />
-                    </span>
-                    <span className="excl-path" title={d}>
-                      {d}
-                    </span>
-                    <button
-                      className="excl-del"
-                      onClick={() => removeExclude(d)}
-                      title={t("点击移除排除")}
-                    >
-                      <Icon name="close" size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <button className="excl-more" onClick={addExclude}>
-              <Icon name="plus" size={13} />{t("添加排除")}
-            </button>
-          </div>
+          );
+        })}
+
+        <div className="card acc" data-open={openGroups.own ?? false}>
+          <button
+            className="row acc-head"
+            aria-expanded={openGroups.own ?? false}
+            onClick={() =>
+              setOpenGroups((prev) => ({ ...prev, own: !(prev.own ?? false) }))
+            }
+          >
+            <span className="acc-name">{t("自定义目录")}</span>
+            <span className="acc-meta">
+              {t("共 {n} 项", { n: String(s.excludeDirs.length) })}
+            </span>
+            <span className="spacer" />
+            <span className="acc-chev">
+              <Icon name="chevron-right" size={14} />
+            </span>
+          </button>
+          {(openGroups.own ?? false) && (
+            <div className="acc-body">
+              {s.excludeDirs.map((d) => (
+                <div className="acc-row" data-on={true} key={d}>
+                  <span className="acc-cb" data-on={true} aria-hidden="true">
+                    <Icon name="check" size={11} />
+                  </span>
+                  <span className="acc-path" title={d}>
+                    {d}
+                  </span>
+                  <button
+                    className="acc-del"
+                    onClick={() => removeExclude(d)}
+                    title={t("点击移除排除")}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              ))}
+              <button className="acc-add" onClick={addExclude}>
+                <Icon name="plus" size={13} />{t("添加排除")}
+              </button>
+            </div>
+          )}
         </div>
       </Section>
     </>
@@ -1655,7 +1678,7 @@ function IndexPane({
 
 function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
   const add = async () => {
-    const p = await dialogOpen({ directory: false, multiple: true });
+    const p = await withLauncherTopmost(() => dialogOpen({ directory: false, multiple: true }));
     const paths = Array.isArray(p) ? p : p ? [p] : [];
     let list = s.favorites;
     for (const path of paths) {
@@ -1671,7 +1694,7 @@ function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
     update("favorites", await api.favoritesSetEnabled(f.id, !f.enabled));
   // Point a favorite at another folder or file.
   const repoint = async (f: Favorite) => {
-    const p = await dialogOpen({ directory: f.isDir, multiple: false });
+    const p = await withLauncherTopmost(() => dialogOpen({ directory: f.isDir, multiple: false }));
     if (!p || Array.isArray(p)) return;
     update("favorites", await api.favoritesSetPath(f.id, p));
   };

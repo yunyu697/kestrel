@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.13",
+    date: "2026-12-01",
+    title: {
+      zh: "排除目录改为可折叠的分类卡片，四套皮肤各自对齐",
+      en: "Exclusions become collapsible category cards, aligned per skin",
+      ja: "除外フォルダを折りたたみ式の分類カードにし、各スキンで整えました",
+      es: "Las exclusiones pasan a tarjetas plegables por categoría, ajustadas por estilo",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "四类排除项各成一张卡片，默认折叠，点表头整行展开",
+          en: "System and programs, build output, AI tools and models, and added folders each get their own card, collapsed by default and opened from the whole header row",
+          ja: "システムとプログラム、ビルド生成物、AI ツールとモデル、追加フォルダーがそれぞれカードになり、既定は折りたたみ。見出し行のどこを押しても開きます",
+          es: "Sistema y programas, compilación, herramientas y modelos de IA y carpetas añadidas tienen su propia tarjeta, plegada por defecto y se abre desde toda la fila de título",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "表头显示已启用数量，有关闭项时转琥珀色，不展开也能看出",
+          en: "Each header shows how many entries are on, turning amber when something is switched off, so a changed category is visible without expanding it",
+          ja: "見出しに有効数を表示し、オフにした項目があると琥珀色になります。開かなくても変更に気づけます",
+          es: "La cabecera muestra cuántas entradas están activas y se vuelve ámbar si alguna está desactivada, sin necesidad de desplegarla",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "四套风格各按规范取行高与内距，不再共用一套数值",
+          en: "Each style now takes its own row heights and padding (HIG 62/34, Fluent 54/44, M3 56/44, Ant 40/32) instead of sharing one set that skewed when switching",
+          ja: "各スキンが自前の行高と余白を使用（HIG 62/34、Fluent 54/44、M3 56/44、Ant 40/32）。共通値による崩れを解消しました",
+          es: "Cada estilo usa sus propias alturas y márgenes (HIG 62/34, Fluent 54/44, M3 56/44, Ant 40/32) en lugar de compartir un único juego",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "修掉排除区与相邻设置块之间忽大忽小的间距，卡片间距统一为 8px",
+          en: "Fixed the uneven gaps around the exclusions block; card spacing is now a constant 8px",
+          ja: "除外ブロック周辺の不揃いな余白を修正し、カード間隔を 8px に統一しました",
+          es: "Corregidos los espacios desiguales del bloque de exclusiones; la separación entre tarjetas es ahora de 8px",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "点「添加排除」时，选择文件夹对话框不再被启动器窗口挡住",
+          en: "The folder picker no longer opens behind the launcher window when adding an exclusion",
+          ja: "「除外を追加」でフォルダー選択ダイアログがランチャーの後ろに隠れなくなりました",
+          es: "El selector de carpetas ya no queda detrás de la ventana del lanzador al añadir una exclusión",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.12",
     date: "2026-12-01",
     title: {

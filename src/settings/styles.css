@@ -927,3 +927,95 @@
 .status-bar {
   border-radius: var(--radius-ctl);
 }
+
+/* ==================================================================
+   Exclusion groups — one numeric set per skin, no sharing.
+   HIG values live in settings.css (base); each skin below restates its own
+   header height, row height, padding, type size, radius and divider.
+   ================================================================== */
+
+/* ---- Fluent 2: every row is its own 4px strip ---- */
+[data-style="fluent"] .card.acc + .card.acc {
+  margin-top: 8px;
+}
+[data-style="fluent"] .acc-body {
+  padding: 0;
+}
+[data-style="fluent"] .acc-row {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  min-height: 44px;
+  padding: 8px 16px;
+}
+[data-style="fluent"] .acc-row + .acc-row {
+  margin-top: 3px;
+}
+[data-style="fluent"] .acc-cb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border-width: 1px;
+}
+[data-style="fluent"] .sec-body > .card.acc > .acc-head {
+  min-height: 54px;
+  padding: 10px 16px;
+}
+
+/* ---- Material 3: one tonal container, pill rows ---- */
+[data-style="material"] .card.acc {
+  border-radius: 16px;
+}
+[data-style="material"] .acc-body {
+  padding: 0 0 8px;
+}
+[data-style="material"] .acc-row {
+  min-height: 44px;
+  padding: 6px 18px;
+  margin: 0 6px;
+  border-radius: 22px;
+}
+[data-style="material"] .acc-cb {
+  width: 18px;
+  height: 18px;
+  border-radius: 2px;
+  border-width: 2px;
+}
+[data-style="material"] .sec-body > .card.acc > .acc-head {
+  min-height: 56px;
+  padding: 10px 18px;
+}
+
+/* ---- Ant Design: dense, real card header with a rule ---- */
+[data-style="ant"] .sec-body > .card.acc {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+[data-style="ant"] .acc-body {
+  padding: 2px 0 4px;
+}
+[data-style="ant"] .acc-row {
+  min-height: 32px;
+  padding: 4px 16px;
+}
+[data-style="ant"] .acc-path {
+  font-size: 12px;
+}
+[data-style="ant"] .acc-cb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border-width: 1px;
+}
+[data-style="ant"] .acc-add {
+  height: 28px;
+  margin: 4px 16px 0;
+  border-radius: 6px;
+  font-size: 12px;
+}
+[data-style="ant"] .sec-body > .card.acc > .acc-head {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}

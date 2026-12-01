@@ -391,9 +391,10 @@ pub fn show_launcher_window(app: AppHandle) {
 
 #[tauri::command]
 pub fn set_always_on_top(app: AppHandle, on_top: bool) {
-    if let Some(w) = app.get_webview_window("launcher") {
-        let _ = w.set_always_on_top(on_top);
-    }
+    // Go through the cached setter: touching the window directly left `TOPMOST`
+    // out of sync, so the next activation believed nothing had changed and the
+    // launcher could end up above a native dialog.
+    crate::ui::set_topmost(&app, on_top);
 }
 
 #[tauri::command]

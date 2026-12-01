@@ -187,3 +187,42 @@ npm run build
 - Apple 风格拿不到 SF 字体（授权不允许随应用分发），回退 Segoe UI；骨架成立，字形不是 Apple 的。
 - Material 不做动态取色，否则会和现有 16 套配色打架，只借形状与表面分层。
 - 暗色下 Apple 的阴影无法表达层级，分组改用比窗口更亮的实底 + 0.5px 细边。
+
+## 9. 皮肤与数值分层（2026-12-01）
+
+> 规则正文见 DPP-1.0 §7.1「多皮肤与数值分离」，本节只写 Kestrel 的落地位置与实测数值，
+> 不复述条款。标准路径：`D:\Users\Tyler Zhang\Documents\Trae-CN\design-system\DESIGN-PARITY-STANDARD.md`。
+> 条款与本节冲突时以 DPP 为准；本节数值是项目实测值，允许按 §8 偏离流程覆盖。
+
+### 分层位置
+
+| 层 | 文件 | 只放什么 |
+| --- | --- | --- |
+| 颜色与圆角 | `src/shared/theme.css`、`theme.ts` | 颜色 token、`STYLE_RADII` 圆角倍率 |
+| 结构层 | `src/settings/settings.css`、`src/launcher/launcher.css` | 布局、对齐、类名语义、行为；不写某套皮肤的行高/内距/字号 |
+| 皮肤层 | `src/settings/styles.css` 的 `[data-style="…"]` 块 | 该套规范自己的几何数值，一套一块 |
+
+### 排除目录的分皮肤数值（实测表）
+
+同一份 DOM：`Section > .card.acc > .row.acc-head`，展开时追加 `.acc-body > .acc-row`。
+默认全部折叠，折叠/展开只切 `data-open` 与是否渲染 `.acc-body`，不影响布局计算。
+
+数值来源：2026-12-01 无头 Edge（Chromium），设置窗 1040×720、`deviceScaleFactor=1`，
+加载真实 `theme.css` + `settings.css` + `styles.css`，用 `getBoundingClientRect()` /
+`getComputedStyle()` 读取。**表里每个数字都是实测值，不再手写。**
+
+| 皮肤 | 页面左右留白 | 头部高 | 头部内距 | 行高 | 行内距 | 名称 / 计数 / 路径 | 容器 | 复选框 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Apple HIG | 34 | 62 | 12 / 18 | 34 | 0 / 16 | 13 / 11 / 12 | 白底，0.5px 外描边（box-shadow），圆角 12 | 16，圆角 4.5 |
+| Fluent 2 | 32 | 54 | 10 / 16 | 44 | 8 / 16 | 13 / 11 / 12 | 无外层容器，每行一条 1px 描边、圆角 4，行间 3 | 20，圆角 4 |
+| Material 3 | 30 | 56 | 10 / 18 | 44 | 6 / 18 | 13 / 11 / 12 | 色调容器（表面 +6% 文字色），无描边，圆角 16 | 18，圆角 2 |
+| Ant Design | 24 | 40 | 8 / 16 | 32 | 4 / 16 | 13 / 11 / 12 | 白底 1px 描边，圆角 6，表头下 1px 分隔 | 16，圆角 4 |
+
+分组卡之间统一 8px（四套实测均为 8）。`已启用 m/n` 在有关闭项时转琥珀色（`#b06a00`），
+四套同值，因为它是状态语义而不是皮肤几何。
+
+页面左右留白是各皮肤既有骨架的一部分（`styles.css` 各自的 `.sb-content` 规则），
+不随本次改动变化；它决定卡片外宽，不是错位。
+
+> 上一版表里的「头部 52 / 字号 13」是手写值，与真实渲染不符，已作废。
+> 需要复核时重跑 `%TEMP%\kestrel-acc-audit\measure.mjs`，不要凭记忆改数字。
