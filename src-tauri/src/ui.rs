@@ -7,15 +7,6 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-/// Current always-on-top state of the shared launcher/QS window.
-///
-/// The bit lives on the window (`WS_EX_TOPMOST`), so it is read from the window
-/// instead of being cached here. A cache with two writers — this and the
-/// follower's `keep_above` — drifts: a stale `true` after the follower cleared
-/// the bit made the next `set_topmost(false)` a silent no-op, and the box kept
-/// the topmost bit it was built with, sitting in a different band than its
-/// dialog. `win::set_topmost` reads, compares and only then writes.
-
 /// When the shared window was last shown, and how many times.
 ///
 /// The launcher is shown by a global shortcut, which is delivered while
