@@ -73,9 +73,32 @@ fn is_excluded(path: &str, excludes: &[Exclude]) -> bool {
     }
     let lower = path.to_lowercase();
     excludes.iter().any(|ex| match ex {
-        Exclude::Prefix(p) => lower == *p || lower.starts_with(&format!("{p}\\")),
+        // `format!("{p}\\")` per candidate was the expensive half of this on a
+        // hot path: compare the separator in place instead.
+        Exclude::Prefix(p) => match lower.strip_prefix(p.as_str()) {
+            Some(rest) => rest.is_empty() || rest.starts_with('\\'),
+            None => false,
+        },
         Exclude::Component(c) => lower.split('\\').any(|part| part == c.as_str()),
     })
+}
+
+/// The exclusion list, compiled once.
+///
+/// `build_excludes` expands environment variables and lowercases every entry;
+/// the watcher used to redo that for *every event path*, which made the filter
+/// more expensive than the work it was guarding. Built once per watcher, then
+/// asked many times.
+pub(crate) struct Excludes(Vec<Exclude>);
+
+impl Excludes {
+    pub(crate) fn new(excludes: &[String]) -> Self {
+        Self(build_excludes(excludes))
+    }
+
+    pub(crate) fn matches(&self, path: &str) -> bool {
+        is_excluded(path, &self.0)
+    }
 }
 
 /// The same exclusion rules, for a single path.
@@ -84,8 +107,12 @@ fn is_excluded(path: &str, excludes: &[Exclude]) -> bool {
 /// `node_modules` was honoured by the full scan and ignored by everything the
 /// watcher added later — the index slowly filled with exactly what the user
 /// asked to keep out. One implementation now serves both.
+///
+/// Callers on a hot path should compile with [`Excludes`] instead: this rebuilds
+/// the whole list on every call.
+#[cfg(test)]
 pub(crate) fn path_is_excluded(path: &str, excludes: &[String]) -> bool {
-    is_excluded(path, &build_excludes(excludes))
+    Excludes::new(excludes).matches(path)
 }
 
 /// How many walked items to skip between two progress reports.

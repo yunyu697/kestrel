@@ -138,9 +138,15 @@ pub fn start(
                 } else {
                     // Worth one line every five minutes: it is the only visible
                     // sign of how much the store actually changes, and the
-                    // symptom that started this thread was a save loop.
+                    // symptom that started this thread was a save loop. The
+                    // counters say what the applier did in that window, which
+                    // is what separates "the disk is busy" from "the watcher
+                    // made itself busy".
+                    let (paths, dirs, entries, apply_ms, skipped) = take_apply_stats();
                     crate::debug_log::qs_log(&format!(
-                        "index: background save took {}ms",
+                        "index: background save took {}ms | since last save: {paths} paths, \
+                         {dirs} subtree walks ({entries} entries), {skipped} heavy walks \
+                         debounced, {apply_ms}ms in the applier",
                         started.elapsed().as_millis()
                     ));
                 }
@@ -159,6 +165,9 @@ pub fn start(
     // file exists to avoid. The receiver now only collects paths; a second
     // thread owns every write to the index.
     let (batch_tx, batch_rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
+    // Compiled once here: the receiver asks it about every event path, and
+    // rebuilding the list per path cost more than the filtering itself.
+    let excludes_match = scan::Excludes::new(&excludes);
     {
         let index = index.clone();
         let excludes_apply = excludes.clone();
@@ -206,7 +215,7 @@ pub fn start(
                                     if is_own_index_path(&low, &save_path_s, &save_tmp_s) {
                                         continue;
                                     }
-                                    if !scan::path_is_excluded(&s, &excludes) {
+                                    if !excludes_match.matches(&s) {
                                         pending.insert(p);
                                     }
                                 }
@@ -268,6 +277,11 @@ fn apply_batch(
     dirty: &AtomicBool,
     batch: Vec<PathBuf>,
 ) {
+    // Counters for the periodic log line. Cheap enough to leave on, and the
+    // only visible way to tell "the watcher is busy because the disk is busy"
+    // from "the watcher is busy because of its own design".
+    APPLIED_PATHS.fetch_add(batch.len() as i64, Ordering::Relaxed);
+    let started = std::time::Instant::now();
     // Deletions are collected and applied once: one write lock per tick
     // instead of one per event.
     let mut removals: Vec<String> = Vec::new();
@@ -322,8 +336,38 @@ fn apply_batch(
             if too_large_known(&s) {
                 continue;
             }
+            // A large tree that is being written to (a build output, a cache
+            // dir, a sync folder) changes its own mtime on every write, so the
+            // staleness check above never lets up and the same thousands of
+            // entries get re-walked again and again. Measured on this machine:
+            // 22 walks / 30k entries in five idle minutes cost 18 s of CPU —
+            // twice the cost of saving the whole index. Skipping a repeat walk
+            // only delays freshness by the debounce; the next stale event and
+            // the daily walk both put the tree back.
+            if heavy_walk_recent(&s) {
+                SKIPPED_WALKS.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            let started_walk = std::time::Instant::now();
             match scan::scan_subtree(&s, excludes, include_hidden, SUBTREE_BUDGET) {
                 Some(entries) => {
+                    let walk_ms = started_walk.elapsed().as_millis() as i64;
+                    WALKED_DIRS.fetch_add(1, Ordering::Relaxed);
+                    WALKED_ENTRIES.fetch_add(entries.len() as i64, Ordering::Relaxed);
+                    // Only heavy trees are remembered; a normal folder is
+                    // always walked, so a file dropped into Downloads shows up
+                    // at once.
+                    if entries.len() >= HEAVY_SUBTREE {
+                        heavy_walk_remember(&s);
+                    }
+                    // Which directory can cost half a second per entry is not
+                    // guessable from a count, so name the expensive ones.
+                    if walk_ms >= 250 {
+                        crate::debug_log::qs_log(&format!(
+                            "index: subtree walk {s} entries={} took {walk_ms}ms",
+                            entries.len()
+                        ));
+                    }
                     // A directory event describes the whole subtree. The old
                     // snapshot is replaced in one write lock, which also drops
                     // files that vanished without their own Remove event.
@@ -357,6 +401,7 @@ fn apply_batch(
         index.remove_paths(&removals);
         dirty.store(true, Ordering::Relaxed);
     }
+    APPLY_MS.fetch_add(started.elapsed().as_millis() as i64, Ordering::Relaxed);
 }
 
 /// Note a subtree that blew the walk budget, at most once every ten minutes.
@@ -386,6 +431,49 @@ fn too_large_logged(path: &str) {
 /// directory that shrank comes back without a restart.
 static TOO_LARGE: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
 const TOO_LARGE_TTL_MS: i64 = 30 * 60 * 1000;
+
+/// Work done by the applier since the last log line.
+static APPLIED_PATHS: AtomicI64 = AtomicI64::new(0);
+static WALKED_DIRS: AtomicI64 = AtomicI64::new(0);
+static WALKED_ENTRIES: AtomicI64 = AtomicI64::new(0);
+static APPLY_MS: AtomicI64 = AtomicI64::new(0);
+static SKIPPED_WALKS: AtomicI64 = AtomicI64::new(0);
+
+/// Take and clear the applier counters.
+fn take_apply_stats() -> (i64, i64, i64, i64, i64) {
+    (
+        APPLIED_PATHS.swap(0, Ordering::Relaxed),
+        WALKED_DIRS.swap(0, Ordering::Relaxed),
+        WALKED_ENTRIES.swap(0, Ordering::Relaxed),
+        APPLY_MS.swap(0, Ordering::Relaxed),
+        SKIPPED_WALKS.swap(0, Ordering::Relaxed),
+    )
+}
+
+/// At or above this many entries a subtree counts as heavy, and repeated walks
+/// of it are debounced. Below it, walking is cheap enough to always do.
+const HEAVY_SUBTREE: usize = 2_000;
+const HEAVY_WALK_DEBOUNCE_MS: i64 = 120_000;
+
+/// Heavy subtrees and when they were last walked.
+static HEAVY_WALKS: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+
+fn heavy_walk_recent(path: &str) -> bool {
+    let now = now_ms();
+    let mut list = HEAVY_WALKS.lock();
+    list.retain(|(_, t)| now.saturating_sub(*t) < HEAVY_WALK_DEBOUNCE_MS);
+    list.iter().any(|(p, _)| p == path)
+}
+
+fn heavy_walk_remember(path: &str) {
+    let now = now_ms();
+    let mut list = HEAVY_WALKS.lock();
+    if let Some(slot) = list.iter_mut().find(|(p, _)| p == path) {
+        slot.1 = now;
+    } else {
+        list.push((path.to_string(), now));
+    }
+}
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()

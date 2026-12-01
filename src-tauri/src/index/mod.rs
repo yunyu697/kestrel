@@ -405,8 +405,14 @@ pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
     // Both intermediate buffers this used to allocate are gone: the old code
     // cloned every entry (a 430 MB spike) and then built the whole uncompressed
     // payload (220 MB) before compressing it.
+    //
+    // Timed in three phases on purpose. "save took 20 s" on an idle machine is
+    // otherwise indistinguishable between waiting for the write lock, encoding,
+    // and hitting the disk; only the middle one is this function's own cost.
+    let wait_start = std::time::Instant::now();
     let compressed = {
         let store = index.store.read();
+        let lock_wait = wait_start.elapsed();
         let roots = index.roots.read();
         let payload = Persist {
             version: INDEX_VERSION,
@@ -414,9 +420,38 @@ pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
             built_at: *index.last_built.read(),
             entries: &store.entries,
         };
-        let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(6));
-        rmp_serde::encode::write(&mut enc, &payload).map_err(std::io::Error::other)?;
-        enc.finish()?
+        // Level 1, down from 6 (and from 3): the store is a cache that is read
+        // once at startup, so a few megabytes on disk are worth far less than
+        // the CPU the higher levels burn every five minutes.
+        //
+        // The buffer in front of the compressor is the important part.
+        // `rmp_serde::encode::write` emits many small writes, and feeding each
+        // one straight into `DeflateEncoder` pays the compressor's per-call
+        // block handling for every field of every entry. Measured here: 9.4 s
+        // for 593k entries, and changing the compression level from 3 to 1
+        // moved it by 0.2 s — the level was never the cost, the call pattern
+        // was. A 256 KB buffer separates the two, and the two timings below
+        // now say which half the time actually goes to.
+        let serialize_start = std::time::Instant::now();
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(1));
+        {
+            use std::io::Write as _;
+            let mut buf = std::io::BufWriter::with_capacity(256 * 1024, &mut enc);
+            rmp_serde::encode::write(&mut buf, &payload).map_err(std::io::Error::other)?;
+            buf.flush()?;
+        }
+        let serialize_ms = serialize_start.elapsed().as_millis();
+        let compress_start = std::time::Instant::now();
+        let compressed = enc.finish()?;
+        crate::debug_log::qs_log(&format!(
+            "index: save phases wait={}ms serialize={}ms compress={}ms entries={} compressed={}",
+            lock_wait.as_millis(),
+            serialize_ms,
+            compress_start.elapsed().as_millis(),
+            store.entries.len(),
+            compressed.len()
+        ));
+        compressed
     };
 
     if let Some(parent) = file.parent() {
@@ -427,9 +462,15 @@ pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
     out.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
     out.extend_from_slice(&compressed);
 
+    let write_start = std::time::Instant::now();
     let tmp = file.with_extension("tmp");
     std::fs::write(&tmp, &out)?;
     std::fs::rename(tmp, file)?;
+    crate::debug_log::qs_log(&format!(
+        "index: save write={}ms bytes={}",
+        write_start.elapsed().as_millis(),
+        out.len()
+    ));
     Ok(())
 }
 

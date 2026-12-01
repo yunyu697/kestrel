@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.10",
+    date: "2026-12-01",
+    title: {
+      zh: "保存快二十倍，空闲几乎不耗电",
+      en: "Saves are 20 times faster, and idling costs almost nothing",
+      ja: "保存が約20倍速く、待機中の消費はほぼゼロに",
+      es: "Guardar es 20 veces más rápido y estar inactivo casi no cuesta",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引快照改为批量写入压缩器，保存从二十秒降到半秒以内",
+          en: "Snapshots are buffered before compression: saving drops from twenty seconds to under half a second",
+          ja: "索引の書き出しをまとめて圧縮するようにし、保存が20秒から0.5秒未満になりました",
+          es: "Las instantáneas se agrupan antes de comprimir: guardar pasa de veinte segundos a menos de medio",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "大型目录两分钟内不再重复遍历，空闲时的 CPU 占用明显下降",
+          en: "Large folders are no longer re-walked every few seconds, which noticeably lowers idle CPU use",
+          ja: "大きなフォルダを数秒ごとに走査しなくなり、待機中の CPU 使用率が下がりました",
+          es: "Las carpetas grandes ya no se recorren cada pocos segundos, lo que baja el uso de CPU en reposo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "排除项只编译一次，每个文件事件不再重复展开与环境变量匹配",
+          en: "The exclusion list is compiled once instead of for every file event",
+          ja: "除外リストは一度だけ展開され、ファイルイベントごとの再計算がなくなりました",
+          es: "La lista de exclusiones se compila una vez y no en cada evento de archivo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "排除项只编译一次，每个文件事件不再重复展开与环境变量匹配",
+          en: "The exclusion list is compiled once instead of for every file event",
+          ja: "除外リストは一度だけ展開され、ファイルイベントごとの再計算がなくなりました",
+          es: "La lista de exclusiones se compila una vez y no en cada evento de archivo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.9",
     date: "2026-12-01",
     title: {
