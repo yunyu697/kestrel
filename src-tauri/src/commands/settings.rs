@@ -82,9 +82,7 @@ pub fn save_settings(
         }
     }
 
-    if old_roots != settings.indexed_drives
-        || old_excludes != settings.effective_excludes()
-    {
+    if old_roots != settings.indexed_drives || old_excludes != settings.effective_excludes() {
         crate::commands::index::restart_watcher(&app, state.inner());
         crate::commands::index::spawn_rebuild(app.clone(), state.inner().clone());
     }

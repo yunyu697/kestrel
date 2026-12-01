@@ -1054,7 +1054,11 @@ mod exclude_migration_tests {
         let mut off = Vec::new();
         let mut version = 3;
         assert!(migrate_excludes(&mut dirs, &mut off, &mut version));
-        assert_eq!(dirs, vec!["D:\\Games".to_string()], "the user's own folder is kept");
+        assert_eq!(
+            dirs,
+            vec!["D:\\Games".to_string()],
+            "the user's own folder is kept"
+        );
         assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
         // Presets the list did not contain were removed on purpose: they come
         // back switched off, not enabled.
