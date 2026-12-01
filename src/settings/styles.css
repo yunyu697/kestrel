@@ -95,7 +95,8 @@
   border-radius: 4px;
   margin-bottom: 3px;
   padding: 10px 16px;
-  min-height: 54px;
+  /* declared = rendered: title + description line comes out at 60 px */
+  min-height: 60px;
 }
 [data-style="fluent"] .sec-body > .card > .row:last-child {
   margin-bottom: 0;
@@ -368,7 +369,7 @@
   border-radius: var(--radius-card);
 }
 [data-style="material"] .row {
-  min-height: 56px;
+  min-height: 58px;
   padding: 10px 18px;
 }
 [data-style="material"] .card > .row:not(:last-child) {
@@ -475,7 +476,11 @@
   border-radius: 0;
 }
 [data-style="ant"] .sec-body > .card > .row {
-  min-height: 44px;
+  /* Two lines of copy (title + description) came out at 54 px against a 44 px
+     minimum, so the densest skin was the only one whose rows grew. Ant's own
+     list item is 54 px with a description line; state it instead of letting
+     the text win. */
+  min-height: 54px;
   padding: 8px 16px;
 }
 [data-style="ant"] .sec-body > .card > .row:not(:last-child) {
@@ -727,18 +732,18 @@
    ================================================================== */
 .style-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
+/* Structure only. Each skin states its own radius, inner gap, padding and
+   thumbnail radius in its own block below — the four pickers are not one
+   skeleton wearing four colours (DPP §7: no shared skeleton with a recolour). */
 .style-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 9px;
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
   transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .style-card:hover {
@@ -1019,3 +1024,117 @@
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
 }
+
+/* ==================================================================
+   Style picker — per-skin geometry
+   The four pickers are built to their own numbers, not one skeleton
+   recoloured. Sources:
+     Apple HIG  — small card corner radius 10 pt, inset 10 pt, 8 pt stack
+     Fluent 2   — corner radius 4 px, 1 px NeutralStroke1, inset 8 px
+     Material 3 — corner radius 12 dp (medium), inset 12 dp, tonal select
+     Ant Design — corner radius 8 px, inset 8 px, 16 px gutter, dense stack
+   ================================================================== */
+
+/* Apple HIG (default skin) */
+[data-style="apple"] .style-card {
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border-color: transparent;
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+[data-style="apple"] .style-card[data-active="true"] {
+  border-color: transparent;
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 0.5px var(--line);
+}
+[data-style="apple"] .sk {
+  border-radius: 6px;
+}
+
+/* Fluent 2 */
+[data-style="fluent"] .style-card {
+  gap: 6px;
+  padding: 8px;
+  border-radius: 4px;
+  border-color: var(--border);
+}
+[data-style="fluent"] .style-card:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 94%, var(--text) 4%);
+}
+[data-style="fluent"] .style-card[data-active="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  box-shadow: inset 2px 0 0 0 var(--accent);
+}
+[data-style="fluent"] .sk {
+  border-radius: 2px;
+}
+[data-style="fluent"] .style-card .style-meta b {
+  font-size: 12px;
+  font-weight: 600;
+}
+[data-style="fluent"] .style-card .style-meta span {
+  font-size: 11px;
+}
+
+/* Material 3 */
+[data-style="material"] .style-card {
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--surface) 94%, var(--text) 6%);
+}
+[data-style="material"] .style-card[data-active="true"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: none;
+}
+[data-style="material"] .sk {
+  border-radius: 8px;
+  border: 0;
+  background: color-mix(in srgb, var(--surface) 88%, var(--text) 8%);
+}
+[data-style="material"] .style-card .style-meta b {
+  font-size: 13px;
+  font-weight: 500;
+}
+[data-style="material"] .style-card .style-meta span {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Ant Design — the column here is fluid, so the tiles keep a fixed width
+   instead of stretching: a 56 px thumbnail inside a 252 px tile read as a
+   banner, not a preview. */
+[data-style="ant"] .style-grid {
+  grid-template-columns: repeat(4, 168px);
+  gap: 16px;
+  justify-content: start;
+}
+[data-style="ant"] .style-card {
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border-color: var(--border);
+}
+[data-style="ant"] .style-card:hover {
+  border-color: var(--accent);
+}
+[data-style="ant"] .style-card[data-active="true"] {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+[data-style="ant"] .sk {
+  border-radius: 4px;
+}
+[data-style="ant"] .style-card .style-meta b {
+  font-size: 12px;
+  font-weight: 500;
+}
+[data-style="ant"] .style-card .style-meta span {
+  font-size: 11px;
+  line-height: 1.3;
+}
+

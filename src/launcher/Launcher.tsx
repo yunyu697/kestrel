@@ -1068,12 +1068,16 @@ export default function Launcher() {
                   </div>
                 </div>
               )}
+              {/* Selection is painted by the row itself (`data-selected`).
+                  The old absolutely-positioned highlight was placed from
+                  `selected * rowH`, which is only true when the list starts
+                  with rows: in Quick Switch a 28px section head comes first,
+                  so it landed one slot too high, covering the head while the
+                  row painted its own tint underneath — two overlapping blocks
+                  in the same colour. Painting per row also removes a
+                  will-change'd, transitioning surface that repainted on every
+                  keypress. */}
               <div className="list" ref={listRef} data-accent={selected >= 0 && navHits[selected]?.kind === "command" ? "true" : "false"}>
-                <div
-                  className="pill"
-                  data-hidden={navHits.length === 0}
-                  style={{ transform: `translateY(${selected * rowH}px)`, height: rowH, opacity: navHits.length ? 1 : 0 }}
-                />
                 {navHits.length === 0 && favHits.length === 0 && !(quick && (query === "" || plan)) && (
                   <div className="empty">
                     {status.state === "scanning" ? (

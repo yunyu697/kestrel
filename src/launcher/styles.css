@@ -31,11 +31,11 @@
 [data-style="fluent"] .shell .bar input {
   font-size: var(--fs-search);
 }
-[data-style="fluent"] .pill {
+[data-style="fluent"] .row[data-selected="true"] {
   border-radius: 4px;
 }
 /* the selection bar: same cue as the navigation pane */
-[data-style="fluent"] .pill::before {
+[data-style="fluent"] .row[data-selected="true"]::before {
   content: "";
   position: absolute;
   left: 0;
@@ -78,9 +78,7 @@
 [data-style="apple"] .card {
   border: 0.5px solid var(--line-strong);
 }
-[data-style="apple"] .pill {
-  left: 8px;
-  right: 8px;
+[data-style="apple"] .row[data-selected="true"] {
   border-radius: 9px;
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
@@ -136,9 +134,7 @@
 [data-style="material"] .card {
   border: 0;
 }
-[data-style="material"] .pill {
-  left: 8px;
-  right: 8px;
+[data-style="material"] .row[data-selected="true"] {
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 15%, transparent);
 }
@@ -196,7 +192,7 @@
 [data-style="ant"] .bar input {
   font-size: calc(15px * var(--font-scale, 1));
 }
-[data-style="ant"] .pill {
+[data-style="ant"] .row[data-selected="true"] {
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }

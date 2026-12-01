@@ -333,23 +333,16 @@
   text-overflow: ellipsis;
 }
 
-.pill {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  border-radius: 10px;
+/* Selection is a background on the row itself. The list mixes row kinds of
+   different heights (a 28px section head, 46px folder rows, `--row-h` result
+   rows), so any single absolutely-positioned highlight has to guess where the
+   selected row is — guessing from `selected * rowH` was off by the head's 28px
+   in Quick Switch and produced two stacked tinted blocks. */
+.row[data-selected="true"] {
   background: var(--hover);
-  pointer-events: none;
-  transition: transform var(--dur) var(--ease), height var(--dur) var(--ease),
-    opacity var(--dur-fast) var(--ease);
-  will-change: transform, height;
 }
-.list[data-kind="command"] .pill,
-.list[data-accent="true"] .pill {
+.list[data-accent="true"] .row[data-selected="true"] {
   background: color-mix(in srgb, var(--accent) 11%, transparent);
-}
-.pill[data-hidden="true"] {
-  opacity: 0;
 }
 
 .row {
