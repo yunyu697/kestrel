@@ -905,7 +905,7 @@ export default function Launcher() {
     else if (e.key === "Enter") {
       e.preventDefault();
       const it = clipboard[clipSel];
-      if (it) { await api.clipboardCopy(it.id); showToast(t("已粘贴到剪贴板")); api.hideLauncher(); }
+      if (it) { await api.clipboardCopy(it.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }
     } else if (e.key === "Delete") {
       const it = clipboard[clipSel];
       if (it) { api.clipboardDelete(it.id); setClipboard((c) => c.filter((x) => x.id !== it.id)); }
@@ -1363,7 +1363,7 @@ export default function Launcher() {
               <div className="clip-list">
                 {clipboard.length === 0 && <div className="empty"><div className="big">{t("暂无记录")}</div><div className="small">{t("复制文字后会出现在这里。")}</div></div>}
                 {clipboard.map((c, i) => (
-                  <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已粘贴到剪贴板")); api.hideLauncher(); }}>
+                  <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }}>
                     {c.kind === "image" && c.image ? <img src={c.image} alt="" /> : <Icon name="file-text" size={18} />}
                     <div className="body">
                       <div className="txt">{c.kind === "image" ? t("图片") : c.text}</div>

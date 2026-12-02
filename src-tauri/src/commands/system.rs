@@ -294,10 +294,65 @@ fn schtasks(args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the watchdog task is registered.
+/// `schtasks` answers in UTF-16LE on some builds and UTF-8 on others.
+fn decode_schtasks(bytes: &[u8]) -> String {
+    if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+/// Absolute path the registered watchdog task actually launches.
+///
+/// `/Query` alone only proves that *a* task with that name exists: an older
+/// install can leave one behind pointing at an exe that has since been
+/// removed, and the settings page would then claim the watchdog is installed.
+fn task_command() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("schtasks")
+        .args(["/Query", "/TN", WATCHDOG_TASK, "/XML"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    parse_task_command(&decode_schtasks(&out.stdout))
+}
+
+/// Pull `<Command>` out of `schtasks /XML`; the task runs `"<exe>" --watchdog`,
+/// so the quotes are stripped but the arguments are left alone.
+fn parse_task_command(xml: &str) -> Option<String> {
+    let start = xml.find("<Command>")? + "<Command>".len();
+    let end = start + xml[start..].find("</Command>")?;
+    let cmd = xml[start..end].trim().trim_matches('"').trim();
+    (!cmd.is_empty()).then(|| cmd.to_string())
+}
+
+fn same_exe(a: &str, b: &str) -> bool {
+    fn norm(s: &str) -> String {
+        s.trim()
+            .trim_start_matches(r"\\?\")
+            .replace('/', "\\")
+            .to_lowercase()
+    }
+    norm(a) == norm(b)
+}
+
+/// Whether the watchdog task is registered **and** points at this binary.
 #[tauri::command]
 pub fn service_status() -> bool {
-    schtasks(&["/Query", "/TN", WATCHDOG_TASK])
+    let Some(task_exe) = task_command() else {
+        return false;
+    };
+    std::env::current_exe()
+        .map(|exe| same_exe(&task_exe, &exe.to_string_lossy()))
+        .unwrap_or(false)
 }
 
 /// Register a logon task that keeps Kestrel alive (restarts after crashes
@@ -350,5 +405,68 @@ pub fn service_uninstall() -> String {
         "ok".into()
     } else {
         "failed".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn utf16le(s: &str) -> Vec<u8> {
+        let mut out = vec![0xFF, 0xFE];
+        for u in s.encode_utf16() {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn reads_the_command_out_of_a_task_xml() {
+        let xml = r#"<Task><Actions><Exec><Command>"C:\Program Files\Kestrel\kestrel.exe"</Command>
+            <Arguments>--watchdog</Arguments></Exec></Actions></Task>"#;
+        assert_eq!(
+            parse_task_command(xml).as_deref(),
+            Some(r"C:\Program Files\Kestrel\kestrel.exe")
+        );
+    }
+
+    #[test]
+    fn a_task_without_a_command_is_not_installed() {
+        assert_eq!(parse_task_command("<Task></Task>"), None);
+        assert_eq!(parse_task_command("<Command>   </Command>"), None);
+    }
+
+    #[test]
+    fn schtasks_utf16_output_is_decoded() {
+        let bytes = utf16le("<Command>C:\\Kestrel\\kestrel.exe</Command>");
+        assert_eq!(
+            parse_task_command(&decode_schtasks(&bytes)).as_deref(),
+            Some(r"C:\Kestrel\kestrel.exe")
+        );
+    }
+
+    #[test]
+    fn schtasks_utf8_output_is_decoded() {
+        let bytes = b"<Command>C:\\Kestrel\\kestrel.exe</Command>";
+        assert_eq!(
+            parse_task_command(&decode_schtasks(bytes)).as_deref(),
+            Some(r"C:\Kestrel\kestrel.exe")
+        );
+    }
+
+    #[test]
+    fn a_moved_or_reinstalled_exe_no_longer_matches_the_task() {
+        assert!(same_exe(
+            r"C:\Program Files\Kestrel\kestrel.exe",
+            r"C:\Program Files\Kestrel\kestrel.exe"
+        ));
+        assert!(same_exe(
+            r"\\?\C:\Program Files\Kestrel\kestrel.exe",
+            r"C:/Program Files/Kestrel/kestrel.exe"
+        ));
+        assert!(!same_exe(
+            r"C:\Program Files\Kestrel\kestrel.exe",
+            r"C:\Users\Tyler\AppData\Local\Kestrel\kestrel.exe"
+        ));
     }
 }

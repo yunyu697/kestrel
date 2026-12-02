@@ -157,7 +157,7 @@ const en: Dict = {
   "清空剪贴板历史": "Clear clipboard history",
   "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
     "Clearing removes these entries for good; whatever is on the clipboard right now is untouched. Continue?",
-  "已粘贴到剪贴板": "Copied to clipboard",
+  "已复制到剪贴板": "Copied to clipboard",
   "刚才经过了其它程序，所以目录没有跳转":
     "You came back by way of another app, so the folder was left alone",
   "已索引应用": "Indexed apps",
@@ -750,7 +750,7 @@ const ja: Dict = {
   "清空剪贴板历史": "クリップボード履歴を消去",
   "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
     "消去するとこれらの記録は復元できません。現在クリップボードにある内容は変わりません。続行しますか？",
-  "已粘贴到剪贴板": "クリップボードにコピーしました",
+  "已复制到剪贴板": "クリップボードにコピーしました",
   "刚才经过了其它程序，所以目录没有跳转":
     "他のアプリを経由して戻ったため、フォルダーは移動しませんでした",
   "已索引应用": "インデックス済みアプリ",
@@ -1351,7 +1351,7 @@ const es: Dict = {
   "清空剪贴板历史": "Vaciar el historial del portapapeles",
   "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
     "Al vaciarlo, estas entradas se pierden; el contenido que hay ahora en el portapapeles no cambia. ¿Continuar?",
-  "已粘贴到剪贴板": "Copiado al portapapeles",
+  "已复制到剪贴板": "Copiado al portapapeles",
   "刚才经过了其它程序，所以目录没有跳转":
     "Volviste pasando por otra aplicación, así que la carpeta no se movió",
   "已索引应用": "Aplicaciones indexadas",
@@ -1949,7 +1949,7 @@ const zhTW: Dict = {
   "清空剪贴板历史": "清空剪貼簿歷史",
   "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
     "清空後這些記錄無法復原，目前剪貼簿內容不受影響。確定繼續？",
-  "已粘贴到剪贴板": "已複製到剪貼簿",
+  "已复制到剪贴板": "已複製到剪貼簿",
   "刚才经过了其它程序，所以目录没有跳转":
     "剛才經過了其它程式，所以目錄沒有跳轉",
   "已索引应用": "已索引應用程式",
