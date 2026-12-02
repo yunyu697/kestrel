@@ -32,15 +32,31 @@ assert.ok(
 );
 
 // ---- keyboard: Enter runs it, Ctrl+Shift+Enter elevates it ----
-const openSelected = launcher.slice(
+// The guard lives in `runHit`, which Enter, double click and the preview panel
+// all share; `openSelected` is only the "current row" adapter around it.
+const runHit = launcher.slice(
+  launcher.indexOf("const runHit"),
   launcher.indexOf("const openSelected"),
-  launcher.indexOf("const handleCommand"),
 );
 assert.ok(
-  openSelected.indexOf('hit.kind === "run"') >= 0 &&
-    openSelected.indexOf('hit.kind === "run"') <
-      openSelected.indexOf("const path = hit.path"),
-  "openSelected 没有在读取 hit.path 之前拦下 run 行",
+  runHit.indexOf('hit.kind === "run"') >= 0 &&
+    runHit.indexOf('hit.kind === "run"') <
+      runHit.indexOf("const path = hit.path"),
+  "runHit 没有在读取 hit.path 之前拦下 run 行",
+);
+assert.ok(
+  /const openSelected[\s\S]{0,600}?runHit\(navHits\[selected\]/.test(launcher),
+  "openSelected 不再委托 runHit：键盘、双击与预览按钮会各自为政",
+);
+// A button that draws its own shortcut is how the preview's "run" ended up dead
+// while Enter worked (K-01). Both preview branches must go through onRun.
+assert.ok(
+  /onRun: \(hit: SearchHit\) => void/.test(launcher),
+  "预览面板没有 onRun，按钮只能自己实现一份",
+);
+assert.ok(
+  (launcher.match(/onClick=\{\(\) => props\.onRun\(hit\)\}/g) || []).length >= 2,
+  "预览的按钮没有全部接到 onRun（run / web 两种结果）",
 );
 assert.ok(
   /api\.runCommand\(/.test(launcher) && /runCommand: \(raw: string, admin = false\)/.test(api),
