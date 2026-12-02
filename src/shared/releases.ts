@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.22",
+    date: "2026-12-02",
+    title: {
+      zh: "新对话框不再被自动带走",
+      en: "New dialogs stay where the app put them",
+      ja: "新しいダイアログは勝手に移動しない",
+      es: "Los diálogos nuevos ya no se mueven solos",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "新打开的文件对话框不再自动跳到之前浏览的目录，目录只在用户操作后才变",
+          en: "A file dialog the app just opened is no longer pulled to a folder browsed earlier: it opens where the app put it, and only a user action moves it",
+          ja: "開いたばかりのファイルダイアログが、以前見たフォルダーへ勝手に移動しなくなりました。移動するのは利用者が操作したときだけです",
+          es: "Un diálogo recién abierto ya no salta a una carpeta vista antes: se abre donde lo puso la aplicación y solo se mueve ante una acción del usuario",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "跟随资源管理器只对回到原对话框生效，且必须是打开之后 5 秒内的浏览",
+          en: "Following Explorer now applies only when returning to the dialog that was left, and only to a browse made after it opened (within 5 seconds)",
+          ja: "エクスプローラーの追従は、離れたダイアログに戻ったときだけ。しかもダイアログを開いた後の閲覧（5 秒以内）に限ります",
+          es: "Seguir al Explorador solo vale al volver al diálogo del que se salió, y solo para una visita posterior a su apertura (5 segundos)",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "已在该目录、记录过期、记录早于对话框时分别记日志，不再白耗一次浏览",
+          en: "Already-there, expired and pre-dialog records are now logged as distinct cases instead of silently burning a visit",
+          ja: "既にその場所・期限切れ・ダイアログより前の記録を別々に記録し、閲覧を無駄に消費しないように",
+          es: "Los casos ya-estás-ahí, caducado y anterior-al-diálogo se registran por separado y ya no gastan una visita",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.21",
     date: "2026-12-02",
     title: {

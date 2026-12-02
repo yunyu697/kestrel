@@ -32,9 +32,11 @@ static CTX: Mutex<Option<(AppHandle, Arc<AppState>)>> = Mutex::new(None);
 /// the ordering the same as the event ordering.
 static QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<HWND>> = std::sync::OnceLock::new();
 
-/// Last Explorer window we resolved a folder for. Used as a fallback when the
-/// pending record is missing (event coalesced / hook respawned mid-switch).
-static LAST_EXPLORER: Mutex<Option<(HWND, u64)>> = Mutex::new(None);
+/// When the currently bound dialog took focus. A folder recorded *before* this
+/// point says nothing about this dialog: the user was elsewhere when they
+/// looked at it. Auto jump needs the record to be newer than the dialog, which
+/// is exactly "the user left this dialog, browsed, and came back".
+static DIALOG_SINCE: Mutex<(HWND, u64)> = Mutex::new((0, 0));
 
 /// Last jump we performed. Applying a path calls `activate(dialog)`, which
 /// fires *another* foreground event for the same dialog; without this guard
@@ -307,7 +309,6 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 if std::path::Path::new(&path).is_dir() {
                     crate::debug_log::qs_log(&format!("explorer folder recorded: {path}"));
                     *state.explorer_path.lock() = Some((path.clone(), now_ms()));
-                    *LAST_EXPLORER.lock() = Some((target, now_ms()));
                     state.push_qs_dir(path);
                 } else {
                     crate::debug_log::qs_log(&format!(
@@ -319,18 +320,12 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 // Explorer was activated before its WebBrowser2 had a document
                 // (typical right after `explorer.exe <path>`: the window is up
                 // and foreground, the shell view is still loading). The folder
-                // is unreadable *now*, but it will be readable a moment later.
-                // Keeping the handle means maybe_auto_jump can resolve it
-                // lazily when the user returns to the dialog — that is a
-                // second or two later, which is exactly the window Explorer
-                // needs. Dropping the handle here was why the *first* switch
-                // after opening Explorer silently did nothing and only the
-                // second one worked.
-                // Drop any older record: this visit is the newest intent, and
-                // a stale path would otherwise win over the lazy resolution.
+                // is unreadable *now*, and we no longer guess it later: a jump
+                // has to be backed by a folder we actually saw, never by a
+                // handle resolved after the fact. Drop any older record so a
+                // stale path cannot be applied on the return either.
                 *state.explorer_path.lock() = None;
-                *LAST_EXPLORER.lock() = Some((target, now_ms()));
-                crate::debug_log::qs_log("explorer folder pending (resolved on return)");
+                crate::debug_log::qs_log("explorer folder pending (no record kept)");
             }
         }
         return;
@@ -460,6 +455,11 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // all read `state.dialog`. With two dialogs open, leaving the old
         // binding in place would navigate the wrong one.
         *state.dialog.lock() = Some(hwnd);
+        // Remember when this dialog took over: auto jump only accepts a folder
+        // the user looked at *after* this moment (see `maybe_auto_jump`).
+        if !already || action == AttachAction::Retarget {
+            *DIALOG_SINCE.lock() = (hwnd, now_ms());
+        }
         // Only a *new* dialog contributes its folder to the history. Reading
         // it on every focus change rewrote the JSON file and shuffled the
         // list each time the user clicked between two dialogs.
@@ -513,23 +513,27 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                     }
                     position_for_dialog(win, hwnd, rows, scale);
                 }
-                // This is the one case where an Explorer round trip is meant
-                // to be consumed: the user came back to the dialog they left.
-                maybe_auto_jump(app, state, hwnd, true);
+                // Geometry first; whether the dialog may be moved at all is
+                // decided once, after the match, by AUTO_JUMP_ACTION.
             }
             AttachAction::Retarget => {
                 // A second dialog took over. Move the box without restarting
                 // the session: no `quickswitch://show` (which would wipe a
                 // half-typed query), no focus grab, no 40 ms sleep.
                 //
-                // Deliberately no auto-jump: the pending Explorer folder was
-                // visited for whatever dialog the user returns to, and
-                // spending it on a dialog they only clicked past loses the
-                // jump for the intended one.
+                // Deliberately no auto-jump: the user has not returned to this
+                // dialog, they only clicked past it, so there is no intent to
+                // read and the box must not move it.
                 crate::ui::retarget_quick_switch(app, state, hwnd);
             }
             AttachAction::Show => {
-                maybe_auto_jump(app, state, hwnd, false);
+                // No auto-jump on a brand-new dialog, and this is a rule, not
+                // a heuristic: the app opened it at a folder of its own, and
+                // nobody has told us where the user wants this one to point.
+                // QS exists to shorten the user's work, never to make the
+                // choice for them — evidence from the field was a save dialog
+                // dragged to a folder browsed 27 s earlier, which read as
+                // "clicking Save moved my folder".
                 // While the global launcher is on screen the dialog is only
                 // *bound*: turning the shared window into a Quick Switch box
                 // now would hijack the launcher. Closing it resumes the box
@@ -538,6 +542,12 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                     crate::ui::show_quick_switch(app, state, hwnd);
                 }
             }
+        }
+        // The single place a dialog may move without the user touching the
+        // box: coming back to a dialog that was already on screen. `Show`,
+        // `Retarget` and `StayHidden` never reach this line.
+        if action == AUTO_JUMP_ACTION {
+            maybe_auto_jump(app, state, hwnd);
         }
         return;
     }
@@ -700,14 +710,39 @@ fn topmost_explorer_window(pid: u32) -> Option<HWND> {
     }
 }
 
-/// Listary-style auto jump: returning to a dialog right after visiting an
-/// Explorer window navigates the dialog to that Explorer folder.
+/// The only attach action allowed to move a dialog on its own.
 ///
-/// `allow_fallback` is only true when the dialog was already attached, i.e.
-/// this really is a "came back to the dialog" event. Using the last-seen
-/// Explorer folder on a *fresh* dialog would teleport the user somewhere they
-/// never asked for.
-fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, allow_fallback: bool) {
+/// `Show` is deliberately absent: a dialog the app just opened already stands
+/// somewhere sensible, and nothing has been said about where it should go.
+/// `Retarget` is absent for the same reason — clicking past a dialog is not an
+/// answer either.
+const AUTO_JUMP_ACTION: AttachAction = AttachAction::Refresh;
+
+/// How long an Explorer folder stays usable for the return trip. A glance at a
+/// folder and coming straight back is the gesture this models; anything older
+/// is the user's earlier business, not an instruction.
+const AUTO_JUMP_WINDOW_MS: u64 = 5_000;
+
+/// The record has to be newer than the dialog's takeover: that is what makes it
+/// "the user left this dialog, looked, and came back" rather than "the user was
+/// somewhere else before this dialog existed".
+fn record_follows_dialog(record_ts: u64, dialog_since: u64) -> bool {
+    dialog_since != 0 && record_ts > dialog_since
+}
+
+fn record_is_fresh(record_ts: u64, now: u64) -> bool {
+    now.saturating_sub(record_ts) <= AUTO_JUMP_WINDOW_MS
+}
+
+/// Folders the user browsed in Explorer, kept for the QS history list and for
+/// one narrow case: returning to a dialog that was already on screen.
+///
+/// The record is accepted only when it was written **after** this dialog took
+/// over (`DIALOG_SINCE`) — i.e. the user left this dialog, looked at a folder,
+/// and came back. Anything older is not an instruction about this dialog; it is
+/// just where they happened to be earlier. A fresh dialog never gets here at
+/// all (see `AttachAction::Show`).
+fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND) {
     let (enabled, auto_jump) = {
         let s = state.settings.read();
         (s.quick_switch_enabled, s.qs_auto_jump)
@@ -724,68 +759,56 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, allow_f
             return;
         }
     }
-    // Take the record instead of cloning it: one Explorer visit may power
-    // exactly one jump. Keeping it around meant every later focus change
-    // re-applied the same folder (and made the feature feel random).
-    let pending = state.explorer_path.lock().take();
-    let (path, ts) = match pending {
-        Some(v) => v,
-        None => {
-            if !allow_fallback {
-                crate::debug_log::qs_log("auto-jump skipped: no explorer record");
-                return;
-            }
-            // The record can be missing even though the user did visit an
-            // Explorer window (event coalesced, hook respawned, or the visit
-            // happened while the queue was busy). Asking that window directly
-            // turns "the first switch does nothing" into a working jump.
-            // One-shot: consumed here, so it can never power two jumps.
-            let Some((h, ts)) = LAST_EXPLORER.lock().take() else {
-                crate::debug_log::qs_log("auto-jump skipped: no explorer record, no fallback");
-                return;
-            };
-            if unsafe { IsWindow(h) } == 0 {
-                crate::debug_log::qs_log("auto-jump skipped: fallback window gone");
-                return;
-            }
-            match explorer_location(h) {
-                Some((_, p)) if std::path::Path::new(&p).is_dir() => {
-                    crate::debug_log::qs_log(&format!("auto-jump fallback: {p}"));
-                    (p, ts)
-                }
-                Some((_, p)) => {
-                    crate::debug_log::qs_log(&format!("auto-jump fallback: not a folder, {p}"));
-                    return;
-                }
-                None => {
-                    crate::debug_log::qs_log("auto-jump skipped: fallback has no folder");
-                    return;
-                }
-            }
+    let since = {
+        let g = *DIALOG_SINCE.lock();
+        if g.0 == dialog {
+            g.1
+        } else {
+            0
         }
     };
+    // Peek, then decide, then consume. Taking the record up front burned it on
+    // jumps that had nothing to do (most often "you are already there"), which
+    // is why the feature looked random: the visit was spent, so the trip that
+    // mattered found no record.
+    let record = state.explorer_path.lock().clone();
+    let Some((path, ts)) = record else {
+        crate::debug_log::qs_log("auto-jump skipped: no explorer record");
+        return;
+    };
+    if !record_follows_dialog(ts, since) {
+        // Recorded before this dialog opened: the user was not answering *this*
+        // dialog. Drop it rather than let it linger into a later refresh.
+        *state.explorer_path.lock() = None;
+        crate::debug_log::qs_log(&format!(
+            "auto-jump skipped: record predates this dialog (path={path})"
+        ));
+        return;
+    }
     crate::debug_log::qs_log(&format!(
-        "auto-jump considering: path={path} age={}ms",
-        now_ms().saturating_sub(ts)
+        "auto-jump considering: path={path} age={}ms since_dialog={}ms",
+        now_ms().saturating_sub(ts),
+        now_ms().saturating_sub(since)
     ));
-    // Generous, because the user may well browse around before coming back —
-    // the record is consumed on first use, so a stale jump cannot pile up.
-    if now_ms().saturating_sub(ts) > 30_000 {
+    if !record_is_fresh(ts, now_ms()) {
+        *state.explorer_path.lock() = None;
         crate::debug_log::qs_log("auto-jump skipped: too old");
         return;
     }
     if let Some(cur) = window::dialog_current_folder(dialog) {
         if cur.eq_ignore_ascii_case(&path) {
+            // Satisfied, so the visit is spent — but log it as its own case so
+            // "the jump did nothing" and "there was no jump" stay separable.
+            *state.explorer_path.lock() = None;
             crate::debug_log::qs_log(&format!("auto-jump skipped: already at {path}"));
             return;
         }
     }
+    *state.explorer_path.lock() = None;
     crate::debug_log::qs_log(&format!("auto-jump: dialog {dialog:#x} -> {path}"));
     let applied = crate::commands::system::apply_path_to_dialog(state, dialog, &path);
     if applied {
         *LAST_APPLIED.lock() = Some((dialog, now_ms()));
-        // This Explorer visit has been spent; the fallback must not replay it.
-        *LAST_EXPLORER.lock() = None;
         // The dialog moved by itself. Without this the box keeps resolving
         // `..` and half-typed names against the folder it has already left.
         let _ = app.emit("quickswitch://moved", ());
@@ -1034,14 +1057,11 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
         .qs_active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     *state.dialog.lock() = None;
-    // A pending Explorer record belongs to the dialog the user left: it is
-    // what "came back to the dialog" means. Once that dialog is gone the
-    // record has no target, and keeping it meant the *next* dialog got pulled
-    // to a folder the user had visited before — the reported "I clicked Save
-    // and the folder jumped somewhere else". Both halves go together: the
-    // path record and the fallback window it was derived from.
+    *DIALOG_SINCE.lock() = (0, 0);
+    // An Explorer folder browsed for a dialog that is now gone has no target
+    // left, and auto jump would otherwise pair it with the next dialog that
+    // takes focus — a different question the user never answered.
     *state.explorer_path.lock() = None;
-    *LAST_EXPLORER.lock() = None;
     // Dismissal records are managed by the caller: a *destroyed* dialog must
     // forget its own (HWNDs get recycled), while a merely hidden one must
     // keep it so the box does not spring back when the dialog reappears.
@@ -1322,12 +1342,42 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        attach_action, bump_late_gen, choose_next_dialog, late_gen_is_current, AttachAction,
+        attach_action, bump_late_gen, choose_next_dialog, late_gen_is_current,
+        record_follows_dialog, record_is_fresh, AttachAction, AUTO_JUMP_ACTION,
+        AUTO_JUMP_WINDOW_MS,
     };
 
     const A: isize = 0x1111;
     const B: isize = 0x2222;
     const C: isize = 0x3333;
+
+    #[test]
+    fn only_returning_to_the_same_dialog_may_move_it() {
+        // A fresh dialog, a second dialog taking over, and a box the user hid
+        // must never navigate anything on their own.
+        assert_eq!(AUTO_JUMP_ACTION, AttachAction::Refresh);
+        assert_ne!(AUTO_JUMP_ACTION, AttachAction::Show);
+        assert_ne!(AUTO_JUMP_ACTION, AttachAction::Retarget);
+        assert_ne!(AUTO_JUMP_ACTION, AttachAction::StayHidden);
+    }
+
+    #[test]
+    fn a_folder_browsed_before_the_dialog_opened_does_not_count() {
+        // The reported bug: a folder seen 27 s earlier, then a brand-new save
+        // dialog dragged to it. The record predates the dialog, so it is not an
+        // answer about this dialog.
+        assert!(!record_follows_dialog(1_000, 28_000));
+        assert!(!record_follows_dialog(1_000, 0));
+        // Browsed while the dialog was already up, then came back: that is the
+        // gesture the feature is for.
+        assert!(record_follows_dialog(28_000, 27_000));
+    }
+
+    #[test]
+    fn a_folder_browsed_long_ago_is_not_a_return_trip() {
+        assert!(record_is_fresh(10_000, 10_000 + AUTO_JUMP_WINDOW_MS));
+        assert!(!record_is_fresh(10_000, 10_001 + AUTO_JUMP_WINDOW_MS));
+    }
 
     #[test]
     fn a_first_dialog_gets_a_full_attach() {
