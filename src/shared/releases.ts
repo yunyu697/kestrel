@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.1",
+    date: "2026-12-02",
+    title: {
+      zh: "命令预览的运行按钮恢复可用",
+      en: "The preview's run button works again",
+      ja: "プレビューの実行ボタンが再び機能します",
+      es: "El botón ejecutar de la vista previa vuelve a funcionar",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "命令结果预览里的「运行」按钮此前点了没有反应",
+          en: "The run button in a command's preview did nothing when clicked",
+          ja: "コマンドのプレビューにある「実行」ボタンが、押しても反応しませんでした",
+          es: "El botón de ejecutar en la vista previa de un comando no hacía nada al pulsarlo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "剪贴板条目的确认提示改为已复制到剪贴板，不再说成粘贴",
+          en: "Clipboard entries now confirm they were copied, not pasted",
+          ja: "クリップボード項目の確認は「コピーしました」に変更（貼り付けではありません）",
+          es: "Las entradas del portapapeles confirman que se copiaron, no que se pegaron",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "快捷笔记改为停止输入后再保存，不再每敲一个字写一次",
+          en: "Quick notes save once typing pauses instead of on every keystroke",
+          ja: "クイックメモは入力が止まってから保存し、1 文字ごとの書き込みをやめました",
+          es: "Las notas rápidas se guardan al dejar de escribir, no con cada tecla",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "自动跳转目录的说明按新判据重写；绕道其它程序不跳时会说明原因",
+          en: "The auto-jump description matches the new rule, and a detour through another app now says why nothing moved",
+          ja: "自動移動の説明を新しい判定に合わせ、他のアプリ経由で移動しなかったときは理由を示します",
+          es: "La descripción del salto automático sigue la nueva regla y avisa cuando un desvío por otra aplicación lo impide",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "清空剪贴板历史前会先确认，避免一次误点清光",
+          en: "Clearing clipboard history asks first, so one stray click cannot wipe it",
+          ja: "クリップボード履歴の消去は確認してから実行します",
+          es: "Vaciar el historial del portapapeles pide confirmación antes de borrar",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.0",
     date: "2026-12-02",
     title: {
