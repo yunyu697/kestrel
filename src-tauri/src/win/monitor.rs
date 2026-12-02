@@ -38,6 +38,22 @@ static QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<HWND>> = std::sync::On
 /// is exactly "the user left this dialog, browsed, and came back".
 static DIALOG_SINCE: Mutex<(HWND, u64)> = Mutex::new((0, 0));
 
+/// What kind of window took the foreground last time. Auto jump reads this when
+/// a dialog comes back: only a return *directly* from Explorer (or from our own
+/// box) is a shell round trip. A duration cannot tell "browsed for 20 s, then
+/// came back" from "went through another app, then came back" — measured on the
+/// first rule, a 5 s window refused the careful browse and accepted the detour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FgSource {
+    Explorer,
+    /// Our own launcher or Quick Switch box.
+    Ours,
+    /// Anything else: the app that owns the dialog, a browser, a chat window.
+    Other,
+}
+
+static LAST_FG: Mutex<FgSource> = Mutex::new(FgSource::Other);
+
 /// Last jump we performed. Applying a path calls `activate(dialog)`, which
 /// fires *another* foreground event for the same dialog; without this guard
 /// that echo re-applied the jump (the dialog navigated twice and the filename
@@ -275,16 +291,26 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
     let gen = bump_late_gen(hwnd);
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-    // Our own windows (launcher/settings) never reset Quick Switch state.
+    // Our own windows (launcher/settings) never reset Quick Switch state, but
+    // they do count as "the user was in the box": coming from there back into
+    // the dialog is part of the same round trip.
     if pid == state.self_pid || pid == 0 {
+        if pid == state.self_pid {
+            *LAST_FG.lock() = FgSource::Ours;
+        }
         crate::debug_log::qs_log(&format!("fg hwnd={hwnd:#x} pid={pid} self -> skip"));
         return;
     }
     let class = class_name(hwnd);
     crate::debug_log::qs_log(&format!("fg hwnd={hwnd:#x} pid={pid} class={class:?}"));
+    // Read before any branch overwrites: the dialog's return is judged against
+    // whichever window had the foreground immediately before it.
+    let came_from = *LAST_FG.lock();
+    *LAST_FG.lock() = FgSource::Other;
 
     // Explorer window: remember its folder (powers history + auto jump).
     if is_explorer_class(&class) {
+        *LAST_FG.lock() = FgSource::Explorer;
         // Win11 reports the XAML island that hosts the tab strip / navigation
         // pane as the foreground window whenever the user clicks that part of
         // an Explorer window. Attributing those activations to their
@@ -547,7 +573,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // box: coming back to a dialog that was already on screen. `Show`,
         // `Retarget` and `StayHidden` never reach this line.
         if action == AUTO_JUMP_ACTION {
-            maybe_auto_jump(app, state, hwnd);
+            maybe_auto_jump(app, state, hwnd, came_from);
         }
         return;
     }
@@ -718,10 +744,15 @@ fn topmost_explorer_window(pid: u32) -> Option<HWND> {
 /// answer either.
 const AUTO_JUMP_ACTION: AttachAction = AttachAction::Refresh;
 
-/// How long an Explorer folder stays usable for the return trip. A glance at a
-/// folder and coming straight back is the gesture this models; anything older
-/// is the user's earlier business, not an instruction.
-const AUTO_JUMP_WINDOW_MS: u64 = 5_000;
+/// Whether coming back to a dialog from `src` counts as a shell round trip.
+///
+/// Only the shell itself, or our own box, means the user went to look at a
+/// folder and came back. Everything else — the app that owns the dialog, a
+/// browser, a chat window — breaks the trip, even if the Explorer visit was one
+/// second ago.
+fn return_follows_shell(src: FgSource) -> bool {
+    matches!(src, FgSource::Explorer | FgSource::Ours)
+}
 
 /// The record has to be newer than the dialog's takeover: that is what makes it
 /// "the user left this dialog, looked, and came back" rather than "the user was
@@ -730,19 +761,15 @@ fn record_follows_dialog(record_ts: u64, dialog_since: u64) -> bool {
     dialog_since != 0 && record_ts > dialog_since
 }
 
-fn record_is_fresh(record_ts: u64, now: u64) -> bool {
-    now.saturating_sub(record_ts) <= AUTO_JUMP_WINDOW_MS
-}
-
 /// Folders the user browsed in Explorer, kept for the QS history list and for
 /// one narrow case: returning to a dialog that was already on screen.
 ///
-/// The record is accepted only when it was written **after** this dialog took
-/// over (`DIALOG_SINCE`) — i.e. the user left this dialog, looked at a folder,
-/// and came back. Anything older is not an instruction about this dialog; it is
-/// just where they happened to be earlier. A fresh dialog never gets here at
-/// all (see `AttachAction::Show`).
-fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND) {
+/// Two things must hold, and together they are the whole rule: the folder was
+/// recorded **after** this dialog took over (`DIALOG_SINCE`), and the window the
+/// user came back from is Explorer or our own box. No clock is involved —
+/// browsing for two minutes still counts, walking through another app does not.
+/// A fresh dialog never gets here at all (see `AttachAction::Show`).
+fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_from: FgSource) {
     let (enabled, auto_jump) = {
         let s = state.settings.read();
         (s.quick_switch_enabled, s.qs_auto_jump)
@@ -786,13 +813,14 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND) {
         return;
     }
     crate::debug_log::qs_log(&format!(
-        "auto-jump considering: path={path} age={}ms since_dialog={}ms",
-        now_ms().saturating_sub(ts),
+        "auto-jump considering: path={path} since_dialog={}ms came_from={came_from:?}",
         now_ms().saturating_sub(since)
     ));
-    if !record_is_fresh(ts, now_ms()) {
-        *state.explorer_path.lock() = None;
-        crate::debug_log::qs_log("auto-jump skipped: too old");
+    if !return_follows_shell(came_from) {
+        // The visit is real, it is just not what the user came back from. Keep
+        // the record: the next Explorer visit overwrites it anyway, and dropping
+        // it here would burn a trip that may still be used after a detour.
+        crate::debug_log::qs_log("auto-jump skipped: came back from another app");
         return;
     }
     if let Some(cur) = window::dialog_current_folder(dialog) {
@@ -1343,8 +1371,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
 mod tests {
     use super::{
         attach_action, bump_late_gen, choose_next_dialog, late_gen_is_current,
-        record_follows_dialog, record_is_fresh, AttachAction, AUTO_JUMP_ACTION,
-        AUTO_JUMP_WINDOW_MS,
+        record_follows_dialog, return_follows_shell, AttachAction, FgSource, AUTO_JUMP_ACTION,
     };
 
     const A: isize = 0x1111;
@@ -1374,9 +1401,15 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_browsed_long_ago_is_not_a_return_trip() {
-        assert!(record_is_fresh(10_000, 10_000 + AUTO_JUMP_WINDOW_MS));
-        assert!(!record_is_fresh(10_000, 10_001 + AUTO_JUMP_WINDOW_MS));
+    fn a_return_trip_starts_at_the_shell_itself() {
+        // Browse Explorer, come straight back: follows, however long the browse
+        // took — there is no clock in the rule any more.
+        assert!(return_follows_shell(FgSource::Explorer));
+        // Clicking our own box and then back is still the same trip.
+        assert!(return_follows_shell(FgSource::Ours));
+        // Explored, then checked a browser tab, then came back: the folder is
+        // not what the user returned from.
+        assert!(!return_follows_shell(FgSource::Other));
     }
 
     #[test]

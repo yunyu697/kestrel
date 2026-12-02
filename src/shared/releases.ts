@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.0",
+    date: "2026-12-02",
+    title: {
+      zh: "跟随资源管理器改看来源",
+      en: "Explorer following now looks at where the return came from",
+      ja: "エクスプローラーの追従は戻り元で判定",
+      es: "Seguir al Explorador ahora mira de dónde se vuelve",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "跟随资源管理器不再按 5 秒计时，改为看上一次激活的窗口",
+          en: "Following Explorer no longer runs on a 5-second clock: it looks at which window was active just before the dialog came back",
+          ja: "エクスプローラーの追従は 5 秒の計時をやめ、直前に前面だったウィンドウで判定します",
+          es: "Seguir al Explorador ya no usa un reloj de 5 segundos: mira qué ventana estuvo activa justo antes de volver",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "在资源管理器里慢慢挑目录，回来也能跟上",
+          en: "Browsing Explorer at length now still counts: come back after two minutes and the dialog follows",
+          ja: "エクスプローラーでじっくり選んでも追従します。2 分後に戻っても移動します",
+          es: "Elegir con calma en el Explorador ahora sí cuenta: se puede volver dos minutos después y el diálogo sigue",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "绕道浏览器或聊天窗口再回来，不再误跳",
+          en: "Dropping by a browser or a chat window on the way back no longer moves the dialog",
+          ja: "途中でブラウザーやチャットを経由して戻っても、勝手に移動しません",
+          es: "Pasar por un navegador o un chat de camino ya no mueve el diálogo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.22",
     date: "2026-12-02",
     title: {
