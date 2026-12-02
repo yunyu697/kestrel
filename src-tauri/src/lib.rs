@@ -698,7 +698,10 @@ mod metrics_tests {
                 (700.0..=740.0).contains(&room),
                 "{style}: content room {room} px does not hold the 720 column"
             );
-            assert!((640.0..=800.0).contains(&h), "{style}: height {h} out of range");
+            assert!(
+                (640.0..=800.0).contains(&h),
+                "{style}: height {h} out of range"
+            );
             assert!(!seen.contains(&(w, h)), "{style}: canvas is a duplicate");
             seen.push((w, h));
         }
