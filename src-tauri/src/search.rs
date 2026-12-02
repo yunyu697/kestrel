@@ -272,12 +272,64 @@ pub fn match_score_ex(hay: &str, needle: &str, fuzzy: bool) -> Option<f64> {
     Some(score.max(1.0))
 }
 
+/// Whether a term is meant as a wildcard pattern: only when the setting is on
+/// *and* the term actually carries a wildcard, so a literal `?` in a filename
+/// stays searchable as a `?` until the user types a pattern on purpose.
+pub fn is_pattern(term: &str) -> bool {
+    term.contains('*') || term.contains('?')
+}
+
+/// `*` = any run of characters (empty included), `?` = exactly one character,
+/// matched against the whole string. Anchored on purpose: `*.log` reads as
+/// "ends with", `report*` as "starts with", and `*foo*` is the old "contains".
+fn glob_match(hay: &str, pat: &str) -> bool {
+    let h: Vec<char> = hay.chars().flat_map(char::to_lowercase).collect();
+    let p: Vec<char> = pat.chars().flat_map(char::to_lowercase).collect();
+    let (mut hi, mut pi) = (0usize, 0usize);
+    let (mut star, mut mark) = (usize::MAX, 0usize);
+    while hi < h.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == h[hi]) {
+            hi += 1;
+            pi += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = pi;
+            pi += 1;
+            mark = hi;
+        } else if star != usize::MAX {
+            // Backtrack: let the last `*` swallow one more character.
+            pi = star + 1;
+            mark += 1;
+            hi = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Score a wildcard pattern against `hay`. A pattern that starts with a
+/// literal character ranks with an prefix hit, one that starts with `*` with a
+/// mid-string hit — close to how the substring scores read.
+fn glob_score(hay: &str, pat: &str) -> Option<f64> {
+    if !glob_match(hay, pat) {
+        return None;
+    }
+    let literal_head = pat.starts_with('*').eq(&false);
+    let base = if literal_head { 860.0 } else { 800.0 };
+    let slack = hay.chars().count().saturating_sub(pat.chars().count()) as f64;
+    Some((base - slack.min(80.0) * 0.3).max(1.0))
+}
+
 pub struct Scorer<'a> {
     pub query: &'a ParsedQuery,
     pub usage: &'a HashMap<String, u32>,
     pub match_path: bool,
     pub pinyin: bool,
     pub fuzzy: bool,
+    pub wildcard: bool,
 }
 
 impl<'a> Scorer<'a> {
@@ -323,6 +375,20 @@ impl<'a> Scorer<'a> {
         for (ti, term) in q.terms.iter().enumerate() {
             let tmask = q.term_masks.get(ti).copied().unwrap_or(0);
             let mut best: Option<f64> = None;
+            let pattern = self.wildcard && is_pattern(term);
+            if pattern {
+                // A pattern is a shape, not a spelling: pinyin and the
+                // subsequence fallback would only produce noise here.
+                merge_best(&mut best, glob_score(e.lower(), term));
+                if best.is_none() && self.match_path {
+                    // On a path the pattern is allowed anywhere, otherwise
+                    // every path query would have to restate the whole drive.
+                    let loose = format!("*{term}*");
+                    merge_best(&mut best, glob_score(&e.path, &loose).map(|s| s * 0.62));
+                }
+                total += best?;
+                continue;
+            }
             // Letters required by the term must be present in name/pinyin for
             // those matches to be possible; otherwise skip straight to path
             // matching. One AND prunes most entries with zero string work.
@@ -444,6 +510,7 @@ mod tests {
             match_path,
             pinyin: true,
             fuzzy: true,
+            wildcard: false,
         };
         let entries = entries(dir);
         search_entries(&entries, &scorer, 20).0
@@ -596,6 +663,7 @@ mod tests {
                 match_path: true,
                 pinyin: true,
                 fuzzy: true,
+                wildcard: false,
             };
             let store = index.store.read();
             let t = std::time::Instant::now();
@@ -607,5 +675,53 @@ mod tests {
                 hits.iter().take(3).map(|h| &h.title).collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn wildcard_matching_is_anchored() {
+        // Anchored on the whole name: `*.log` is a suffix test, `x*` a prefix
+        // test, and `*x*` the old "contains" behaviour.
+        assert!(glob_match("report.log", "*.log"));
+        assert!(glob_match("report.log", "rep*"));
+        assert!(glob_match("report.log", "rep?rt.log"));
+        assert!(glob_match("report.log", "*port*"));
+        assert!(!glob_match("report.log", "log*"));
+        assert!(!glob_match("report.log", "*.md"));
+        // A pattern must not swallow more characters than `?` promises.
+        assert!(!glob_match("rep.log", "rep??log"));
+        // CJK: `?` counts characters, not bytes.
+        assert!(glob_match("会议记录.txt", "会议?录*"));
+        assert!(glob_match("会议记录.txt", "*记录*"));
+        // Case-insensitive, like every other matcher here.
+        assert!(glob_match("README.TXT", "*.txt"));
+    }
+
+    #[test]
+    fn a_term_is_a_pattern_only_when_it_has_a_wildcard() {
+        assert!(is_pattern("*.log"));
+        assert!(is_pattern("a?c"));
+        assert!(!is_pattern("report.log"));
+        // With the switch off nothing is a pattern: `a?c*` is then a literal
+        // string no file can carry on Windows, so it must match nothing.
+        let dir = tree("wildcard-off");
+        std::fs::write(dir.join("abc.md"), b"x").expect("file");
+        let e = crate::index::make_entry(&dir.join("abc.md")).expect("entry");
+        for (on, expect_hit) in [(true, true), (false, false)] {
+            let q = parse("a?c*");
+            let scorer = Scorer {
+                query: &q,
+                usage: &HashMap::new(),
+                match_path: false,
+                pinyin: false,
+                fuzzy: true,
+                wildcard: on,
+            };
+            assert_eq!(
+                scorer.score(&e).is_some(),
+                expect_hit,
+                "wildcard={on} on abc.md"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

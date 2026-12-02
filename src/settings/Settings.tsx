@@ -399,6 +399,13 @@ function Slider({
         max={max}
         step={step}
         value={value}
+        /* The groove paints its own fill: CSS cannot know where the thumb is,
+           so the ratio is published here and the two-stop gradient reads it. */
+        style={
+          {
+            "--fill": `${max > min ? ((value - min) / (max - min)) * 100 : 0}%`,
+          } as React.CSSProperties
+        }
         onChange={(e) => onChange(parseFloat(e.target.value))}
       />
       <span className="slider-val">{fmt ? fmt(value) : value}</span>
@@ -1287,6 +1294,12 @@ function SearchPane({ s, update }: { s: Settings; update: Updater }) {
           </Row>
           <Row label={t("路径匹配")} desc={t("命中文件路径中的关键词")}>
             <Toggle on={s.matchPath} onChange={(v) => update("matchPath", v)} />
+          </Row>
+          <Row
+            label={t("通配符")}
+            desc={t("用 * 代替任意字符、? 代替单个字符，如 *.log 或 报告?023*")}
+          >
+            <Toggle on={s.wildcardSearch} onChange={(v) => update("wildcardSearch", v)} />
           </Row>
         </div>
       </Section>

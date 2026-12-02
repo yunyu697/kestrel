@@ -679,13 +679,17 @@
 }
 
 /* ---- slider ---- */
+/* M3 and Ant both draw a 4dp groove, which on a light row card reads as no
+   groove at all (the reported "I can only see the knob"). Both keep their own
+   thumb shape but the groove is 6px everywhere, the smallest that survives a
+   1x screenshot. */
 [data-style="apple"] .slider input[type="range"]::-webkit-slider-thumb {
   width: 20px;
   height: 20px;
   border-width: 4px;
 }
 [data-style="material"] .slider input[type="range"] {
-  height: 4px;
+  height: 6px;
 }
 [data-style="material"] .slider input[type="range"]::-webkit-slider-thumb {
   width: 18px;
@@ -694,12 +698,12 @@
   background: var(--accent);
 }
 [data-style="ant"] .slider input[type="range"] {
-  height: 4px;
-  border-radius: 2px;
+  height: 6px;
+  border-radius: 3px;
 }
 [data-style="ant"] .slider input[type="range"]::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-width: 2px;
 }
 

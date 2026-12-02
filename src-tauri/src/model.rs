@@ -311,6 +311,11 @@ pub struct Settings {
     pub match_path: bool,
     pub pinyin_search: bool,
     pub fuzzy_search: bool,
+    /// Let a query term use `*` (any run of characters) and `?` (one
+    /// character), anchored to the name or its path. Off by default: with it
+    /// on, a literal `?` in a filename stops being searchable as itself.
+    #[serde(default)]
+    pub wildcard_search: bool,
     pub search_apps: bool,
     pub search_commands: bool,
     pub history_enabled: bool,
@@ -393,6 +398,7 @@ impl Default for Settings {
             match_path: true,
             pinyin_search: true,
             fuzzy_search: true,
+            wildcard_search: false,
             search_apps: true,
             search_commands: true,
             history_enabled: true,

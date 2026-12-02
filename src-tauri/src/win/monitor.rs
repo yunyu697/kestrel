@@ -1034,6 +1034,14 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
         .qs_active
         .store(false, std::sync::atomic::Ordering::Relaxed);
     *state.dialog.lock() = None;
+    // A pending Explorer record belongs to the dialog the user left: it is
+    // what "came back to the dialog" means. Once that dialog is gone the
+    // record has no target, and keeping it meant the *next* dialog got pulled
+    // to a folder the user had visited before — the reported "I clicked Save
+    // and the folder jumped somewhere else". Both halves go together: the
+    // path record and the fallback window it was derived from.
+    *state.explorer_path.lock() = None;
+    *LAST_EXPLORER.lock() = None;
     // Dismissal records are managed by the caller: a *destroyed* dialog must
     // forget its own (HWNDs get recycled), while a merely hidden one must
     // keep it so the box does not spring back when the dialog reappears.

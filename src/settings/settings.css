@@ -299,20 +299,30 @@ textarea.input {
   align-items: center;
   gap: var(--sp-3);
   min-width: 230px;
+  /* Track colour: --surface-3 sat almost exactly on the row card, so the
+     groove disappeared and only the thumb and the number were readable.
+     A tint of the text colour keeps the same weight on light and dark. */
+  --track: color-mix(in srgb, var(--text) 18%, transparent);
 }
 .slider input[type="range"] {
   flex: 1;
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--surface-3);
+  /* Two stops, painted from the fill ratio the component publishes: the
+     accent covers the selected part, the tinted groove the rest. */
+  background: linear-gradient(
+    to right,
+    var(--accent) 0 var(--fill, 0%),
+    var(--track) var(--fill, 0%) 100%
+  );
   outline: none;
 }
 .slider input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--accent);
   border: 3px solid var(--surface);

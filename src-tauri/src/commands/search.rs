@@ -393,6 +393,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             match_path: settings.match_path,
             pinyin: settings.pinyin_search,
             fuzzy: settings.fuzzy_search,
+            wildcard: settings.wildcard_search,
         };
         let store = st.index.store.read();
         let (file_hits, total) = search::search_entries(&store.entries, &scorer, max);

@@ -133,6 +133,8 @@ export interface Settings {
   indexHiddenFiles: boolean;  matchPath: boolean;
   pinyinSearch: boolean;
   fuzzySearch: boolean;
+  /** `*` (any run) and `?` (one character), anchored to the whole name. */
+  wildcardSearch: boolean;
   searchApps: boolean;
   searchCommands: boolean;
   historyEnabled: boolean;

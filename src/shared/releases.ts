@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.21",
+    date: "2026-12-02",
+    title: {
+      zh: "滑块看得见、窗口按皮肤、搜索支持通配符",
+      en: "Visible sliders, per-style window sizes, wildcard search",
+      ja: "スライダーを見やすく、ウィンドウを規格ごとに、検索にワイルドカード",
+      es: "Deslizadores visibles, ventana por guía y búsqueda con comodines",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "滑块轨道与卡片几乎同色、只剩滑块头可见；现改为可见轨道并填出已选段",
+          en: "Slider grooves (“max results” and friends) sat almost exactly on the card colour, leaving only the knob visible; the groove is now a tinted neutral and the selected part is filled",
+          ja: "「最大件数」などのスライダーの溝がカードとほぼ同色で、つまみしか見えませんでした。溝を文字色の淡い色にし、選択部分を塗るように",
+          es: "La ranura de los deslizadores se confundía con la tarjeta y solo se veía el tirador; ahora es un neutro tenue y la parte elegida va rellena",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置窗口按皮肤取尺寸：1028/1036/884/1004 宽，切皮肤即时生效",
+          en: "The settings window no longer shares one 1040×720 canvas: each style gets its own derived size (Apple 1028×720, Fluent 1036×716, Material 884×766, Ant 1004×664) and resizes when the style changes",
+          ja: "設定ウィンドウは 1040×720 の共通サイズをやめ、規格ごとの寸法に（Apple 1028×720、Fluent 1036×716、Material 884×766、Ant 1004×664）。切替時に即座に変更",
+          es: "La ventana de ajustes ya no comparte 1040×720: cada guía tiene su tamaño (Apple 1028×720, Fluent 1036×716, Material 884×766, Ant 1004×664) y cambia al instante",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "搜索支持通配符：* 任意字符、? 单个字符，按整名匹配，默认关闭",
+          en: "Search understands wildcards: * for any run, ? for one character, matched against the whole name (“report*” means it starts with that). Off by default; turn it on in Settings → Search → Wildcards",
+          ja: "検索がワイルドカードに対応：* は任意の文字列、? は 1 文字、名前全体に一致（「報告*」はその語で始まる）。既定はオフ、設定 → 検索 → ワイルドカードで有効化",
+          es: "La búsqueda admite comodines: * para cualquier secuencia y ? para un carácter, sobre el nombre completo («informe*» = empieza así). Desactivado por defecto; se activa en Ajustes → Búsqueda → Comodines",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "保存对话框里点保存后，后续对话框会被带到旧目录；现已修",
+          en: "After clicking Save in a Save As dialog, the next dialog could be pulled to an earlier Explorer folder; the record is now dropped when the dialog it belonged to goes away",
+          ja: "「名前を付けて保存」で保存した後、次のダイアログが以前のフォルダへ飛ばされることがある問題を修正。ダイアログが消えた時点で記録を破棄",
+          es: "Tras pulsar Guardar en un diálogo «Guardar como», el siguiente diálogo podía saltar a una carpeta anterior; el registro se descarta al desaparecer su diálogo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.20",
     date: "2026-12-02",
     title: {

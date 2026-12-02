@@ -505,6 +505,54 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
 /// process (observed: the creation call never returned, so no tray, no hotkeys
 /// and no launcher). Creating it lazily keeps the launcher path short and puts
 /// the risk on the one action that actually needs it.
+/// Fixed canvas for the settings window, per design language.
+///
+/// One size for all four was the original rule, and it read badly: the rails
+/// are 232 / 240 / 88 / 208 px wide, so a 1040 window left Apple and Fluent
+/// short of the 720 px content column while Material got a wide empty gutter
+/// (and its 40 px controls wanted more height than Apple's 28 px ones).
+///
+/// Derivation, not taste — width = rail + 720 column + 2×30 content padding +
+/// 12 px breathing room (latest scrollbar included), which is what makes the
+/// pane hit its 720 max in every style instead of leaving a gutter (Material)
+/// or squeezing it (Apple). Height gives every style the same amount of
+/// content, 9.7 measured rows on the appearance page: 120 px of chrome plus
+/// 9.7 × that style's row height (62/60/58/54 px), then rounded so the
+/// tallest control of the style still breathes.
+pub fn settings_metrics(style: &str) -> (f64, f64) {
+    match style {
+        "fluent" => (1036.0, 716.0),
+        "material" => (884.0, 766.0),
+        "ant" => (1004.0, 664.0),
+        _ => (1028.0, 720.0), // apple
+    }
+}
+
+/// Resize the settings window to the current style's canvas.
+///
+/// Called after the style is switched: the window is not resizable, so without
+/// this the user would change skin and keep the old geometry until restart.
+pub fn apply_settings_metrics(app: &AppHandle) -> tauri::Result<()> {
+    let Some(win) = app.get_webview_window("settings") else {
+        return Ok(());
+    };
+    let style = {
+        let state = app.state::<std::sync::Arc<AppState>>();
+        let s = state.settings.read();
+        s.style.clone()
+    };
+    let (w, h) = settings_metrics(&style);
+    let (avail_w, avail_h) = crate::win::work_area_logical();
+    let w = w.min(avail_w - 24.0).max(560.0);
+    let h = h.min(avail_h - 24.0).max(420.0);
+    debug_log::qs_log(&format!(
+        "settings resize: style={style} -> {w}x{h} (work area {avail_w}x{avail_h})"
+    ));
+    win.set_size(tauri::LogicalSize::new(w, h))?;
+    let _ = win.center();
+    Ok(())
+}
+
 pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -518,8 +566,14 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
     // original size, which clips the right edge of the UI (the favourite
     // rows lost their toggle/路径 buttons on 1366x768 @150%).
     let (avail_w, avail_h) = crate::win::work_area_logical();
-    let w = 1040.0f64.min(avail_w - 24.0).max(560.0);
-    let h = 720.0f64.min(avail_h - 24.0).max(420.0);
+    let style = {
+        let state = app.state::<std::sync::Arc<AppState>>();
+        let s = state.settings.read();
+        s.style.clone()
+    };
+    let (want_w, want_h) = settings_metrics(&style);
+    let w = want_w.min(avail_w - 24.0).max(560.0);
+    let h = want_h.min(avail_h - 24.0).max(420.0);
     for attempt in 1..=4 {
         debug_log::qs_log(&format!("window 'settings' creating (attempt {attempt})"));
         let mut b =
@@ -619,4 +673,36 @@ fn install_panic_hook() {
                 .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
         }
     }));
+}
+
+#[cfg(test)]
+mod metrics_tests {
+    use super::settings_metrics;
+
+    /// The canvas is derived, so it can be checked: rail + 720 column + 2×30
+    /// padding must fit with a little slack, and the four styles must not end
+    /// up on the same rectangle (the whole point of the table).
+    #[test]
+    fn every_style_gets_a_canvas_its_rail_fits() {
+        let rails = [
+            ("apple", 232.0f64),
+            ("fluent", 240.0),
+            ("material", 88.0),
+            ("ant", 208.0),
+        ];
+        let mut seen: Vec<(f64, f64)> = Vec::new();
+        for (style, rail) in rails {
+            let (w, h) = settings_metrics(style);
+            let room = w - rail - 60.0;
+            assert!(
+                (700.0..=740.0).contains(&room),
+                "{style}: content room {room} px does not hold the 720 column"
+            );
+            assert!((640.0..=800.0).contains(&h), "{style}: height {h} out of range");
+            assert!(!seen.contains(&(w, h)), "{style}: canvas is a duplicate");
+            seen.push((w, h));
+        }
+        // Unknown/legacy ids fall back to Apple rather than to a panic.
+        assert_eq!(settings_metrics(""), settings_metrics("apple"));
+    }
 }

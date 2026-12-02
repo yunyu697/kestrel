@@ -59,6 +59,7 @@ pub fn save_settings(
     // moved out of `exclude_dirs`, so the raw list no longer says what is on.
     let old_excludes = state.settings.read().effective_excludes();
     let old_lang = state.settings.read().language.clone();
+    let old_style = state.settings.read().style.clone();
     let mut settings = settings;
     // The built-in folders are pinned: a full-settings save must never be
     // able to drop them or clear their enabled flag.
@@ -85,6 +86,13 @@ pub fn save_settings(
     if old_roots != settings.indexed_drives || old_excludes != settings.effective_excludes() {
         crate::commands::index::restart_watcher(&app, state.inner());
         crate::commands::index::spawn_rebuild(app.clone(), state.inner().clone());
+    }
+    // Each style has its own canvas: the rails differ by up to 152px, so
+    // keeping the old geometry would leave the pane lopsided until restart.
+    if old_style != settings.style {
+        if let Err(e) = crate::apply_settings_metrics(&app) {
+            crate::debug_log::qs_log(&format!("settings resize failed: {e}"));
+        }
     }
     let _ = app.emit("settings://changed", &settings);
     Ok(())
