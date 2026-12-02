@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.2",
+    date: "2026-12-03",
+    title: {
+      zh: "剪贴板提示改正，卸载不再留下守护任务",
+      en: "The clipboard toast says copied; uninstall clears the watchdog task",
+      ja: "クリップボードの通知が正しくなり、アンインストールで監視タスクも消えます",
+      es: "El aviso del portapapeles dice copiado; desinstalar borra la tarea de vigilancia",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "剪贴板条目确认改为「已复制到剪贴板」，与其它复制提示一致",
+          en: 'Clipboard entries confirm with "Copied to clipboard", matching the other copy hints',
+          ja: "クリップボード項目の確認は「クリップボードにコピーしました」に揃いました",
+          es: "Las entradas del portapapeles confirman con «Copiado al portapapeles», igual que los demás avisos de copia",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "卸载清掉守护任务；开关只在任务指向当前安装时算已装",
+          en: "Uninstall removes the watchdog task; the switch counts as on only when the task points at this install",
+          ja: "アンインストールで監視タスクを削除します。スイッチは現在のインストールを指す場合だけオンになります",
+          es: "Desinstalar borra la tarea de vigilancia; el interruptor solo figura activo si apunta a esta instalación",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-12-02",
     title: {
