@@ -15,7 +15,7 @@
 | K-06 | P3 | 剪贴板的 `Del` / `P` 两个键在底栏与设置页快捷键表中都没有提示，无法被发现 | deferred | 1.4.0 | 1.4.1 | 只改提示、不动行为，攒进 1.5 与剪贴板面板改造一起做 | 下次改剪贴板面板 |
 | K-07 | P3 | 空结果提示只列 `ext:` / `dm:` / `in:`，`type:` / `size:` / `path:` 未提示 | deferred | 1.4.0 | 1.4.1 | 空态提示要重排版面，与筛选语法说明同批 | 筛选语法再增删关键字 |
 | K-08 | P3 | `自动跳转目录` 可在 `启用快速切换` 关闭时保持开启，开关看似可用但实际被短路 | deferred | 1.4.0 | 1.4.1 | 只是显示层灰化，行为已由 `maybe_auto_jump` 早退保证 | 设置页分组重构 |
-| K-09 | P2 | 程序化打开的资源管理器窗口没有被记为可跟随目录（日志只有 `explorer folder pending (no record kept)`），自动跳转因而不触发 | open | 1.4.1 | 1.4.1 | — | 下一次改自动跳转 |
+| K-09 | P2 | 程序化打开的 Explorer 窗口（`reveal_path` / `cmd.explorer` 走 `explorer.exe <path>`）不落目录记录，自动跳转不触发；且记录为空时先早退，连 `quickswitch://skipped` 提示都不发 | open | 1.4.1 | 1.4.1 | — | 下一次改自动跳转 |
 
 ## 1.4.1 修复记录（2026-12-02）
 
@@ -37,7 +37,7 @@
 
 ### 1.4.1 交付状态（2026-12-02 收尾）
 
-- 版本四处升 1.4.1；提交 82468e；tag 1.4.1；Release 已发布（MSI 4,055,040 B / EXE 2,817,874 B）。
+- 版本四处升 1.4.1；提交 `e82468e`；tag `v1.4.1`；Release 已发布（MSI 4,055,040 B / EXE 2,817,874 B）。
 - 本机 7B54 静默安装通过后 kestrel.exe 为 1.4.1，启动一次正常（index 593,049 条、fg hook 已挂）。
 - 门禁：CI `check` 在 `e82468e` 上 success。
 - 仍缺 GUI 取证：K-01 点击、K-04 绕道提示、四皮肤同视口——阻塞原因是 7B54 锁屏，解锁后补。
@@ -49,3 +49,11 @@
 - **K-01 已复验**：查询「任务管理器」→ 预览面板出现 `Button name='运行'`（UIA 树，rect 2218,1344 406x64）→ 触发后 `Taskmgr` 进程出现，窗口由启动器切到 TaskManagerWindow，`qs.log` 记 `hide_launcher`。按钮不再是空实现。
 - **四皮肤同视口实测**（设置窗口，200% 缩放，逻辑值 = 物理/2）：Apple HIG 1041x728（画布 1028x720）、Fluent 2 1049x724（1036x716）、Material 3 897x774（884x766）、Ant Design 1017x672（1004x664）。四个值与规范逐个吻合，切换皮肤即时重设并重新居中，未出现沿用上一套尺寸或只换配色的情况。
 - **K-04 仍未取证，且发现一个新疑点**：用 `Start-Process explorer` 打开目录、停留约 2 秒后按热键回对话框，`qs.log` 只出现 `explorer folder pending (no record kept)`，没有落 `explorer folder recorded`，因此既没跳转也没弹绕道提示。程序化打开的 Explorer 窗口是否被识别，需要读 `record_follows_dialog` 的判定条件后另开一条（暂记 K-09，open）。
+
+### K-09 定性（2026-12-03，读源码）
+
+- 触发点在 `src-tauri/src/win/monitor.rs:312-358`：Explorer 成为前台时按 class 取 `explorer_location(target)`（IShellWindows → IWebBrowser2 的 Document）。`explorer.exe <path>` 拉起的新窗口往往先拿到前台、shell 视图随后才加载，于是走 `None` 分支：清空 `explorer_path`，只记 `explorer folder pending (no record kept)`。1.4.0 已明确不做惰性重解（返回时再解等于“事后猜”），所以这条路径永远没有记录。
+- 后果不止“不跳”：`maybe_auto_jump`（`monitor.rs:801-805`）在 `record == None` 时先早退，走不到 `return_follows_shell` 那支（`:826` 才 emit `quickswitch://skipped`）。用户在「从 Kestrel 打开所在目录 → 打开对话框 → 回来」这条产品自有路径上，既看不到跳转，也看不到任何解释。
+- 影响面：`commands::files::reveal_path`、`commands::update::update_reveal`、`cmd.explorer` 都走 `shell::reveal` / `explorer.exe <path>`，「打开所在目录」这类核心操作全中；手工双击已存在的 Explorer 窗口不受影响。
+- 修法建议（不动 1.4.0 的判据）：Explorer 前台事件里，对“窗口已在前台、Document 还没就绪”做一次有界重试（同 hwnd、仍在前台，约 3×200ms），拿到目录才写记录，仍拿不到就照旧不记。这与被否掉的“返回时惰性解析”性质不同——记录依旧只来自真实看到的目录。
+- 顺带：K-04 的 `quickswitch://skipped` 提示也会被上面这个早退挡掉；K-04 单独复验（绕道浏览器再回来）仍待做。
