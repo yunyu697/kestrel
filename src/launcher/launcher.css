@@ -1184,7 +1184,8 @@
   width: min(560px, calc(100% - 48px));
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  /* Structure only — `styles.css` sets the corner radius per style. */
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow);
   z-index: 60;
   overflow: hidden;

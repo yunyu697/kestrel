@@ -4,7 +4,7 @@ use crate::clipboard as clip;
 use crate::model::{AppEntry, BuildInfo, ClipboardItem, Settings};
 use crate::state::AppState;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
@@ -382,13 +382,6 @@ pub fn set_run_as_admin(app: AppHandle, state: State<'_, Arc<AppState>>, enabled
 #[tauri::command]
 pub fn hide_launcher_window(app: AppHandle) {
     crate::ui::hide_launcher(&app);
-}
-
-#[tauri::command]
-pub fn show_launcher_window(app: AppHandle) {
-    if let Some(state) = app.try_state::<Arc<AppState>>() {
-        crate::ui::show_launcher(&app, &state);
-    }
 }
 
 #[tauri::command]

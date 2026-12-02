@@ -1242,6 +1242,19 @@ function HotkeyCapture({
 }
 
 function SearchPane({ s, update }: { s: Settings; update: Updater }) {
+  // `history_clear` was never called from anywhere: the only way to drop the
+  // "常用" list was turning history off and back on.
+  const [cleared, setCleared] = useState(false);
+  const clearHistory = async () => {
+    const ok = await confirmDialog(
+      t("清除搜索记录会丢掉空查询时的常用条目，索引与收藏夹不受影响。确定继续？"),
+      { title: t("清除搜索记录"), kind: "warning" },
+    ).catch(() => false);
+    if (!ok) return;
+    await api.historyClear();
+    setCleared(true);
+    window.setTimeout(() => setCleared(false), 1600);
+  };
   return (
     <>
       <h1>{t("搜索")}</h1>
@@ -1318,6 +1331,9 @@ function SearchPane({ s, update }: { s: Settings; update: Updater }) {
               fmt={(v) => `${Math.round(v)}`}
               onChange={(v) => update("historyLimit", v)}
             />
+          </Row>
+          <Row label={t("搜索记录")} desc={t("清空后常用条目与历史建议会重新积累")}>
+            <button className="btn" data-size="sm" onClick={clearHistory}>{cleared ? t("已清除") : t("清除")}</button>
           </Row>
         </div>
       </Section>
@@ -1566,7 +1582,25 @@ function IndexPane({
               await api.cancelIndex();
               refreshStatus();
             }}
-          >{t("取消")}</button>
+          >{t("取消索引")}</button>
+          <span className="spacer" />
+          <button
+            className="btn"
+            data-size="sm"
+            disabled={busy}
+            onClick={async () => {
+              // `clear_index` existed since 1.0 with no way to reach it: the
+              // only ways to drop a stale index were rebuilding over it or
+              // deleting files by hand.
+              const ok = await confirmDialog(
+                t("清空索引会丢弃已收录的全部条目（索引磁盘与排除目录保留），之后需要重建索引才能搜索文件。确定继续？"),
+                { title: t("清空索引"), kind: "warning" },
+              ).catch(() => false);
+              if (!ok) return;
+              await api.clearIndex();
+              refreshStatus();
+            }}
+          >{t("清空索引")}</button>
         </div>
       </Section>
 

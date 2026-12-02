@@ -25,7 +25,6 @@ export const api = {
   search: (query: string, limit?: number) =>
     call<SearchResponse>("search", { query, limit }),
   recordQuery: (query: string) => call<void>("record_query", { query }),
-  historyList: () => call<{ query: string; at: number; count: number }[]>("history_list"),
   historyClear: () => call<void>("history_clear"),
 
   indexStatus: () => call<IndexStatus>("index_status"),
@@ -51,10 +50,6 @@ export const api = {
     call<string>("rename_path", { path, newName }),
   createFolder: (parent: string, name: string) =>
     call<string>("create_folder", { parent, name }),
-  bumpUsage: (path: string) => call<void>("bump_usage", { path }),
-  browseFolder: (path: string) => call<boolean>("browse_folder", { path }),
-  runShell: (command: string, cwd?: string) =>
-    call<boolean>("run_shell_command", { command, cwd }),
   spawnProgram: (program: string, args?: string, cwd?: string) =>
     call<boolean>("spawn_program", { program, args, cwd }),
   /** Run a typed command line the way the Windows Run dialog does.
@@ -110,7 +105,6 @@ export const api = {
   setRunAsAdmin: (enabled: boolean) =>
     call<"restarted" | "saved" | "failed">("set_run_as_admin", { enabled }),
   hideLauncher: () => call<void>("hide_launcher_window"),
-  showLauncher: () => call<void>("show_launcher_window"),
   setAlwaysOnTop: (onTop: boolean) => call<void>("set_always_on_top", { onTop }),
   quit: () => call<void>("quit_app"),
 
@@ -129,8 +123,6 @@ export const api = {
   // "ok" | "needsAdmin" | "failed" — registering a logon task needs elevation.
   serviceInstall: () => call<ServiceResult>("service_install"),
   serviceUninstall: () => call<ServiceResult>("service_uninstall"),
-  clearDialogTarget: () => call<void>("clear_dialog_target"),
-  hasDialogTarget: () => call<boolean>("has_dialog_target"),
 
   qsContext: () =>
     call<{ folder: string | null; home: string; children: string[] }>("qs_context"),

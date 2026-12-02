@@ -211,20 +211,6 @@ pub async fn quick_switch_apply(
     Ok(false)
 }
 
-#[tauri::command]
-pub fn clear_dialog_target(state: State<'_, Arc<AppState>>) {
-    *state.dialog.lock() = None;
-}
-
-#[tauri::command]
-pub fn has_dialog_target(state: State<'_, Arc<AppState>>) -> bool {
-    state
-        .dialog
-        .lock()
-        .map(window::is_manual_quick_switch_target)
-        .unwrap_or(false)
-}
-
 /// Where the Quick Switch box is standing: the folder the captured dialog is
 /// showing, the user's home (for `~`), and the subfolders of the current one.
 ///

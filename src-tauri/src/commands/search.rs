@@ -479,11 +479,6 @@ pub fn record_query(state: State<'_, Arc<AppState>>, query: String) {
 }
 
 #[tauri::command]
-pub fn history_list(state: State<'_, Arc<AppState>>) -> Vec<crate::model::HistoryEntry> {
-    state.history.read().clone()
-}
-
-#[tauri::command]
 pub fn history_clear(state: State<'_, Arc<AppState>>) {
     state.history.write().clear();
     state.save_history();

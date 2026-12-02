@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.18",
+    date: "2026-12-02",
+    title: {
+      zh: "两个开关变成真行为，死命令清干净",
+      en: "Two switches made real, dead commands cleared out",
+      ja: "2つのスイッチを実装し、不要なコマンドを整理",
+      es: "Dos interruptores reales y comandos muertos fuera",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "关掉「单击打开」后点击只选中、双击才打开；「记住上次查询」在隐藏后真的恢复",
+          en: "Single-click open and remember-last-query did nothing before: turning single click off now only selects a row and a double click opens it, and the last query is restored after hiding as configured",
+          ja: "「シングルクリックで開く」と「前回の検索語を記憶」が効いていなかったのを実装：オフでは行を選ぶだけでダブルクリックで開き、非表示後は設定どおり前回の検索語を復元",
+          es: "Abrir con un clic y recordar la última búsqueda no hacían nada: al desactivar el clic simple solo se selecciona y el doble clic abre, y la última consulta se restaura tras ocultar",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "文件夹菜单新增「在此处新建文件夹…」，面板内命名，回车即建",
+          en: "Folder action menu gains New folder here…, named inside the panel and created on Enter",
+          ja: "フォルダーの操作メニューに「ここに新しいフォルダー…」を追加し、パネル内で名前を入れて Enter で作成",
+          es: "El menú de carpetas añade Nueva carpeta aquí…, con el nombre escrito en el panel y creada al pulsar Enter",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "索引页可清空索引，搜索页可清除搜索记录，都先确认再执行",
+          en: "Index page gains Empty index and the search page gains Clear search history, both confirmed first",
+          ja: "索引ページに「インデックスを空にする」、検索ページに「検索履歴を消去」を追加し、どちらも確認後に実行",
+          es: "La página de índice añade Vaciar índice y la de búsqueda Borrar historial, ambas con confirmación previa",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "删掉 7 条前端从未调用、也没有入口的命令，调用表重新对齐",
+          en: "Seven commands the front end never called and no screen could reach are gone; the command list and the interface calls match again",
+          ja: "画面から呼べなかった未使用コマンド7件を削除し、コマンド一覧と画面の呼び出しを一対一に戻した",
+          es: "Se eliminan siete comandos que la interfaz nunca llamaba y ninguna pantalla alcanzaba; la lista de comandos y las llamadas vuelven a coincidir",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "弹窗四皮肤圆角 10/4/12/8px（实测）；动作菜单 Del 确实能删",
+          en: "Checksum, rename, new folder and confirm sheets take each style's own corner radius (10 / 4 / 12 / 8px, measured in a rendered viewport), and the Del badge in the action menu now deletes",
+          ja: "チェックサム・名前変更・新規フォルダー・確認の各シートが4つのスタイルごとの角丸（10 / 4 / 12 / 8px、同条件で実測）を持ち、操作メニューの Del 表示が実際に削除する",
+          es: "Las hojas de suma de comprobación, renombrar, nueva carpeta y confirmación usan el radio de cada estilo (10 / 4 / 12 / 8px, medidos en vista renderizada), y la marca Del del menú ya borra",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.17",
     date: "2026-12-02",
     title: {

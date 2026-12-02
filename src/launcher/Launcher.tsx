@@ -125,6 +125,9 @@ function buildActions(hit: SearchHit) {
   if (!isFolder) list.push({ id: "checksum", label: t("计算校验和"), icon: "hash" });
   if (!isFolder) list.push({ id: "notepad", label: t("用记事本编辑"), icon: "file-text" });
   list.push({ id: "term", label: t("在此处打开终端"), icon: "terminal" });
+  // `create_folder` has been registered since 1.0 with no caller anywhere in
+  // the UI; on a folder row this is where people look for it.
+  if (isFolder) list.push({ id: "newfolder", label: t("在此处新建文件夹…"), icon: "plus" });
   list.push({ id: "fav", label: t("添加到收藏夹"), icon: "star" });
   list.push({ id: "rename", label: t("重命名…"), icon: "pen" });
   list.push({ id: "props", label: t("属性"), icon: "info" });
@@ -149,6 +152,9 @@ function buildActions(hit: SearchHit) {
 
 export default function Launcher() {
   const [query, setQuery] = useState("");
+  // Mirrors `query` for the show listener, which is registered once and must
+  // read the newest text when 「记住上次查询」 decides what to restore.
+  const lastQueryRef = useRef("");
   // Mirror of `query` for event listeners registered once on mount: they close
   // over the first render's value otherwise.
   const queryRef = useRef("");
@@ -194,9 +200,11 @@ export default function Launcher() {
   // through a ref rather than closing over a binding declared further down.
   const qsJumpRef = useRef<(target: string, move?: boolean) => void>(() => {});
   qsRef.current = { quick, query, qsDirs, dirSel, hits, selected, pathTarget: "" };
+  if (mode === "search" && !quick) lastQueryRef.current = query;
 
   const [action, setAction] = useState<{ hit: SearchHit; items: ReturnType<typeof buildActions>; idx: number } | null>(null);
   const [renameModal, setRenameModal] = useState<{ path: string; name: string } | null>(null);
+  const [newFolderModal, setNewFolderModal] = useState<{ parent: string; name: string } | null>(null);
   // Destructive actions get an in-panel sheet rather than a native dialog:
   // a native one steals the foreground, and the launcher hides on focus loss,
   // so the confirmation could outlive the window it belongs to.
@@ -347,9 +355,12 @@ export default function Launcher() {
   const listenEvents = useCallback(async () => {
     const win = getCurrentWebviewWindow();
     const un = await win.listen("launcher://shown", async () => {
-      if (settings?.clearQueryOnHide) {
-        setQuery("");
-      }
+      // Two settings meet here. "记住上次查询" restores the previous text,
+      // "隐藏时清空查询" starts blank; the settings page keeps them mutually
+      // exclusive, and blank wins if an old config still has both.
+      const restore = !settings?.clearQueryOnHide && settings?.rememberLastQuery ? lastQueryRef.current : "";
+      if (restore) setQuery(restore);
+      else if (settings?.clearQueryOnHide) setQuery("");
       setMode("search");
       setQuick(false);
       setMenuOpen(false);
@@ -358,7 +369,7 @@ export default function Launcher() {
       setTimeout(() => inputRef.current?.focus(), 30);
       // Empty query → backend returns favorites + most-used + commands.
       try {
-        const res = await api.search("");
+        const res = await api.search(restore);
         setHits(res.hits);
         setSelected(0);
         setHint(res.hint ?? null);
@@ -766,6 +777,12 @@ export default function Launcher() {
         if (e.key === "ArrowDown") { e.preventDefault(); setAction((a) => a && { ...a, idx: Math.min(a.idx + 1, a.items.length - 1) }); }
         else if (e.key === "ArrowUp") { e.preventDefault(); setAction((a) => a && { ...a, idx: Math.max(a.idx - 1, 0) }); }
         else if (e.key === "Enter") { e.preventDefault(); runAction(action.items[action.idx]); }
+        // The delete row carries a "Del" badge; without this branch the badge
+        // was decoration and the documented shortcut did nothing.
+        else if (e.key === "Delete") {
+          const del = action.items.find((i) => i.id === "del");
+          if (del) { e.preventDefault(); runAction(del); }
+        }
         return;
       }
       if (mode === "clipboard") return clipKeyDown(e);
@@ -906,6 +923,23 @@ export default function Launcher() {
     }
   };
 
+  const commitNewFolder = async () => {
+    const cur = newFolderModal;
+    if (!cur) return;
+    const name = cur.name.trim().replace(/[\\/:*?"<>|]/g, "");
+    if (!name) return;
+    setNewFolderModal(null);
+    try {
+      const np = await api.createFolder(cur.parent, name);
+      if (np) {
+        showToast(t("已新建文件夹"));
+        runSearch(query);
+      }
+    } catch {
+      showToast(t("新建文件夹失败"));
+    }
+  };
+
   const commitRename = async () => {
     const cur = renameModal;
     if (!cur) return;
@@ -966,6 +1000,10 @@ export default function Launcher() {
       case "notepad": await api.spawnProgram("notepad.exe", p); break;
       case "term": await api.openTerminal(p); break;
       case "fav": await api.favoritesAdd(p, hit.title); showToast(t("已加入收藏夹")); api.hideLauncher(); return;
+      case "newfolder": {
+        setNewFolderModal({ parent: p, name: "" });
+        return;
+      }
       case "rename": {
         // An in-panel sheet instead of `window.prompt`: the prompt is a
         // WebView-native dialog, so it ignores every one of the four style
@@ -1255,6 +1293,7 @@ export default function Launcher() {
                     idx={i}
                     selected={i === selected}
                     icon={h.path ? icons[h.path] : undefined}
+                    singleClick={settings?.singleClickOpen ?? true}
                     onHover={() => setSelected(i)}
                     onOpen={() => { setSelected(i); openSelected(false, false); }}
                     onMenu={() => {
@@ -1476,6 +1515,42 @@ export default function Launcher() {
         </div>
       )}
 
+      {newFolderModal && (
+        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setNewFolderModal(null); }}>
+          <div className="hash-modal rename-modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="hm-head">
+              <Icon name="plus" size={15} />
+              <span className="t">{t("新建文件夹")}</span>
+              <span className="f">{newFolderModal.parent.split("\\").pop() || newFolderModal.parent}</span>
+              <span className="spacer" />
+              <button className="icon-btn" onClick={() => setNewFolderModal(null)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="hm-body">
+              <input
+                className="rename-input"
+                autoFocus
+                placeholder={t("文件夹名称")}
+                value={newFolderModal.name}
+                onChange={(e) => setNewFolderModal({ ...newFolderModal, name: e.target.value })}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") { e.preventDefault(); setNewFolderModal(null); }
+                  else if (e.key === "Enter") { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); commitNewFolder(); }
+                }}
+              />
+              <div className="rename-foot">
+                <span className="hint"><kbd>↵</kbd>{t("确认")}<kbd>Esc</kbd>{t("取消")}</span>
+                <span className="spacer" />
+                <button className="btn" data-size="sm" onClick={() => setNewFolderModal(null)}>{t("取消")}</button>
+                <button className="btn" data-size="sm" data-variant="primary" onClick={commitNewFolder} disabled={!newFolderModal.name.trim()}>{t("新建")}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {renameModal && (
         <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setRenameModal(null); }}>
           <div className="hash-modal rename-modal" onMouseDown={(e) => e.stopPropagation()}>
@@ -1601,11 +1676,13 @@ function Row(props: {
   idx: number;
   selected: boolean;
   icon?: string;
+  /** Single click opens at once; when off, a click only selects the row. */
+  singleClick: boolean;
   onHover: () => void;
   onOpen: () => void;
   onMenu: () => void;
 }) {
-  const { hit, idx, selected, icon, onHover, onOpen, onMenu } = props;
+  const { hit, idx, selected, icon, singleClick, onHover, onOpen, onMenu } = props;
   const sub = hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
     ? shortPath(hit.subtitle || hit.path || "")
     : hit.subtitle;
@@ -1617,7 +1694,15 @@ function Row(props: {
       className="row"
       style={{ animationDelay: `${Math.min(idx * 7, 160)}ms` }}
       onMouseMove={onHover}
-      onClick={onOpen}
+      onClick={() => {
+        onHover();
+        // 设置 › 常规 › 单击打开 decides this. Off means the row only takes
+        // the selection, the way a file list behaves; double click still opens.
+        if (singleClick) onOpen();
+      }}
+      onDoubleClick={() => {
+        if (!singleClick) onOpen();
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         onHover();

@@ -229,3 +229,27 @@
   height: 20px;
   font-weight: 500;
 }
+
+/* ==================================================================
+   In-panel sheets — checksum, rename, new folder, confirm
+
+   These replaced the WebView-native prompt/confirm, so they are the only
+   place where a dialog is drawn by us; the corner radius is per style for
+   the same reason every other surface is. The four numbers are the ones
+   already declared for this project's style cards in
+   `src/settings/styles.css` (section "Style picker — per-skin geometry"):
+     Apple HIG 10 pt · Fluent 2 4 px · Material 3 12 dp · Ant Design 8 px
+   ================================================================== */
+[data-style="apple"] .hash-modal {
+  border-radius: 10px;
+}
+[data-style="fluent"] .hash-modal {
+  border-radius: 4px;
+}
+[data-style="material"] .hash-modal {
+  border-radius: 12px;
+}
+[data-style="ant"] .hash-modal {
+  border-radius: 8px;
+}
+

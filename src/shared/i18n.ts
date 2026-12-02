@@ -574,6 +574,22 @@ const en: Dict = {
   "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "Restore the previous query on open; mutually exclusive with Clear query on hide",
   "启动器内快捷键": "Keys inside the launcher",
   "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "Window switching, clipboard history, quick notes and the colour picker are always available and have no separate switch.",
+  "在此处新建文件夹…": "New folder here…",
+  "已新建文件夹": "Folder created",
+  "新建文件夹失败": "Could not create the folder",
+  "新建文件夹": "New folder",
+  "文件夹名称": "Folder name",
+  "新建": "Create",
+  "清除搜索记录会丢掉空查询时的常用条目，索引与收藏夹不受影响。确定继续？":
+    "Clearing the search history drops the frequently used list shown on an empty query. The index and favourites are untouched. Continue?",
+  "清除搜索记录": "Clear search history",
+  "搜索记录": "Search history",
+  "清空后常用条目与历史建议会重新积累": "Clearing it lets the frequent list and suggestions build up again from scratch",
+  "已清除": "Cleared",
+  "清空索引会丢弃已收录的全部条目（索引磁盘与排除目录保留），之后需要重建索引才能搜索文件。确定继续？":
+    "Emptying the index discards every indexed entry; the indexed drives and exclusions are kept. File search needs a rebuild afterwards. Continue?",
+  "清空索引": "Empty index",
+  "取消索引": "Stop indexing",
 };
 
 const ja: Dict = {
@@ -1130,6 +1146,22 @@ const ja: Dict = {
   "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "開いたときに前回の検索語を復元します。「隠すときに検索語を消去」とは併用できません",
   "启动器内快捷键": "ランチャー内のショートカット",
   "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "ウィンドウ切替・クリップボード履歴・クイックメモ・色取得は常時利用でき、個別のスイッチはありません。",
+  "在此处新建文件夹…": "ここに新しいフォルダー…",
+  "已新建文件夹": "フォルダーを作成しました",
+  "新建文件夹失败": "フォルダーを作成できませんでした",
+  "新建文件夹": "新しいフォルダー",
+  "文件夹名称": "フォルダー名",
+  "新建": "作成",
+  "清除搜索记录会丢掉空查询时的常用条目，索引与收藏夹不受影响。确定继续？":
+    "検索履歴を消すと、空のクエリで表示されるよく使う項目が失われます。インデックスとお気に入りは影響を受けません。続行しますか？",
+  "清除搜索记录": "検索履歴を消去",
+  "搜索记录": "検索履歴",
+  "清空后常用条目与历史建议会重新积累": "消去すると、よく使う項目と候補は一から積み上がります",
+  "已清除": "消去しました",
+  "清空索引会丢弃已收录的全部条目（索引磁盘与排除目录保留），之后需要重建索引才能搜索文件。确定继续？":
+    "インデックスを空にすると登録済みの項目がすべて失われます（対象ドライブと除外設定は残ります）。ファイル検索には再構築が必要です。続行しますか？",
+  "清空索引": "インデックスを空にする",
+  "取消索引": "索引を中止",
 };
 
 const es: Dict = {
@@ -1702,6 +1734,22 @@ const es: Dict = {
   "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "Restaurar la búsqueda anterior al abrir; incompatible con Vaciar la búsqueda al ocultar",
   "启动器内快捷键": "Atajos dentro del lanzador",
   "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "El cambio de ventanas, el historial del portapapeles, las notas rápidas y el cuentagotas están siempre disponibles, sin interruptor propio.",
+  "在此处新建文件夹…": "Nueva carpeta aquí…",
+  "已新建文件夹": "Carpeta creada",
+  "新建文件夹失败": "No se pudo crear la carpeta",
+  "新建文件夹": "Nueva carpeta",
+  "文件夹名称": "Nombre de la carpeta",
+  "新建": "Crear",
+  "清除搜索记录会丢掉空查询时的常用条目，索引与收藏夹不受影响。确定继续？":
+    "Borrar el historial de búsqueda elimina la lista de elementos frecuentes que aparece con la consulta vacía. El índice y los favoritos no se tocan. ¿Continuar?",
+  "清除搜索记录": "Borrar historial de búsqueda",
+  "搜索记录": "Historial de búsqueda",
+  "清空后常用条目与历史建议会重新积累": "Al borrarlo, la lista de frecuentes y las sugerencias vuelven a acumularse desde cero",
+  "已清除": "Borrado",
+  "清空索引会丢弃已收录的全部条目（索引磁盘与排除目录保留），之后需要重建索引才能搜索文件。确定继续？":
+    "Vaciar el índice descarta todas las entradas registradas; las unidades indexadas y las exclusiones se conservan. Después hay que reconstruirlo para buscar archivos. ¿Continuar?",
+  "清空索引": "Vaciar índice",
+  "取消索引": "Detener indexación",
 };
 
 const zhTW: Dict = {
@@ -2249,6 +2297,22 @@ const zhTW: Dict = {
   "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "開啟時還原上一次的搜尋詞；與「隱藏時清空查詢」互斥",
   "启动器内快捷键": "啟動器內快速鍵",
   "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "視窗切換、剪貼簿歷史、快速筆記與取色常駐可用，不單獨設置開關。",
+  "在此处新建文件夹…": "在此處新建資料夾…",
+  "已新建文件夹": "已新建資料夾",
+  "新建文件夹失败": "無法新建資料夾",
+  "新建文件夹": "新建資料夾",
+  "文件夹名称": "資料夾名稱",
+  "新建": "新建",
+  "清除搜索记录会丢掉空查询时的常用条目，索引与收藏夹不受影响。确定继续？":
+    "清除搜尋記錄會丟掉空查詢時的常用項目，索引與收藏夾不受影響。確定繼續？",
+  "清除搜索记录": "清除搜尋記錄",
+  "搜索记录": "搜尋記錄",
+  "清空后常用条目与历史建议会重新积累": "清除後常用項目與歷史建議會重新累積",
+  "已清除": "已清除",
+  "清空索引会丢弃已收录的全部条目（索引磁盘与排除目录保留），之后需要重建索引才能搜索文件。确定继续？":
+    "清空索引會丟棄已收錄的全部項目（索引磁碟與排除目錄保留），之後需要重建索引才能搜尋檔案。確定繼續？",
+  "清空索引": "清空索引",
+  "取消索引": "取消索引",
 };
 
 const DICTS: Record<Lang, Dict> = { zh: {}, "zh-TW": zhTW, en, ja, es };

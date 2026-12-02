@@ -353,24 +353,7 @@ pub fn create_folder(
 }
 
 #[tauri::command]
-pub fn bump_usage(state: State<'_, Arc<AppState>>, path: String) {
-    state.bump_usage(&path);
-}
-
-/// Open a folder in Explorer (used by the Quick Switch panel).
-#[tauri::command]
-pub async fn browse_folder(state: State<'_, Arc<AppState>>, path: String) -> Result<bool, String> {
-    let privilege = state.settings.read().open_privilege.clone();
-    Ok(run_detached(path, move |p| open_with_privilege(p, &privilege)).await)
-}
-
-#[tauri::command]
-pub fn run_shell_command(command: String, cwd: Option<String>) -> bool {
-    shell::run_shell(&command, cwd.as_deref())
-}
-
-#[tauri::command]
-pub fn spawn_program(program: String, args: Option<String>, cwd: Option<String>) -> bool {
+pub async fn spawn_program(program: String, args: Option<String>, cwd: Option<String>) -> bool {
     shell::spawn(&program, args.as_deref(), cwd.as_deref())
 }
 

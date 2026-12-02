@@ -331,7 +331,6 @@ pub fn run() {
             // search
             commands::search::search,
             commands::search::record_query,
-            commands::search::history_list,
             commands::search::history_clear,
             // index
             commands::index::index_status,
@@ -352,10 +351,7 @@ pub fn run() {
             commands::files::delete_to_trash,
             commands::files::rename_path,
             commands::files::create_folder,
-            commands::files::bump_usage,
-            commands::files::browse_folder,
             commands::files::file_hashes,
-            commands::files::run_shell_command,
             commands::files::spawn_program,
             // run dialog
             commands::run::run_command_line,
@@ -391,7 +387,6 @@ pub fn run() {
             commands::settings::set_run_as_admin,
             commands::settings::set_desktop_shortcut,
             commands::settings::hide_launcher_window,
-            commands::settings::show_launcher_window,
             commands::settings::set_always_on_top,
             commands::settings::quit_app,
             // system
@@ -404,8 +399,6 @@ pub fn run() {
             commands::system::pick_color,
             commands::system::run_builtin,
             commands::system::quick_switch_apply,
-            commands::system::clear_dialog_target,
-            commands::system::has_dialog_target,
             commands::system::qs_context,
             commands::system::service_status,
             commands::system::service_install,
