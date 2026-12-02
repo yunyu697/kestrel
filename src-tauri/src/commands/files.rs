@@ -344,6 +344,11 @@ pub fn create_folder(
     name: String,
 ) -> Result<String, String> {
     let p = Path::new(&parent).join(name.trim());
+    // `create_dir_all` is idempotent: on an existing name it returns Ok and the
+    // sheet would report a folder that was never created. Fail loudly instead.
+    if p.exists() {
+        return Err(format!("{} 已存在", name.trim()));
+    }
     std::fs::create_dir_all(&p).map_err(|e| e.to_string())?;
     let s = p.to_string_lossy().to_string();
     if let Some(entry) = crate::index::make_entry(&p) {
