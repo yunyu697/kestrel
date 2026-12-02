@@ -1234,6 +1234,46 @@
   user-select: text;
 }
 .hash-modal .hm-body .spin-inline { font-size: var(--fs-body); opacity: 0.6; padding: 8px 0; }
+
+/* Rename sheet reuses the checksum sheet's frame: same scrim, same 44px head,
+   same footer rhythm — one modal language for the whole launcher. */
+.rename-modal { width: min(460px, calc(100% - 48px)); }
+.rename-modal .rename-input {
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: var(--fs-body);
+  color: var(--text);
+  background: var(--field, rgba(127, 127, 127, 0.12));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+  user-select: text;
+}
+.rename-modal .rename-input:focus { border-color: var(--accent); }
+.rename-modal .rename-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 2px;
+}
+.rename-modal .rename-foot .hint {
+  font-size: var(--fs-sm);
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rename-modal .rename-foot .spacer { flex: 1; }
+.confirm-modal { width: min(420px, calc(100% - 48px)); }
+.confirm-modal .confirm-body {
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--text);
+  opacity: 0.88;
+  padding: 2px 2px 4px;
+  user-select: text;
+}
 /* Footer gear fits the 34px footer bar */
 .foot .icon-btn { width: 26px; height: 26px; }
 

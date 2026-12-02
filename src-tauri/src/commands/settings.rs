@@ -201,11 +201,13 @@ pub fn clipboard_clear(state: State<'_, Arc<AppState>>) {
 }
 
 #[tauri::command]
-pub fn clipboard_push_text(state: State<'_, Arc<AppState>>, text: String) {
+pub fn clipboard_push_text(state: State<'_, Arc<AppState>>, app: AppHandle, text: String) {
     if let Ok(mut c) = arboard::Clipboard::new() {
-        let _ = c.set_text(text);
+        let _ = c.set_text(text.clone());
     }
-    let _ = state;
+    // Put it in history too, so 复制路径 / 取色 results can be pasted again
+    // later like anything the user copied by hand.
+    clip::record_text(state.inner(), &app, text);
 }
 
 // ---------------- favorites ----------------

@@ -266,7 +266,7 @@ export default function Settings() {
           </div>
           <div className="sb-pane">
             {active === "general" && (
-              <GeneralPane s={settings} update={update} flash={flashToast} />
+              <GeneralPane s={settings} update={update} updateMany={updateMany} flash={flashToast} />
             )}
             {active === "appearance" && (
               <AppearancePane s={settings} update={update} updateMany={updateMany} />
@@ -431,10 +431,12 @@ function Seg<T extends string>({
 function GeneralPane({
   s,
   update,
+  updateMany,
   flash,
 }: {
   s: Settings;
   update: Updater;
+  updateMany: (patch: Partial<Settings>) => void;
   flash: (msg: string) => void;
 }) {
   const [svc, setSvc] = useState<boolean | null>(null);
@@ -548,11 +550,11 @@ function GeneralPane({
           <Row label={t("打开后自动隐藏")} desc={t("选择结果后立即隐藏启动器")}>
             <Toggle on={s.closeAfterOpen} onChange={(v) => update("closeAfterOpen", v)} />
           </Row>
-          <Row label={t("隐藏时清空查询")} desc={t("每次打开都从空白查询开始")}>
-            <Toggle on={s.clearQueryOnHide} onChange={(v) => update("clearQueryOnHide", v)} />
+          <Row label={t("隐藏时清空查询")} desc={t("每次打开都从空白查询开始；与「记住上次查询」互斥")}>
+            <Toggle on={s.clearQueryOnHide} onChange={(v) => updateMany({ clearQueryOnHide: v, rememberLastQuery: v ? false : s.rememberLastQuery })} />
           </Row>
-          <Row label={t("记住上次查询")} desc={t("打开时恢复上一次的搜索词")}>
-            <Toggle on={s.rememberLastQuery} onChange={(v) => update("rememberLastQuery", v)} />
+          <Row label={t("记住上次查询")} desc={t("打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥")}>
+            <Toggle on={s.rememberLastQuery} onChange={(v) => updateMany({ rememberLastQuery: v, clearQueryOnHide: v ? false : s.clearQueryOnHide })} />
           </Row>
           <Row label={t("单击打开")} desc={t("在结果列表单击即可打开（默认双击）")}>
             <Toggle on={s.singleClickOpen} onChange={(v) => update("singleClickOpen", v)} />
@@ -1136,9 +1138,38 @@ function HotkeysPane({
           </Row>
         </div>
       </Section>
+
+      {/* These keys are handled inside the launcher and cannot be rebound, so
+          this section is a reference, not a setting. Before it existed the
+          launcher's Ctrl+1 / Ctrl+, / Tab were only announced by the footer
+          hint and vanished the moment the footer changed mode. */}
+      <Section title={t("启动器内快捷键")}>
+        <div className="card">
+          {LAUNCHER_KEYS.map((k) => (
+            <Row key={k.keys} label={k.keys} desc={t(k.desc)}>
+              <span className="hint">{t(k.scope)}</span>
+            </Row>
+          ))}
+        </div>
+      </Section>
     </>
   );
 }
+
+const LAUNCHER_KEYS: { keys: string; desc: string; scope: string }[] = [
+  { keys: "↑ ↓", desc: "在结果之间移动", scope: "搜索" },
+  { keys: "Enter", desc: "打开选中项", scope: "搜索" },
+  { keys: "Ctrl + Enter", desc: "在资源管理器中定位", scope: "搜索" },
+  { keys: "Shift + Enter", desc: "用其他程序打开", scope: "搜索" },
+  { keys: "Ctrl + Shift + Enter", desc: "以管理员身份运行", scope: "搜索" },
+  { keys: "Tab / Ctrl + K", desc: "打开动作菜单（重命名、复制路径、删除等）", scope: "搜索" },
+  { keys: "Delete", desc: "删除到回收站（动作菜单内）", scope: "动作菜单" },
+  { keys: "Ctrl + 1", desc: "切换到剪贴板历史", scope: "面板" },
+  { keys: "Ctrl + ,", desc: "打开设置", scope: "全局" },
+  { keys: "Tab / M", desc: "窗口操作菜单 / 最小化选中窗口", scope: "窗口切换" },
+  { keys: "→ / ←", desc: "进入子目录 / 返回上级", scope: "快速切换" },
+  { keys: "Esc", desc: "清空查询，再次按下隐藏启动器", scope: "全局" },
+];
 
 function HotkeyCapture({
   value,
@@ -1252,9 +1283,6 @@ function SearchPane({ s, update }: { s: Settings; update: Updater }) {
           </Row>
           <Row label={t("搜索命令")} desc={t("内置系统命令（控制面板、终端等）")}>
             <Toggle on={s.searchCommands} onChange={(v) => update("searchCommands", v)} />
-          </Row>
-          <Row label={t("文件内容")} desc={t("实验性：索引文件内容（较慢）")}>
-            <Toggle on={s.searchFileContent} onChange={(v) => update("searchFileContent", v)} />
           </Row>
         </div>
       </Section>
@@ -2086,14 +2114,11 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           <Row label={t("计算器")} desc={t("在搜索框直接输入算式，实时得出结果")}>
             <Toggle on={s.calculatorEnabled} onChange={(v) => update("calculatorEnabled", v)} />
           </Row>
-          <Row label={t("窗口切换器")} desc={t("快速浏览并切换已打开的窗口")}>
-            <Toggle
-              on={s.windowSwitcherEnabled}
-              onChange={(v) => update("windowSwitcherEnabled", v)}
-            />
-          </Row>
         </div>
       </Section>
+      <div className="hint">
+        {t("窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。")}
+      </div>
 
       <Section title={t("快捷笔记")}>
         <div className="field">

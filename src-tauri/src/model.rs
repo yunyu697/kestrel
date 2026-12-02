@@ -313,7 +313,6 @@ pub struct Settings {
     pub fuzzy_search: bool,
     pub search_apps: bool,
     pub search_commands: bool,
-    pub search_file_content: bool,
     pub history_enabled: bool,
     pub history_limit: u32,
     /// Offer a typed command line as a result — the Windows "Run" behaviour:
@@ -328,7 +327,6 @@ pub struct Settings {
     pub clipboard_limit: u32,
     pub clipboard_images: bool,
     pub calculator_enabled: bool,
-    pub window_switcher_enabled: bool,
     pub quick_notes: String,
 
     // ---- collections ----
@@ -397,7 +395,6 @@ impl Default for Settings {
             fuzzy_search: true,
             search_apps: true,
             search_commands: true,
-            search_file_content: false,
             history_enabled: true,
             history_limit: 200,
             run_enabled: true,
@@ -407,7 +404,6 @@ impl Default for Settings {
             clipboard_limit: 200,
             clipboard_images: false,
             calculator_enabled: true,
-            window_switcher_enabled: true,
             quick_notes: String::new(),
 
             favorites: default_favorites(crate::i18n::detect_system()),

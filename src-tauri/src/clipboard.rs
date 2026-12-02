@@ -106,6 +106,22 @@ fn push_text(state: &Arc<AppState>, app: &AppHandle, text: String) {
     let _ = app.emit("clipboard://item", ());
 }
 
+/// Record text that Kestrel itself put on the clipboard (copy path, colour
+/// picker, …). Historically only the OS watcher wrote history, so anything the
+/// app copied for you was the one thing the clipboard manager never saw.
+/// Honours `clipboard_enabled`: with the feature off, copying must leave no
+/// trace, exactly like copying in any other program would.
+pub fn record_text(state: &Arc<AppState>, app: &AppHandle, text: String) {
+    if !state.settings.read().clipboard_enabled {
+        return;
+    }
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() || trimmed.len() >= 200_000 {
+        return;
+    }
+    push_text(state, app, trimmed);
+}
+
 fn push_image(state: &Arc<AppState>, app: &AppHandle, url: String) {
     let mut store = state.clipboard.write();
     store.retain(|i| i.kind != "image");

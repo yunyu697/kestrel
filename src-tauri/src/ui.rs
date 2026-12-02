@@ -512,24 +512,30 @@ fn reveal_settings(app: &AppHandle, win: &WebviewWindow) {
 }
 
 fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry>> {
-    let show = MenuItem::with_id(
-        app,
-        "show",
-        crate::i18n::tr(lang, "tray.show"),
-        true,
-        Some("Alt+Space"),
-    )?;
+    // The accelerator shown next to 显示 must be the shortcut that actually
+    // works. Hard-coding "Alt+Space" left the tray advertising a dead key the
+    // moment the user rebound the launcher hotkey.
+    let hotkey = app
+        .try_state::<Arc<AppState>>()
+        .map(|s| s.settings.read().hotkey_toggle.clone())
+        .unwrap_or_default();
+    let accel = if hotkey.trim().is_empty() {
+        None
+    } else {
+        Some(hotkey.as_str())
+    };
+    let show_label = crate::i18n::tr(lang, "tray.show");
+    // An accelerator string the platform rejects would fail the whole menu, so
+    // an unparsable hotkey degrades to a plain item instead of a tray with no
+    // menu at all.
+    let show = match MenuItem::with_id(app, "show", show_label, true, accel) {
+        Ok(item) => item,
+        Err(_) => MenuItem::with_id(app, "show", show_label, true, None::<&str>)?,
+    };
     let settings = MenuItem::with_id(
         app,
         "settings",
         crate::i18n::tr(lang, "tray.settings"),
-        true,
-        None::<&str>,
-    )?;
-    let reindex = MenuItem::with_id(
-        app,
-        "reindex",
-        crate::i18n::tr(lang, "tray.reindex"),
         true,
         None::<&str>,
     )?;
@@ -541,7 +547,7 @@ fn build_tray_menu(app: &AppHandle, lang: &str) -> tauri::Result<Menu<tauri::Wry
         true,
         None::<&str>,
     )?;
-    Menu::with_items(app, &[&show, &settings, &reindex, &sep, &quit])
+    Menu::with_items(app, &[&show, &settings, &sep, &quit])
 }
 
 /// Re-label the tray icon after a language switch (no restart needed).
@@ -607,11 +613,6 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "settings" => open_settings(app),
-            "reindex" => {
-                if let Some(state) = app.try_state::<Arc<AppState>>() {
-                    crate::commands::index::spawn_rebuild(app.clone(), state.inner().clone());
-                }
-            }
             "quit" => {
                 crate::watchdog::mark_graceful_quit();
                 app.exit(0);

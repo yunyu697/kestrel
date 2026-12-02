@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.17",
+    date: "2026-12-02",
+    title: {
+      zh: "去掉假开关，窗口操作与确认框补到位",
+      en: "Dead switches removed, window actions and confirmations made real",
+      ja: "効かないスイッチを削除し、ウィンドウ操作と確認を実装",
+      es: "Fuera interruptores falsos: acciones de ventana y confirmaciones reales",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "删掉两个从不生效的开关：文件内容搜索、窗口切换器",
+          en: "Removed two switches that never did anything: file content search, window switcher",
+          ja: "効かなかった2つのスイッチを削除：ファイル内容検索、ウィンドウ切替",
+          es: "Eliminados dos interruptores inútiles: búsqueda en contenido y conmutador de ventanas",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "窗口列表按 Tab 可最小化、关闭、置顶、贴左/右半屏",
+          en: "Tab in the window list now minimizes, closes, pins and snaps left/right",
+          ja: "ウィンドウ一覧で Tab から最小化・閉じる・最前面・左右スナップ",
+          es: "Tab en la lista de ventanas minimiza, cierra, fija y ajusta a izquierda/derecha",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "复制路径与取色结果也写进剪贴板历史，可再次粘贴",
+          en: "Copied paths and picked colours now land in clipboard history too",
+          ja: "コピーしたパスや取得した色もクリップボード履歴に残ります",
+          es: "Las rutas copiadas y los colores elegidos también van al historial",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "托盘「显示」旁的快捷键跟随设置，不再写死 Alt+Space",
+          en: "The tray shortcut label now follows the configured hotkey instead of a hard-coded Alt+Space",
+          ja: "トレイのショートカット表示が設定に追従し、Alt+Space 固定ではなくなりました",
+          es: "La etiqueta del atajo en la bandeja ahora sigue el ajuste guardado, no un Alt+Space fijo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "重命名、删除与重建索引改用面板内对话框，四皮肤一致",
+          en: "Rename, delete and rebuild use in-panel sheets, consistent across all four skins",
+          ja: "名前変更・削除・再構築をパネル内ダイアログに統一（4スキン共通）",
+          es: "Renombrar, borrar y reindexar usan hojas internas, iguales en los cuatro estilos",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.16",
     date: "2026-12-01",
     title: {

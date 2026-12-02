@@ -196,11 +196,19 @@ export default function Launcher() {
   qsRef.current = { quick, query, qsDirs, dirSel, hits, selected, pathTarget: "" };
 
   const [action, setAction] = useState<{ hit: SearchHit; items: ReturnType<typeof buildActions>; idx: number } | null>(null);
+  const [renameModal, setRenameModal] = useState<{ path: string; name: string } | null>(null);
+  // Destructive actions get an in-panel sheet rather than a native dialog:
+  // a native one steals the foreground, and the launcher hides on focus loss,
+  // so the confirmation could outlive the window it belongs to.
+  const [confirmSheet, setConfirmSheet] = useState<
+    { title: string; body: string; ok: string; run: () => void } | null
+  >(null);
 
   const [clipboard, setClipboard] = useState<ClipboardItem[]>([]);
   const [clipSel, setClipSel] = useState(0);
   const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [winSel, setWinSel] = useState(0);
+  const [winMenu, setWinMenu] = useState<{ info: WindowInfo; items: { id: string; label: string; icon: string; act: () => void }[]; idx: number } | null>(null);
   const [notes, setNotes] = useState("");
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -741,6 +749,18 @@ export default function Launcher() {
   // ---- keyboard ----
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // The confirmation sheet owns the keyboard while it is up, otherwise
+      // Enter would reach through the scrim and open the row behind it.
+      if (confirmSheet) {
+        e.preventDefault();
+        if (e.key === "Escape") setConfirmSheet(null);
+        else if (e.key === "Enter") {
+          const c = confirmSheet;
+          setConfirmSheet(null);
+          c.run();
+        }
+        return;
+      }
       if (action) {
         if (e.key === "Escape") { setAction(null); return; }
         if (e.key === "ArrowDown") { e.preventDefault(); setAction((a) => a && { ...a, idx: Math.min(a.idx + 1, a.items.length - 1) }); }
@@ -807,6 +827,7 @@ export default function Launcher() {
       }
     },
     [
+      confirmSheet,
       action,
       mode,
       navHits,
@@ -841,11 +862,62 @@ export default function Launcher() {
     }
   };
 
+  // The backend has carried close/minimize/topmost/snap since 1.0, but the
+  // panel only ever called `activate`, so four window commands were reachable
+  // from nowhere. Tab (or right-click) now opens them on the selected row,
+  // mirroring Tab-on-a-result in search mode.
+  const buildWinActions = (w: WindowInfo) => [
+    { id: "activate", label: t("切换到此窗口"), icon: "external", act: () => { api.activateWindow(w.hwnd); api.hideLauncher(); } },
+    { id: "minimize", label: t("最小化"), icon: "minus", act: () => { api.minimizeWindow(w.hwnd); } },
+    { id: "close", label: t("关闭窗口"), icon: "close", act: () => { api.closeWindow(w.hwnd); setWindows((list) => list.filter((x) => x.hwnd !== w.hwnd)); } },
+    { id: "topmost", label: t("切换置顶"), icon: "pin", act: () => { api.toggleTopmost(w.hwnd); } },
+    { id: "snap-left", label: t("贴到左半屏"), icon: "monitor", act: () => { api.snapWindow(w.hwnd, "left"); } },
+    { id: "snap-right", label: t("贴到右半屏"), icon: "monitor", act: () => { api.snapWindow(w.hwnd, "right"); } },
+  ];
+
+  const openWinMenu = (w: WindowInfo) => setWinMenu({ info: w, items: buildWinActions(w), idx: 0 });
+
+  const runWinAction = (it: { act: () => void }) => {
+    setWinMenu(null);
+    it.act();
+  };
+
+  const winMenuKeyDown = (e: React.KeyboardEvent) => {
+    if (!winMenu) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setWinMenu(null); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); e.stopPropagation(); setWinMenu((m) => m && { ...m, idx: Math.min(m.idx + 1, m.items.length - 1) }); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); setWinMenu((m) => m && { ...m, idx: Math.max(m.idx - 1, 0) }); }
+    else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); const it = winMenu.items[winMenu.idx]; if (it) runWinAction(it); }
+  };
+
   const winKeyDown = (e: React.KeyboardEvent) => {
+    if (winMenu) { winMenuKeyDown(e); return; }
     if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setWinSel((s) => Math.min(s + 1, windows.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setWinSel((s) => Math.max(s - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); const w = windows[winSel]; if (w) { api.activateWindow(w.hwnd); api.hideLauncher(); } }
+    else if (e.key === "Tab" || (e.key.toLowerCase() === "k" && e.ctrlKey)) {
+      e.preventDefault();
+      const w = windows[winSel];
+      if (w) openWinMenu(w);
+    } else if (e.key.toLowerCase() === "m") {
+      const w = windows[winSel];
+      if (w) { api.minimizeWindow(w.hwnd); }
+    }
+  };
+
+  const commitRename = async () => {
+    const cur = renameModal;
+    if (!cur) return;
+    const name = cur.name.trim();
+    if (!name) return;
+    setRenameModal(null);
+    if (name === cur.path.split("\\").pop()) return;
+    const np = await api.renamePath(cur.path, name);
+    if (np) {
+      showToast(t("已重命名"));
+      runSearch(query);
+    }
   };
 
   const runAction = async (item: { id: string; label: string }) => {
@@ -895,17 +967,27 @@ export default function Launcher() {
       case "term": await api.openTerminal(p); break;
       case "fav": await api.favoritesAdd(p, hit.title); showToast(t("已加入收藏夹")); api.hideLauncher(); return;
       case "rename": {
-        const nm = window.prompt(t("重命名为："), p.split("\\").pop() || "");
-        if (nm) { const np = await api.renamePath(p, nm); if (np) showToast(t("已重命名")); runSearch(query); }
+        // An in-panel sheet instead of `window.prompt`: the prompt is a
+        // WebView-native dialog, so it ignores every one of the four style
+        // skins and appears as an OS grey box over a translucent window.
+        setAction(null);
+        setRenameModal({ path: p, name: p.split("\\").pop() || "" });
         return;
       }
       case "props": await api.showProperties(p); break;
       case "del": {
-        if (window.confirm(t("确定将 “{name}” 删除到回收站？", { name: hit.title }))) {
-          const n = await api.deleteToTrash([p]);
-          showToast(t("已删除 {n} 项", { n }));
-          runSearch(query);
-        }
+        setConfirmSheet({
+          title: t("删除到回收站"),
+          body: t("确定将 “{name}” 删除到回收站？", { name: hit.title }),
+          ok: t("删除"),
+          run: () => {
+            void (async () => {
+              const n = await api.deleteToTrash([p]);
+              showToast(t("已删除 {n} 项", { n }));
+              runSearch(query);
+            })();
+          },
+        });
         return;
       }
     }
@@ -923,12 +1005,19 @@ export default function Launcher() {
       id: "reindex",
       label: t("重建索引"),
       icon: "refresh",
-      act: async () => {
+      act: () => {
         // A rebuild walks every indexed drive: minutes of disk churn and
-        // temporarily incomplete file results. Never do that on a stray click.
-        if (!window.confirm(t("重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？"))) return;
-        await api.rebuildIndex();
-        showToast(t("开始重建索引"));
+        // temporarily incomplete file results. Never do that on a stray click,
+        // and use the same wording as 设置 › 索引 so the two entry points
+        // cannot disagree about how dangerous this is.
+        setConfirmSheet({
+          title: t("重建索引"),
+          body: t("重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？"),
+          ok: t("继续"),
+          run: () => {
+            void api.rebuildIndex().then(() => showToast(t("开始重建索引")));
+          },
+        });
       },
     },
   ];
@@ -1209,10 +1298,19 @@ export default function Launcher() {
                 <Icon name="window" size={16} />
                 <span className="t">{t("窗口切换")}</span>
                 <span className="count">{t("{n} 个", { n: windows.length })}</span>
+                <span className="spacer" />
+                <button className="btn" data-size="sm" onClick={() => api.listWindows().then((w) => { setWindows(w); setWinSel(0); })}>{t("刷新")}</button>
               </div>
               <div className="clip-list">
+                {windows.length === 0 && <div className="empty"><div className="big">{t("没有可切换的窗口")}</div><div className="small">{t("打开其他程序的窗口后这里会列出来。")}</div></div>}
                 {windows.map((w, i) => (
-                  <button key={w.hwnd} className="win-item" data-selected={i === winSel} onClick={() => { setWinSel(i); api.activateWindow(w.hwnd); api.hideLauncher(); }}>
+                  <button
+                    key={w.hwnd}
+                    className="win-item"
+                    data-selected={i === winSel}
+                    onClick={() => { setWinSel(i); api.activateWindow(w.hwnd); api.hideLauncher(); }}
+                    onContextMenu={(e) => { e.preventDefault(); setWinSel(i); openWinMenu(w); }}
+                  >
                     <div className="ico"><Icon name="window" size={20} /></div>
                     <div className="meta2">
                       <div className="n">{w.title}</div>
@@ -1291,6 +1389,15 @@ export default function Launcher() {
                 <Icon name="gear" size={15} />
               </button>
             </>
+          ) : mode === "windows" ? (
+            <>
+              <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
+              <span className="hint"><kbd>Tab</kbd>{t("操作")}</span>
+              <span className="hint optional"><kbd>↵</kbd>{t("切换 ·")}<kbd>M</kbd>{t("最小化")}</span>
+              <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
+              <span className="grow" />
+              <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
+            </>
           ) : (
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
@@ -1342,6 +1449,105 @@ export default function Launcher() {
                   {it.key && <span className="k"><kbd>{it.key}</kbd></span>}
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {winMenu && (
+        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setWinMenu(null); }}>
+          <div className="actions" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="head">
+              <div className="ico"><Icon name="window" size={18} /></div>
+              <div className="t">
+                <div className="n">{winMenu.info.title}</div>
+                <div className="p">{winMenu.info.process}</div>
+              </div>
+            </div>
+            <div className="items">
+              {winMenu.items.map((it, i) => (
+                <button key={it.id} className="item" data-selected={i === winMenu.idx} data-danger={it.id === "close"} onMouseEnter={() => setWinMenu((m) => m && { ...m, idx: i })} onClick={() => runWinAction(it)}>
+                  <Icon name={it.icon} size={16} />
+                  <span>{it.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renameModal && (
+        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setRenameModal(null); }}>
+          <div className="hash-modal rename-modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="hm-head">
+              <Icon name="pen" size={15} />
+              <span className="t">{t("重命名")}</span>
+              <span className="f">{renameModal.path.split("\\").pop()}</span>
+              <span className="spacer" />
+              <button className="icon-btn" onClick={() => setRenameModal(null)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="hm-body">
+              <input
+                className="rename-input"
+                autoFocus
+                value={renameModal.name}
+                onChange={(e) => setRenameModal({ ...renameModal, name: e.target.value })}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") { e.preventDefault(); setRenameModal(null); }
+                  else if (e.key === "Enter") { e.preventDefault(); (e.currentTarget as HTMLInputElement).blur(); commitRename(); }
+                }}
+                onFocus={(e) => {
+                  // Select the stem only, so a typed name replaces the file
+                  // name but an existing extension is not silently destroyed.
+                  const dot = e.currentTarget.value.lastIndexOf(".");
+                  e.currentTarget.setSelectionRange(0, dot > 0 ? dot : e.currentTarget.value.length);
+                }}
+              />
+              <div className="rename-foot">
+                <span className="hint"><kbd>↵</kbd>{t("确认")}<kbd>Esc</kbd>{t("取消")}</span>
+                <span className="spacer" />
+                <button className="btn" data-size="sm" onClick={() => setRenameModal(null)}>{t("取消")}</button>
+                <button className="btn" data-size="sm" data-variant="primary" onClick={commitRename} disabled={!renameModal.name.trim()}>{t("重命名")}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmSheet && (
+        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setConfirmSheet(null); }}>
+          <div className="hash-modal confirm-modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="hm-head">
+              <Icon name="info" size={15} />
+              <span className="t">{confirmSheet.title}</span>
+              <span className="spacer" />
+              <button className="icon-btn" onClick={() => setConfirmSheet(null)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="hm-body">
+              <div className="confirm-body">{confirmSheet.body}</div>
+              <div className="rename-foot">
+                <span className="hint"><kbd>↵</kbd>{t("确认")}<kbd>Esc</kbd>{t("取消")}</span>
+                <span className="spacer" />
+                <button className="btn" data-size="sm" onClick={() => setConfirmSheet(null)}>{t("取消")}</button>
+                <button
+                  className="btn"
+                  data-size="sm"
+                  data-variant="primary"
+                  autoFocus
+                  onClick={() => {
+                    const c = confirmSheet;
+                    setConfirmSheet(null);
+                    c.run();
+                  }}
+                >
+                  {confirmSheet.ok}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -135,7 +135,6 @@ export interface Settings {
   fuzzySearch: boolean;
   searchApps: boolean;
   searchCommands: boolean;
-  searchFileContent: boolean;
   historyEnabled: boolean;
   historyLimit: number;
   runEnabled: boolean;
@@ -145,7 +144,6 @@ export interface Settings {
   clipboardLimit: number;
   clipboardImages: boolean;
   calculatorEnabled: boolean;
-  windowSwitcherEnabled: boolean;
   quickNotes: string;
 
   favorites: Favorite[];

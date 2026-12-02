@@ -557,6 +557,23 @@ const en: Dict = {
     "Blocky and expressive: an icon rail, surfaces layered by tone, selection as a pill",
   "密度与规则：菜单侧栏，逐行分隔线，紧凑行高":
     "Dense and regular: a menu rail, a divider under every row, tighter rows",
+  "切换到此窗口": "Switch to this window",
+  "最小化": "Minimize",
+  "关闭窗口": "Close window",
+  "切换置顶": "Toggle always-on-top",
+  "贴到左半屏": "Snap to the left half",
+  "贴到右半屏": "Snap to the right half",
+  "继续": "Continue",
+  "刷新": "Refresh",
+  "没有可切换的窗口": "No windows to switch to",
+  "打开其他程序的窗口后这里会列出来。": "Windows from other programs show up here once they open.",
+  "切换 ·": "Switch ·",
+  "重命名": "Rename",
+  "确认": "Confirm",
+  "每次打开都从空白查询开始；与「记住上次查询」互斥": "Start from an empty query every time; mutually exclusive with Remember last query",
+  "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "Restore the previous query on open; mutually exclusive with Clear query on hide",
+  "启动器内快捷键": "Keys inside the launcher",
+  "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "Window switching, clipboard history, quick notes and the colour picker are always available and have no separate switch.",
 };
 
 const ja: Dict = {
@@ -1096,6 +1113,23 @@ const ja: Dict = {
     "面で語る構成：アイコンレール、表面色の階層、カプセル形の選択",
   "密度与规则：菜单侧栏，逐行分隔线，紧凑行高":
     "密度と規則：メニュー式のレール、各行に区切り線、詰めた行高",
+  "切换到此窗口": "このウィンドウに切り替え",
+  "最小化": "最小化",
+  "关闭窗口": "ウィンドウを閉じる",
+  "切换置顶": "最前面を切り替え",
+  "贴到左半屏": "左半分に配置",
+  "贴到右半屏": "右半分に配置",
+  "继续": "続行",
+  "刷新": "更新",
+  "没有可切换的窗口": "切り替えできるウィンドウがありません",
+  "打开其他程序的窗口后这里会列出来。": "他のプログラムのウィンドウを開くとここに表示されます。",
+  "切换 ·": "切替 ·",
+  "重命名": "名前を変更",
+  "确认": "確認",
+  "每次打开都从空白查询开始；与「记住上次查询」互斥": "毎回空の検索で開きます。「前回の検索語を記憶」とは併用できません",
+  "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "開いたときに前回の検索語を復元します。「隠すときに検索語を消去」とは併用できません",
+  "启动器内快捷键": "ランチャー内のショートカット",
+  "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "ウィンドウ切替・クリップボード履歴・クイックメモ・色取得は常時利用でき、個別のスイッチはありません。",
 };
 
 const es: Dict = {
@@ -1651,6 +1685,23 @@ const es: Dict = {
     "Por bloques: riel de iconos, superficies escalonadas y selección en píldora",
   "密度与规则：菜单侧栏，逐行分隔线，紧凑行高":
     "Denso y regular: riel de menú, separador en cada fila y filas más ajustadas",
+  "切换到此窗口": "Cambiar a esta ventana",
+  "最小化": "Minimizar",
+  "关闭窗口": "Cerrar ventana",
+  "切换置顶": "Alternar siempre visible",
+  "贴到左半屏": "Ajustar a la mitad izquierda",
+  "贴到右半屏": "Ajustar a la mitad derecha",
+  "继续": "Continuar",
+  "刷新": "Actualizar",
+  "没有可切换的窗口": "No hay ventanas a las que cambiar",
+  "打开其他程序的窗口后这里会列出来。": "Las ventanas de otros programas aparecen aquí al abrirse.",
+  "切换 ·": "Cambiar ·",
+  "重命名": "Renombrar",
+  "确认": "Confirmar",
+  "每次打开都从空白查询开始；与「记住上次查询」互斥": "Empezar siempre con una búsqueda vacía; incompatible con Recordar la última búsqueda",
+  "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "Restaurar la búsqueda anterior al abrir; incompatible con Vaciar la búsqueda al ocultar",
+  "启动器内快捷键": "Atajos dentro del lanzador",
+  "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "El cambio de ventanas, el historial del portapapeles, las notas rápidas y el cuentagotas están siempre disponibles, sin interruptor propio.",
 };
 
 const zhTW: Dict = {
@@ -2181,6 +2232,23 @@ const zhTW: Dict = {
     "塊面表達：圖示導覽列，表面色分層，膠囊形選取",
   "密度与规则：菜单侧栏，逐行分隔线，紧凑行高":
     "密度與規則：選單側欄，逐列分隔線，緊湊列高",
+  "切换到此窗口": "切換到此視窗",
+  "最小化": "最小化",
+  "关闭窗口": "關閉視窗",
+  "切换置顶": "切換置頂",
+  "贴到左半屏": "貼到左半螢幕",
+  "贴到右半屏": "貼到右半螢幕",
+  "继续": "繼續",
+  "刷新": "重新整理",
+  "没有可切换的窗口": "沒有可切換的視窗",
+  "打开其他程序的窗口后这里会列出来。": "開啟其他程式的視窗後這裡會列出。",
+  "切换 ·": "切換 ·",
+  "重命名": "重新命名",
+  "确认": "確認",
+  "每次打开都从空白查询开始；与「记住上次查询」互斥": "每次開啟都從空白查詢開始；與「記住上次查詢」互斥",
+  "打开时恢复上一次的搜索词；与「隐藏时清空查询」互斥": "開啟時還原上一次的搜尋詞；與「隱藏時清空查詢」互斥",
+  "启动器内快捷键": "啟動器內快速鍵",
+  "窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。": "視窗切換、剪貼簿歷史、快速筆記與取色常駐可用，不單獨設置開關。",
 };
 
 const DICTS: Record<Lang, Dict> = { zh: {}, "zh-TW": zhTW, en, ja, es };
