@@ -225,6 +225,9 @@ export default function Launcher() {
   const seq = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const qsTimer = useRef<number | null>(null);
+  // Notes are saved after typing pauses, not on every keystroke: each save
+  // rewrites the whole settings file, and a paragraph is a few hundred writes.
+  const notesTimer = useRef<number | null>(null);
   // Every context read answers "where is the dialog now". They are async and
   // they overlap — the one issued before a jump can land after it and drag the
   // box back to the previous folder, which then resolves the next relative
@@ -435,6 +438,12 @@ export default function Launcher() {
       if (qsTimer.current) window.clearTimeout(qsTimer.current);
       qsTimer.current = window.setTimeout(loadQsContext, 350);
     });
+    const u10 = await win.listen("quickswitch://skipped", (e: any) => {
+      // 1.4.0 decides by where the user came back from, which is invisible on
+      // screen: without a word, "we deliberately did not move" and "the jump is
+      // broken" look exactly the same.
+      if (e.payload === "other-app") showToast(t("刚才经过了其它程序，所以目录没有跳转"));
+    });
     const u8 = await win.listen("quickswitch://jump", () => {
       const st = qsRef.current;
       if (!st.quick) return;
@@ -444,7 +453,7 @@ export default function Launcher() {
         st.pathTarget || (st.query === "" ? st.qsDirs[st.dirSel] : st.hits[st.selected]?.path);
       if (target) qsJumpRef.current(target, true);
     });
-    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, uh].forEach((f) => f());
+    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, uh].forEach((f) => f());
   }, [settings, loadQsContext]);
 
   useEffect(() => {
@@ -695,9 +704,31 @@ export default function Launcher() {
     [query, settings?.closeAfterOpen, showToast],
   );
 
-  const openSelected = useCallback(
-    async (shiftKey = false, ctrlKey = false, adminKey = false) => {
-      const hit = navHits[selected];
+  const handleCommand = useCallback(
+    async (id: string) => {
+      if (id === "cmd.clipboard") { setMode("clipboard"); return; }
+      if (id === "cmd.notes") { setMode("notes"); return; }
+      if (id === "cmd.about") { await api.openSettingsWindow(); return; }
+      await api.runBuiltin(id);
+    },
+    [],
+  );
+
+  /**
+   * The one executor for a row. Enter, double click and the preview panel's own
+   * buttons all land here.
+   *
+   * It used to be keyboard-only: the preview drew its own "run" button with an
+   * empty handler, so the same command was live on Enter and dead on the button
+   * right next to it. Keeping one function is what stops that from coming back
+   * the next time a hit kind gets a preview.
+   */
+  const runHit = useCallback(
+    async (
+      hit: SearchHit | undefined,
+      mods: { shift?: boolean; ctrl?: boolean; admin?: boolean } = {},
+    ) => {
+      const { shift: shiftKey = false, ctrl: ctrlKey = false, admin: adminKey = false } = mods;
       if (!hit) return;
       // A typed command line is not a file: it has no path to open, reveal or
       // rename, and the backend decides what it means.
@@ -744,17 +775,16 @@ export default function Launcher() {
         launch(() => api.openPath(path));
       }
     },
-    [navHits, selected, settings, query, quick, showToast, qsJump, launch, runTyped],
+    [settings, query, quick, showToast, qsJump, launch, runTyped, handleCommand],
   );
 
-  const handleCommand = useCallback(
-    async (id: string) => {
-      if (id === "cmd.clipboard") { setMode("clipboard"); return; }
-      if (id === "cmd.notes") { setMode("notes"); return; }
-      if (id === "cmd.about") { await api.openSettingsWindow(); return; }
-      await api.runBuiltin(id);
-    },
-    [],
+  // Enter and double click confirm whatever is selected. They call `runHit`
+  // rather than carrying their own copy, so the preview buttons, the keyboard
+  // and the mouse can never disagree about what a row does.
+  const openSelected = useCallback(
+    (shiftKey = false, ctrlKey = false, adminKey = false) =>
+      runHit(navHits[selected], { shift: shiftKey, ctrl: ctrlKey, admin: adminKey }),
+    [runHit, navHits, selected],
   );
 
   // ---- keyboard ----
@@ -1319,12 +1349,21 @@ export default function Launcher() {
                 <span className="t">{t("剪贴板历史")}</span>
                 <span className="count">{t("{n} 项", { n: clipboard.length })}</span>
                 <span className="spacer" />
-                <button className="btn" data-size="sm" onClick={() => { api.clipboardClear(); setClipboard([]); }}>{t("清空")}</button>
+                <button
+                  className="btn"
+                  data-size="sm"
+                  onClick={() => setConfirmSheet({
+                    title: t("清空剪贴板历史"),
+                    body: t("清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？"),
+                    ok: t("清空"),
+                    run: () => { void api.clipboardClear(); setClipboard([]); },
+                  })}
+                >{t("清空")}</button>
               </div>
               <div className="clip-list">
                 {clipboard.length === 0 && <div className="empty"><div className="big">{t("暂无记录")}</div><div className="small">{t("复制文字后会出现在这里。")}</div></div>}
                 {clipboard.map((c, i) => (
-                  <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); api.clipboardCopy(c.id); showToast(t("已粘贴")); api.hideLauncher(); }}>
+                  <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已粘贴到剪贴板")); api.hideLauncher(); }}>
                     {c.kind === "image" && c.image ? <img src={c.image} alt="" /> : <Icon name="file-text" size={18} />}
                     <div className="body">
                       <div className="txt">{c.kind === "image" ? t("图片") : c.text}</div>
@@ -1380,12 +1419,23 @@ export default function Launcher() {
                   value={notes}
                   placeholder={t("随手记点什么，内容会自动保存在本地…")}
                   onChange={(e) => {
-                    setNotes(e.target.value);
-                    if (settings) {
-                      const s = { ...settings, quickNotes: e.target.value };
-                      setSettings(s);
-                      api.saveSettings(s);
-                    }
+                    const v = e.target.value;
+                    setNotes(v);
+                    if (!settings) return;
+                    const s = { ...settings, quickNotes: v };
+                    setSettings(s);
+                    if (notesTimer.current) window.clearTimeout(notesTimer.current);
+                    notesTimer.current = window.setTimeout(() => {
+                      notesTimer.current = null;
+                      void api.saveSettings(s);
+                    }, 400);
+                  }}
+                  onBlur={() => {
+                    // Leaving the box must not lose the last few characters.
+                    if (!notesTimer.current) return;
+                    window.clearTimeout(notesTimer.current);
+                    notesTimer.current = null;
+                    if (settings) void api.saveSettings({ ...settings, quickNotes: notes });
                   }}
                 />
               </div>
@@ -1393,7 +1443,7 @@ export default function Launcher() {
           )}
 
           {showPreview && (
-            <PreviewPanel hit={selHit} info={preview} onCopyPath={(p) => { api.clipboardPushText(p); showToast(t("已复制路径")); }} onOpen={(p) => api.openPath(p)} onReveal={(p) => api.revealPath(p)} />
+            <PreviewPanel hit={selHit} info={preview} onCopyPath={(p) => { api.clipboardPushText(p); showToast(t("已复制路径")); }} onOpen={(p) => api.openPath(p)} onReveal={(p) => api.revealPath(p)} onRun={(h) => { void runHit(h); }} />
           )}
         </div>
 
@@ -1736,6 +1786,8 @@ function PreviewPanel(props: {
   onCopyPath: (p: string) => void;
   onOpen: (p: string) => void;
   onReveal: (p: string) => void;
+  /** Confirm this hit exactly like Enter would. Never a local shortcut. */
+  onRun: (hit: SearchHit) => void;
 }) {
   const { hit, info } = props;
   // Never unmount the panel: an empty result list must not make the sidebar
@@ -1771,7 +1823,7 @@ function PreviewPanel(props: {
           <div className="item"><span className="k">{t("地址")}</span><span className="v mono">{hit.subtitle}</span></div>
         </div>
         <div className="quick">
-          <button className="btn" data-variant="primary" onClick={() => api.openUrl(hit.meta?.url as string)}>{t("打开")}</button>
+          <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("打开")}</button>
         </div>
       </aside>
     );
@@ -1788,7 +1840,7 @@ function PreviewPanel(props: {
           <div className="item"><span className="k">{t("说明")}</span><span className="v">{hit.subtitle}</span></div>
         </div>
         <div className="quick">
-          <button className="btn" data-variant="primary" onClick={() => {}}>{t("运行")}</button>
+          <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("运行")}</button>
         </div>
       </aside>
     );

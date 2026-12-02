@@ -53,6 +53,9 @@ jobs:
       - name: i18n completeness
         run: node scripts/check-i18n.mjs
 
+      - name: No dead controls
+        run: npm run test:controls
+
       - name: Palette contrast
         run: npm run test:palettes
 

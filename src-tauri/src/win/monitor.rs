@@ -821,6 +821,9 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
         // the record: the next Explorer visit overwrites it anyway, and dropping
         // it here would burn a trip that may still be used after a detour.
         crate::debug_log::qs_log("auto-jump skipped: came back from another app");
+        // Say so on screen. The rule is invisible otherwise, and a jump that
+        // deliberately did nothing is indistinguishable from a broken one.
+        let _ = app.emit("quickswitch://skipped", "other-app");
         return;
     }
     if let Some(cur) = window::dialog_current_folder(dialog) {

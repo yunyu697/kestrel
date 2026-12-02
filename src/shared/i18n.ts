@@ -47,8 +47,8 @@ const en: Dict = {
   "主题": "Theme",
   "主题、强调色与窗口观感。": "Theme, accent colour and window appearance.",
   "交互": "Interaction",
-  "从资源管理器回到对话框时，自动跳到最后浏览的目录":
-    "Jump to the last browsed folder when returning to the dialog from Explorer",
+  "从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转":
+    "Follow the last browsed folder when you come back from Explorer or from the box itself; coming back by way of another app leaves the dialog alone",
   "以管理员身份运行": "Run as administrator",
   "保存": "Save",
   "保存失败": "Failed to save",
@@ -154,8 +154,12 @@ const en: Dict = {
   "已复制路径": "Path copied",
   "已恢复默认": "Defaults restored",
   "已收藏": "Favorited",
-  "已粘贴": "Pasted",
-  "已粘贴到剪贴板": "Pasted to clipboard",
+  "清空剪贴板历史": "Clear clipboard history",
+  "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
+    "Clearing removes these entries for good; whatever is on the clipboard right now is untouched. Continue?",
+  "已粘贴到剪贴板": "Copied to clipboard",
+  "刚才经过了其它程序，所以目录没有跳转":
+    "You came back by way of another app, so the folder was left alone",
   "已索引应用": "Indexed apps",
   "已重命名": "Renamed",
   "布局与动效": "Layout and motion",
@@ -636,8 +640,8 @@ const ja: Dict = {
   "主题": "テーマ",
   "主题、强调色与窗口观感。": "テーマ、アクセントカラー、ウィンドウの見た目。",
   "交互": "操作",
-  "从资源管理器回到对话框时，自动跳到最后浏览的目录":
-    "エクスプローラーからダイアログに戻ると、最後に閲覧したフォルダーへ移動します",
+  "从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转":
+    "エクスプローラーまたはこのボックスからダイアログに戻ると、最後に閲覧したフォルダーへ移動します。他のアプリを経由して戻った場合は移動しません",
   "以管理员身份运行": "管理者として実行",
   "保存": "保存",
   "保存失败": "保存に失敗しました",
@@ -743,8 +747,12 @@ const ja: Dict = {
   "已复制路径": "パスをコピーしました",
   "已恢复默认": "既定値に戻しました",
   "已收藏": "お気に入り済み",
-  "已粘贴": "貼り付けました",
-  "已粘贴到剪贴板": "クリップボードに貼り付けました",
+  "清空剪贴板历史": "クリップボード履歴を消去",
+  "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
+    "消去するとこれらの記録は復元できません。現在クリップボードにある内容は変わりません。続行しますか？",
+  "已粘贴到剪贴板": "クリップボードにコピーしました",
+  "刚才经过了其它程序，所以目录没有跳转":
+    "他のアプリを経由して戻ったため、フォルダーは移動しませんでした",
   "已索引应用": "インデックス済みアプリ",
   "已重命名": "名前を変更しました",
   "布局与动效": "レイアウトとモーション",
@@ -1227,8 +1235,8 @@ const es: Dict = {
   "主题": "Tema",
   "主题、强调色与窗口观感。": "Tema, color de acento y apariencia de la ventana.",
   "交互": "Interacción",
-  "从资源管理器回到对话框时，自动跳到最后浏览的目录":
-    "Saltar a la última carpeta explorada al volver al diálogo desde el Explorador",
+  "从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转":
+    "Sigue la última carpeta explorada al volver al diálogo desde el Explorador o desde este cuadro; si vuelves pasando por otra aplicación, no se mueve",
   "以管理员身份运行": "Ejecutar como administrador",
   "保存": "Guardar",
   "保存失败": "Error al guardar",
@@ -1340,8 +1348,12 @@ const es: Dict = {
   "已复制路径": "Ruta copiada",
   "已恢复默认": "Valores predeterminados restaurados",
   "已收藏": "En favoritos",
-  "已粘贴": "Pegado",
-  "已粘贴到剪贴板": "Pegado en el portapapeles",
+  "清空剪贴板历史": "Vaciar el historial del portapapeles",
+  "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
+    "Al vaciarlo, estas entradas se pierden; el contenido que hay ahora en el portapapeles no cambia. ¿Continuar?",
+  "已粘贴到剪贴板": "Copiado al portapapeles",
+  "刚才经过了其它程序，所以目录没有跳转":
+    "Volviste pasando por otra aplicación, así que la carpeta no se movió",
   "已索引应用": "Aplicaciones indexadas",
   "已重命名": "Renombrado",
   "布局与动效": "Diseño y movimiento",
@@ -1832,8 +1844,8 @@ const zhTW: Dict = {
   "主题": "主題",
   "主题、强调色与窗口观感。": "主題、強調色與視窗觀感。",
   "交互": "互動",
-  "从资源管理器回到对话框时，自动跳到最后浏览的目录":
-    "從檔案總管回到對話方塊時，自動跳至最後瀏覽的目錄",
+  "从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转":
+    "從檔案總管或吸附框回到對話方塊時，跟隨至最後瀏覽的目錄；中途經過其它程式則不跳轉",
   "以管理员身份运行": "以系統管理員身分執行",
   "保存": "儲存",
   "保存失败": "儲存失敗",
@@ -1934,8 +1946,12 @@ const zhTW: Dict = {
   "已复制路径": "已複製路徑",
   "已恢复默认": "已恢復預設",
   "已收藏": "已收藏",
-  "已粘贴": "已貼上",
-  "已粘贴到剪贴板": "已貼上到剪貼簿",
+  "清空剪贴板历史": "清空剪貼簿歷史",
+  "清空后这些记录无法恢复，当前剪贴板内容不受影响。确定继续？":
+    "清空後這些記錄無法復原，目前剪貼簿內容不受影響。確定繼續？",
+  "已粘贴到剪贴板": "已複製到剪貼簿",
+  "刚才经过了其它程序，所以目录没有跳转":
+    "剛才經過了其它程式，所以目錄沒有跳轉",
   "已索引应用": "已索引應用程式",
   "已重命名": "已重新命名",
   "布局与动效": "版面與動效",

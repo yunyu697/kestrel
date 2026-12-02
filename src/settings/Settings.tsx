@@ -1113,7 +1113,7 @@ function HotkeysPane({
           <Row label={t("自动吸附搜索框")} desc={t("文件对话框打开时自动在其下方显示搜索框，随对话框移动")}>
             <Toggle on={s.qsAutoShow} onChange={(v) => update("qsAutoShow", v)} />
           </Row>
-          <Row label={t("自动跳转目录")} desc={t("从资源管理器回到对话框时，自动跳到最后浏览的目录")}>
+          <Row label={t("自动跳转目录")} desc={t("从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转")}>
             <Toggle on={s.qsAutoJump} onChange={(v) => update("qsAutoJump", v)} />
           </Row>
           <Row label={t("目录记录数量")} desc={t("吸附框中直接展示的历史记录条数，其余可滚动查看")}>
