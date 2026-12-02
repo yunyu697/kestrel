@@ -99,7 +99,7 @@
 .icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--icon-r);
   display: grid;
   place-items: center;
   color: var(--text-3);
@@ -1240,14 +1240,14 @@
    same footer rhythm — one modal language for the whole launcher. */
 .rename-modal { width: min(460px, calc(100% - 48px)); }
 .rename-modal .rename-input {
-  height: 34px;
+  height: var(--ctl-h);
   padding: 0 10px;
   font: inherit;
   font-size: var(--fs-body);
   color: var(--text);
   background: var(--field, rgba(127, 127, 127, 0.12));
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--field-r);
   outline: none;
   user-select: text;
 }

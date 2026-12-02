@@ -1165,6 +1165,8 @@ const LAUNCHER_KEYS: { keys: string; desc: string; scope: string }[] = [
   { keys: "Tab / Ctrl + K", desc: "打开动作菜单（重命名、复制路径、删除等）", scope: "搜索" },
   { keys: "Delete", desc: "删除到回收站（动作菜单内）", scope: "动作菜单" },
   { keys: "Ctrl + 1", desc: "切换到剪贴板历史", scope: "面板" },
+  { keys: "Ctrl + 2", desc: "切换到窗口切换", scope: "面板" },
+  { keys: "Ctrl + 3", desc: "切换到快捷笔记", scope: "面板" },
   { keys: "Ctrl + ,", desc: "打开设置", scope: "全局" },
   { keys: "Tab / M", desc: "窗口操作菜单 / 最小化选中窗口", scope: "窗口切换" },
   { keys: "→ / ←", desc: "进入子目录 / 返回上级", scope: "快速切换" },

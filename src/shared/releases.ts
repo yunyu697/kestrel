@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.19",
+    date: "2026-12-02",
+    title: {
+      zh: "控件按各自规范取值，面板快捷键补齐",
+      en: "Controls sized per style, panel shortcuts filled in",
+      ja: "コントロール寸法を規格ごとに、パネルのショートカットを補完",
+      es: "Controles según cada guía y atajos de paneles completos",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "按钮与输入框按四套皮肤各自的规范取高度与圆角",
+          en: "Buttons and text fields now take height and corner radius from each style's own spec: 28/22/6px on Apple, 32/24/4px on Fluent, 40/32/20/16px on Material, 32/24/6px on Ant",
+          ja: "ボタンと入力欄の高さ・角丸を各規格の値に：Apple 28/22/6px、Fluent 32/24/4px、Material 40/32/20/16px、Ant 32/24/6px",
+          es: "Botones y campos toman altura y radio de cada guía: Apple 28/22/6px, Fluent 32/24/4px, Material 40/32/20/16px, Ant 32/24/6px",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "Ctrl+2 打开窗口切换、Ctrl+3 打开快捷笔记，下拉里的按键标注真实可用",
+          en: "Ctrl+2 opens the window switcher and Ctrl+3 quick notes; the key badges on those menu rows are real bindings now",
+          ja: "Ctrl+2 でウィンドウ切り替え、Ctrl+3 でクイックメモを開く。メニュー行のキー表示は実際に効く",
+          es: "Ctrl+2 abre el conmutador de ventanas y Ctrl+3 las notas rápidas; las teclas del menú ya funcionan",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "设置里的快捷键清单此前只有中文，现补上英、日、西、繁四语",
+          en: "The shortcut list in settings only had Chinese; English, Japanese, Spanish and Traditional Chinese are filled in",
+          ja: "設定のショートカット一覧が中国語のみだったのを、英語・日本語・スペイン語・繁体字に翻訳",
+          es: "La lista de atajos solo estaba en chino; ya tiene inglés, japonés, español y chino tradicional",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.18",
     date: "2026-12-02",
     title: {

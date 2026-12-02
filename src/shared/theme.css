@@ -23,6 +23,22 @@
   --radius-win: 18px;
   --radius-card: 12px;
   --radius-ctl: 8px;
+  /* Control geometry, per interface style — one source for every button,
+     input and select in both windows, so a control cannot be 8px here and
+     6px there. Values come from each system's own control metrics:
+       Apple HIG (macOS) — regular control 28pt, small 22pt, control corner 6pt
+       Fluent 2 (WinUI)  — control 32px, compact 24px, corner 4px
+       Material 3        — button 40dp, small 32dp, button corner full (20/16dp);
+                           text fields keep the 4dp outlined-field corner
+       Ant Design        — controlHeight 32 / controlHeightSM 24, borderRadius 6
+     The per-style blocks below override them; the :root values are the Apple
+     set because Apple is the default style. */
+  --ctl-h: 28px;
+  --ctl-h-sm: 22px;
+  --btn-r: 6px;
+  --btn-r-sm: 6px;
+  --field-r: 6px;
+  --icon-r: 6px;
   --row-h: 46px;
   /* Window translucency. Written by applyWindowChrome(). This is a *background*
      alpha, never an element opacity: text must stay fully opaque so that
@@ -86,6 +102,44 @@
   /* Brand mark: the light artwork is the app/exe icon, the UI picks one to
      match the surface it sits on. See src/assets/. */
   --app-logo: url("../assets/kestrel-light.svg");
+}
+
+/* Per-style control geometry. Declared once here rather than per component:
+   the launcher and the settings window must agree, and a style must not be
+   able to change the height of a button on only one of its screens. */
+[data-style="apple"] {
+  --ctl-h: 28px;
+  --ctl-h-sm: 22px;
+  --btn-r: 6px;
+  --btn-r-sm: 6px;
+  --field-r: 6px;
+  --icon-r: 6px;
+}
+[data-style="fluent"] {
+  --ctl-h: 32px;
+  --ctl-h-sm: 24px;
+  --btn-r: 4px;
+  --btn-r-sm: 4px;
+  --field-r: 4px;
+  --icon-r: 4px;
+}
+[data-style="material"] {
+  --ctl-h: 40px;
+  --ctl-h-sm: 32px;
+  --btn-r: 20px;
+  --btn-r-sm: 16px;
+  /* M3 buttons are pills, its text fields are not, its icon buttons are
+     circles regardless of the box they are given. */
+  --field-r: 4px;
+  --icon-r: 50%;
+}
+[data-style="ant"] {
+  --ctl-h: 32px;
+  --ctl-h-sm: 24px;
+  --btn-r: 6px;
+  --btn-r-sm: 6px;
+  --field-r: 6px;
+  --icon-r: 6px;
 }
 
 :root[data-theme="dark"] {
@@ -247,9 +301,9 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: var(--ctl-h);
   padding: 0 12px;
-  border-radius: var(--radius-ctl);
+  border-radius: var(--btn-r);
   background: var(--surface-2);
   border: 1px solid var(--border);
   color: var(--text);
@@ -292,16 +346,17 @@ kbd {
   pointer-events: none;
 }
 .btn[data-size="sm"] {
-  height: 26px;
+  height: var(--ctl-h-sm);
   font-size: var(--fs-sm);
   padding: 0 9px;
+  border-radius: var(--btn-r-sm);
 }
 
 .input {
-  height: 34px;
+  height: var(--ctl-h);
   width: 100%;
   padding: 0 10px;
-  border-radius: var(--radius-ctl);
+  border-radius: var(--field-r);
   background: var(--surface-2);
   border: 1px solid var(--border);
   outline: none;
@@ -315,9 +370,9 @@ kbd {
 }
 
 .select {
-  height: 34px;
+  height: var(--ctl-h);
   padding: 0 28px 0 10px;
-  border-radius: var(--radius-ctl);
+  border-radius: var(--field-r);
   background: var(--surface-2)
     url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b93a1' stroke-width='2.4' stroke-linecap='round'><path d='m6 9 6 6 6-6'/></svg>")
     no-repeat right 9px center;

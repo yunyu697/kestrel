@@ -841,6 +841,12 @@ export default function Launcher() {
         api.openSettingsWindow();
       } else if (e.key === "1" && e.ctrlKey) {
         setMode((m) => (m === "clipboard" ? "search" : "clipboard"));
+      } else if (e.key === "2" && e.ctrlKey) {
+        // Ctrl+1/2/3 are the three panels, in the order the pull-down lists
+        // them; the badge on each menu row is only honest because of this.
+        setMode((m) => (m === "windows" ? "search" : "windows"));
+      } else if (e.key === "3" && e.ctrlKey) {
+        setMode((m) => (m === "notes" ? "search" : "notes"));
       }
     },
     [
@@ -1035,8 +1041,8 @@ export default function Launcher() {
 
   const dropdown = [
     { id: "clip", label: t("剪贴板历史"), icon: "clipboard", key: "Ctrl 1", act: () => setMode("clipboard") },
-    { id: "win", label: t("窗口切换"), icon: "window", act: () => setMode("windows") },
-    { id: "note", label: t("快捷笔记"), icon: "note", act: () => setMode("notes") },
+    { id: "win", label: t("窗口切换"), icon: "window", key: "Ctrl 2", act: () => setMode("windows") },
+    { id: "note", label: t("快捷笔记"), icon: "note", key: "Ctrl 3", act: () => setMode("notes") },
     { id: "color", label: t("颜色取色"), icon: "palette", act: async () => { const c = await api.pickColor(); await api.clipboardPushText(c.hex); showToast(t("已复制 {text}", { text: c.hex })); } },
     { id: "settings", label: t("设置…"), icon: "gear", key: "Ctrl ,", act: () => api.openSettingsWindow() },
     {
