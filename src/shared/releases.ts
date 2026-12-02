@@ -27,6 +27,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.3.20",
+    date: "2026-12-02",
+    title: {
+      zh: "分段控件也按皮肤取高度",
+      en: "Segmented controls follow each style's height",
+      ja: "セグメントコントロールも規格ごとの高さに",
+      es: "Los controles segmentados siguen la altura de cada guía",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "外观页的分段控件此前四皮肤都是 30px，现按规范取 28/32/40/32",
+          en: "The segmented controls on the appearance page were 30px in every style; they now take 28 / 32 / 40 / 32 as each spec states",
+          ja: "外観ページのセグメントコントロールが全スタイル 30px だったのを、規格どおり 28/32/40/32 に",
+          es: "Los controles segmentados medían 30px en todas las guías; ahora toman 28/32/40/32",
+        },
+      },
+    ],
+  },
+  {
     version: "1.3.19",
     date: "2026-12-02",
     title: {
