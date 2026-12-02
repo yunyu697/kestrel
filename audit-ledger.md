@@ -57,3 +57,4 @@
 - 影响面：`commands::files::reveal_path`、`commands::update::update_reveal`、`cmd.explorer` 都走 `shell::reveal` / `explorer.exe <path>`，「打开所在目录」这类核心操作全中；手工双击已存在的 Explorer 窗口不受影响。
 - 修法建议（不动 1.4.0 的判据）：Explorer 前台事件里，对“窗口已在前台、Document 还没就绪”做一次有界重试（同 hwnd、仍在前台，约 3×200ms），拿到目录才写记录，仍拿不到就照旧不记。这与被否掉的“返回时惰性解析”性质不同——记录依旧只来自真实看到的目录。
 - 顺带：K-04 的 `quickswitch://skipped` 提示也会被上面这个早退挡掉；K-04 单独复验（绕道浏览器再回来）仍待做。
+- K-04 的运行时复验本轮仍未完成：代码链已核对（`monitor.rs:826` emit `quickswitch://skipped`，`Launcher.tsx:441` 监听并弹提示），但真机复验走不通——跨完整性注入后 Kestrel 的前台钩子停在 `hookwatch: hook silent 120s -> reinstall`，激活 Explorer 那段没有产生 `fg` 事件，绕道链路没走完（`qs.log` 同一时段只有 `explorer folder pending`）。K-04 保持「待 GUI 复验」。
