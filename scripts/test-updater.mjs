@@ -26,6 +26,23 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
+// --- CI rate limit --------------------------------------------------------
+// The runner shares its IP with the rest of the fleet, so an anonymous call to
+// api.github.com gets 403 (60 req/h per IP, not per repository). When a token
+// is present, attach it; locally nothing changes.
+const ghToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+if (ghToken) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input?.url || "";
+    if (url.startsWith("https://api.github.com/")) {
+      const headers = { ...((init && init.headers) || {}), Authorization: `Bearer ${ghToken}` };
+      return realFetch(input, { ...(init || {}), headers });
+    }
+    return realFetch(input, init);
+  };
+}
+
 const {
   fetchLatestRelease,
   testMirrorLatency,

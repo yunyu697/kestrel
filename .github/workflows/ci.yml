@@ -60,6 +60,10 @@ jobs:
         run: npm run test:palettes
 
       - name: Updater asset selection
+        # The runnable image shares its IP; without a token the release API
+        # answers 403 and this gate can never go green.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run test:updater
 
       - name: Release notes
