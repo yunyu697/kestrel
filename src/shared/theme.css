@@ -94,7 +94,14 @@
   --text-3: #616876;
   --hover: rgba(15, 23, 42, 0.045);
   --active: rgba(15, 23, 42, 0.075);
-  --shadow: 0 12px 32px -10px rgba(15, 23, 42, 0.3), 0 4px 14px -6px rgba(15, 23, 42, 0.16);
+  /* Extent budget: every window that draws this reserves 18px top / 22px
+     sides / 30px bottom of transparent margin (`.shell`, `body.win-settings`).
+     The old pair was `0 12px 32px -10px, 0 4px 14px -6px`: half-blur 16 minus
+     spread 10 = 6px reach, and the 12px Y offset pushed the top edge to -6, so
+     the shadow had **no** top and a 6px fringe on the sides — the card looked
+     cut out of the wallpaper instead of floating. This pair reaches 9/4/14
+     (sides/top/bottom) and stays inside that budget. */
+  --shadow: 0 5px 30px -6px rgba(15, 23, 42, 0.32), 0 2px 8px -2px rgba(15, 23, 42, 0.12);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 2px 8px rgba(15, 23, 42, 0.05);
   --kbd-bg: #f1f3f8;
   --kbd-border: rgba(15, 23, 42, 0.1);
@@ -156,7 +163,8 @@
   --text-3: #949caa;
   --hover: rgba(255, 255, 255, 0.055);
   --active: rgba(255, 255, 255, 0.09);
-  --shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.68), 0 4px 14px -6px rgba(0, 0, 0, 0.45);
+  /* Same shape as the light token, so both themes reserve the same margin. */
+  --shadow: 0 5px 30px -6px rgba(0, 0, 0, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.45);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --kbd-bg: rgba(255, 255, 255, 0.08);
   --kbd-border: rgba(255, 255, 255, 0.12);

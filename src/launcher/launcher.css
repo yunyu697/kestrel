@@ -259,6 +259,17 @@
   position: relative;
   padding: 0 6px;
 }
+/* One container column for the list area: `.fav-block` and `.list` are
+   siblings inside `.list-wrap`, so the favourites strip and the result rows
+   have to share the same horizontal inset or the selection pill sticks out to
+   the left of the chips above it (it was 6px against their 16px, i.e. the pill
+   hung 10px past every other edge in the window). With the same 16px inset the
+   row's own 12px padding then lands its icon on the chips' inner column.
+   Quick Switch keeps the 6px base: its window width is computed in Rust and
+   already carries its own insets, so nothing there should move. */
+.shell[data-qs="false"] .list {
+  padding: 0 var(--sp-4);
+}
 
 /* ---------------- favorites strip ---------------- */
 

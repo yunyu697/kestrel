@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.4",
+    date: "2026-12-03",
+    title: {
+      zh: "列表选中高亮与卡片左缘对齐，卡片投影在四周可见",
+      en: "Selected rows start at the card edge; the card casts a shadow on all sides",
+      ja: "一覧の選択ハイライトがカードと同じ左端にそろい、カードの影が四周に出ます",
+      es: "La fila seleccionada empieza en el borde de la tarjeta y la tarjeta proyecta sombra por los cuatro lados",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "启动器选中行的高亮与上方卡片、标题左缘对齐",
+          en: "The highlighted row in the launcher starts at the same left edge as the cards and heading above it",
+          ja: "ランチャーで選択中の行のハイライトが、上のカードや見出しと同じ左端にそろいました",
+          es: "La fila resaltada del lanzador empieza en el mismo borde izquierdo que las tarjetas y el título superiores",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "启动器卡片的投影在四周可见，不再像贴纸一样切边",
+          en: "The launcher card casts a shadow on all four sides instead of looking cut out of the desktop",
+          ja: "ランチャーのカードは四周に影が出て、背景から切り抜かれたように見えなくなりました",
+          es: "La tarjeta del lanzador proyecta sombra por los cuatro lados y ya no parece recortada del fondo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.3",
     date: "2026-12-03",
     title: {
