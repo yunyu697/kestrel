@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.3",
+    date: "2026-12-03",
+    title: {
+      zh: "设置窗口四角不再露白，桌面图标改为安装时勾选",
+      en: "No white corners on the settings window; a desktop icon is opt-in at install",
+      ja: "設定ウィンドウの四隅に白が出なくなり、デスクトップのアイコンは導入時に選ぶ形になりました",
+      es: "Sin esquinas blancas en la ventana de ajustes; el icono del escritorio se elige al instalar",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "设置窗口的圆角处不再露出白边",
+          en: "The settings window no longer shows white wedges where its corners are rounded",
+          ja: "設定ウィンドウの角丸部分に白い縁が出なくなりました",
+          es: "La ventana de ajustes ya no muestra bordes blancos en las esquinas redondeadas",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "桌面图标只在安装时勾选才创建，默认不创建",
+          en: "A desktop icon is created only when its box is ticked during install; none by default",
+          ja: "デスクトップのアイコンは導入時にチェックした場合だけ作成され、既定では作成しません",
+          es: "El icono del escritorio solo se crea si se marca al instalar; de forma predeterminada no se crea",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.2",
     date: "2026-12-03",
     title: {

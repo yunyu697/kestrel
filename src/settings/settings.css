@@ -2,10 +2,23 @@
    Kestrel Settings — layout & components
    ------------------------------------------------------------------ */
 
+/* The settings window is a layered window, exactly like the launcher: the page
+   draws the rounded card and the rest of the window rect stays transparent so
+   `.settings-root`'s radius and its shadow are the only thing the user sees.
+   It used to be opaque, and that is where the four white corners came from: an
+   opaque frameless window cannot carry a CSS radius — the columns of pixels
+   outside the arc fell through to WebView2's white canvas (plus DWM's own 8 px
+   clip), so every corner showed a white wedge. The padding has to stay large
+   enough for `--shadow` to render inside the window, or the shadow is clipped
+   square. `SETTINGS_PAD_W/H` in lib.rs add the same margins to the window size,
+   so the content box keeps its designed canvas. */
+html,
 body.win-settings {
-  /* The window is transparent so the rounded corners and the opacity slider
-     have something to reveal. The surface is painted by .settings-root. */
   background: transparent;
+}
+
+body.win-settings {
+  padding: 18px 22px 30px;
 }
 
 .settings-root {
@@ -18,6 +31,8 @@ body.win-settings {
   color: var(--text);
   overflow: hidden;
   border-radius: var(--radius-win);
+  /* Drawn inside the transparent margin the window reserves for it. */
+  box-shadow: var(--shadow);
   transition: background 200ms var(--ease);
 }
 

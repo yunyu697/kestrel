@@ -1,4 +1,4 @@
-//! `kestrel.exe --install <file> --parent <pid> --exe <original exe> [--shortcut 0|1]`
+//! `kestrel.exe --install <file> --parent <pid> --exe <original exe>`
 //!
 //! An installer cannot replace Kestrel's own files while Kestrel is running:
 //! Windows Installer would either refuse or schedule the replacement for the
@@ -22,16 +22,13 @@ use std::time::Duration;
 /// from `C:\Program Files\Kestrel` prevented the installer from replacing
 /// `kestrel.exe` — silently, because MSI has no FilesInUse dialog in a quiet
 /// install.
-pub fn spawn_helper(installer: &str, shortcut: Option<bool>) -> bool {
+pub fn spawn_helper(installer: &str) -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
     };
     let pid = std::process::id();
-    // The shortcut preference travels as an argument: this helper is a plain
-    // copy in temp and never loads the app's settings itself.
-    let shortcut_arg = shortcut_arg(shortcut);
     let args = format!(
-        "--install \"{installer}\" --parent {pid} --exe \"{}\"{shortcut_arg}",
+        "--install \"{installer}\" --parent {pid} --exe \"{}\"",
         exe.display()
     );
     let Some(staged) = stage_copy(&exe, pid) else {
@@ -50,15 +47,6 @@ pub fn spawn_helper(installer: &str, shortcut: Option<bool>) -> bool {
     } else {
         crate::debug_log::qs_log("install helper: staged copy would not start, update aborted");
         false
-    }
-}
-
-fn shortcut_arg(shortcut: Option<bool>) -> &'static str {
-    match shortcut {
-        Some(true) => " --shortcut 1",
-        Some(false) => " --shortcut 0",
-        // No argument: the helper only removes a shortcut it just added.
-        None => "",
     }
 }
 
@@ -126,7 +114,7 @@ fn native_path(path: &str) -> String {
 /// to be passed in because this process no longer lives there — asking
 /// `current_exe()` after staging would relaunch the staged copy in temp
 /// instead of the installed one.
-pub fn run(installer: &str, parent_pid: u32, target: Option<&str>, shortcut: Option<bool>) {
+pub fn run(installer: &str, parent_pid: u32, target: Option<&str>) {
     let installer = native_path(installer);
     // Hold the watchdog's alive mutex while the installer runs. Otherwise the
     // watchdog sees "no Kestrel running" in the gap between our exit and the
@@ -134,90 +122,19 @@ pub fn run(installer: &str, parent_pid: u32, target: Option<&str>, shortcut: Opt
     // "file in use" failure the helper exists to avoid.
     crate::watchdog::hold_alive_mutex();
     wait_for_parent(parent_pid);
-    // Both installers create a desktop shortcut whenever they believe they are
-    // installing for the first time, which is every update unless told
-    // otherwise. The setting decides what should be there afterwards; without
-    // it (an install from before the switch existed) the state the user had
-    // is preserved instead.
-    let before: Vec<bool> = crate::win::shortcut::paths()
-        .iter()
-        .map(|p| p.exists())
-        .collect();
+    // Nothing here touches the desktop: a silent update runs the installer with
+    // /S, whose finish page (and its "create a desktop shortcut" box) never
+    // shows, so an icon is only ever created by an install the user walked
+    // through and ticked.
     let ok = launch(&installer);
-    let shortcut_note = settle_shortcuts(shortcut, &before, target);
     crate::debug_log::qs_log(&format!(
-        "install helper: installer={installer} launched={ok} shortcut={shortcut:?} {shortcut_note}"
+        "install helper: installer={installer} launched={ok}"
     ));
     // Start Kestrel again either way. A failed install used to leave the user
     // with nothing at all: the app had quit and was still on the old version,
     // which is exactly what "退出但没更新" looks like from the outside.
     std::thread::sleep(Duration::from_millis(if ok { 1200 } else { 600 }));
     relaunch(target);
-}
-
-/// Leave the desktop in the state the switch describes.
-///
-/// `wanted` is the stored preference, captured before the installer ran:
-///
-/// - `Some(true)` — an icon belongs there, so one the installer failed to
-///   create is written now;
-/// - `Some(false)` — the switch is off, so anything the installer added goes;
-/// - `None` — the preference is unknown (settings unreadable), and the best
-///   available guess is "what the user had".
-fn settle_shortcuts(wanted: Option<bool>, before: &[bool], target: Option<&str>) -> String {
-    match wanted {
-        Some(true) => {
-            if crate::win::shortcut::exists() {
-                return "kept".into();
-            }
-            // Without the installed path the only target is this staged copy
-            // in temp, and a shortcut pointing there dies with the folder.
-            let Some(exe) = target else {
-                return "create skipped: no install path".into();
-            };
-            match crate::win::shortcut::create(Some(Path::new(exe))) {
-                Ok(path) => format!("created {}", path.display()),
-                Err(e) => format!("create failed: {e}"),
-            }
-        }
-        Some(false) => match crate::win::shortcut::remove() {
-            Ok(n) => format!("removed {n}"),
-            Err(e) => format!("remove failed: {e}"),
-        },
-        None => format!(
-            "removed {} without a preference",
-            drop_shortcuts_that_appeared(&crate::win::shortcut::paths(), before)
-        ),
-    }
-}
-
-/// Remove the shortcuts that were not there before the installer ran.
-///
-/// Only used when the preference is unknown. Deleting is the only part of this
-/// that can fail (the all-users desktop is not writable for a standard user),
-/// and a failure costs nothing: the state is then what it was before this
-/// change.
-fn drop_shortcuts_that_appeared(paths: &[PathBuf], existed: &[bool]) -> usize {
-    let mut dropped = 0;
-    for (path, existed) in paths.iter().zip(existed) {
-        if *existed || !path.exists() {
-            continue;
-        }
-        match std::fs::remove_file(path) {
-            Ok(()) => {
-                dropped += 1;
-                crate::debug_log::qs_log(&format!(
-                    "install helper: removed the desktop shortcut the installer added: {}",
-                    path.display()
-                ));
-            }
-            Err(e) => crate::debug_log::qs_log(&format!(
-                "install helper: could not remove {}: {e}",
-                path.display()
-            )),
-        }
-    }
-    dropped
 }
 
 /// Block until the given process is gone (or two minutes pass).
@@ -351,13 +268,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shortcut_argument_matches_the_three_states() {
-        assert_eq!(shortcut_arg(Some(true)), " --shortcut 1");
-        assert_eq!(shortcut_arg(Some(false)), " --shortcut 0");
-        assert_eq!(shortcut_arg(None), "");
-    }
-
-    #[test]
     fn turns_forward_slashes_into_backslashes() {
         assert_eq!(
             native_path("C:/Users/someone/app.msi"),
@@ -391,55 +301,5 @@ mod tests {
         assert!(stage_dir(4242)
             .to_string_lossy()
             .ends_with("kestrel-update-4242"));
-    }
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("kestrel-shortcut-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn removes_the_shortcut_the_installer_added() {
-        let dir = temp_dir("added");
-        let lnk = dir.join("Kestrel.lnk");
-        std::fs::write(&lnk, b"x").unwrap();
-
-        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[false]);
-        let still_there = lnk.exists();
-        let _ = std::fs::remove_dir_all(&dir);
-
-        assert_eq!(dropped, 1);
-        assert!(!still_there, "a shortcut the user did not have must go");
-    }
-
-    #[test]
-    fn leaves_a_shortcut_that_was_already_there() {
-        let dir = temp_dir("kept");
-        let lnk = dir.join("Kestrel.lnk");
-        std::fs::write(&lnk, b"x").unwrap();
-
-        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[true]);
-        let still_there = lnk.exists();
-        let _ = std::fs::remove_dir_all(&dir);
-
-        assert_eq!(dropped, 0);
-        assert!(
-            still_there,
-            "a shortcut that existed must survive the update"
-        );
-    }
-
-    #[test]
-    fn counts_nothing_when_the_installer_created_nothing() {
-        let dir = temp_dir("absent");
-        let lnk = dir.join("Kestrel.lnk");
-
-        let dropped = drop_shortcuts_that_appeared(std::slice::from_ref(&lnk), &[false]);
-        let _ = std::fs::remove_dir_all(&dir);
-
-        assert_eq!(dropped, 0);
     }
 }

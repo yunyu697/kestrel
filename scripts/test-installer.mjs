@@ -1,21 +1,18 @@
-// The installer has one job that is easy to lose silently: leave the desktop
-// alone. Both packages create a shortcut whenever they believe they are
-// installing for the first time, which is every update unless something tells
-// them otherwise — and the visible effect is a shortcut the user deleted
-// reappearing after an update, months later, with no log line to explain it.
+// Desktop icons are the installer's only job that the user notices when it goes
+// wrong: an icon they never asked for, or one they deleted coming back after an
+// update. The rule now is blunt and therefore testable — nothing creates a
+// shortcut behind the user's back.
 //
-// Three pieces have to stay in step, and a Tauri CLI upgrade can quietly drop
-// two of them (the NSIS template is a local copy):
+//   1. the finish page offers a single "create desktop shortcut" box, unticked;
+//   2. that box is the only path in the template that creates one (no silent or
+//      passive install path, no $NoShortcutMode inference, no /NS switch);
+//   3. the install helper no longer settles shortcuts after running an installer,
+//      so an update — NSIS or MSI — leaves the desktop alone;
+//   4. the settings switch stays, because it is the one place a user can ask for
+//      an icon later, and startup keeps it in step with what is on disk.
 //
-//   1. nsis/hooks.nsh notices an update that found no shortcut and sets the
-//      template's own $NoShortcutMode switch;
-//   2. the vendored template leaves the finish page checkbox clear and makes
-//      CreateOrUpdateDesktopShortcut return early;
-//   3. the install helper leaves the desktop the way the settings switch
-//      describes, which covers the MSI path where no hook exists.
-//
-// The switch itself lives in win::shortcut; without the checks below a Tauri
-// upgrade or a careless refactor can leave an installer that ignores it.
+// A Tauri CLI upgrade can silently replace the vendored template, which is why
+// the paths are pinned here and the behaviour is asserted against the copy.
 //
 //   esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm \
 //     --outfile=.tmp/installer-test.mjs
@@ -33,101 +30,91 @@ const nsis = conf.bundle?.windows?.nsis ?? {};
 assert.equal(
   nsis.template,
   "nsis/installer.nsi",
-  "打包配置没有指向本地 NSIS 模板，桌面快捷方式的补丁不会生效",
+  "打包配置没有指向本地 NSIS 模板，完成页的快捷方式选项不会生效",
 );
 assert.equal(
   nsis.installerHooks,
   "nsis/hooks.nsh",
-  "打包配置没有挂上 hooks，更新时无法判断原本有没有快捷方式",
+  "打包配置没有挂上 hooks",
 );
 assert.ok(exists("../src-tauri/nsis/installer.nsi"), "NSIS 模板文件不存在");
 assert.ok(exists("../src-tauri/nsis/hooks.nsh"), "NSIS hooks 文件不存在");
 
-// ---- the finish page box shows what is on disk ----
+// ---- the finish page box is the only way to get an icon ----
 
 const template = read("../src-tauri/nsis/installer.nsi");
-const showDefine = "!define MUI_PAGE_CUSTOMFUNCTION_SHOW KestrelFinishPageShow";
 const finishInsert = "!insertmacro MUI_PAGE_FINISH";
 
-const defineAt = template.indexOf(showDefine);
-assert.ok(defineAt >= 0, "模板缺少 KESTREL PATCH 1（完成页的 SHOW 回调）");
-const insertAt = template.indexOf(finishInsert);
-assert.ok(insertAt >= 0, "模板里找不到完成页的定义");
+for (const line of [
+  "!define MUI_FINISHPAGE_SHOWREADME",
+  '!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"',
+  "!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut",
+  "!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED",
+]) {
+  const at = template.indexOf(line);
+  assert.ok(at >= 0, `完成页缺少「创建桌面快捷方式」选项：${line}`);
+  const insertAt = template.indexOf(finishInsert);
+  assert.ok(insertAt >= 0, "模板里找不到完成页的定义");
+  assert.ok(at < insertAt, `${line} 必须定义在 MUI_PAGE_FINISH 之前，否则 MUI 不采用`);
+}
+
 assert.ok(
-  defineAt < insertAt,
-  "SHOW 回调必须定义在 MUI_PAGE_FINISH 之前，否则 MUI 不会采用它",
+  template.includes("Function CreateOrUpdateDesktopShortcut"),
+  "模板里找不到创建快捷方式的函数",
 );
 
-const showFn = template.indexOf("Function KestrelFinishPageShow");
-assert.ok(showFn >= 0, "模板声明了回调却没有实现函数");
-assert.ok(
-  template.slice(showFn, showFn + 400).includes("${BM_SETCHECK} ${BST_UNCHECKED}"),
-  "回调函数没有把复选框置为未勾选",
+// Every call site has to be the finish page's own function. A second call means
+// some install mode got its own shortcut path again.
+const createCalls = template
+  .split("\n")
+  .map((line, i) => ({ line: line.trim(), i }))
+  .filter(({ line }) => line.includes("CreateOrUpdateDesktopShortcut"))
+  .filter(({ line }) => !line.startsWith(";"))
+  .filter(({ line }) => !line.startsWith("!define MUI_FINISHPAGE_SHOWREADME_FUNCTION"))
+  .filter(({ line }) => !line.startsWith("Function CreateOrUpdateDesktopShortcut"));
+assert.deepEqual(
+  createCalls.map(({ line }) => line),
+  [],
+  "除完成页选项外还有别的地方调用 CreateOrUpdateDesktopShortcut（静默/被动安装又建图标了）",
 );
 
-// The early return is upstream's, not ours: if it disappears the patch above
-// unchecks a box that no longer controls anything.
-const createFn = template.indexOf("Function CreateOrUpdateDesktopShortcut");
-assert.ok(createFn >= 0, "模板里找不到创建快捷方式的函数");
-assert.ok(
-  template.slice(createFn, createFn + 700).includes("$NoShortcutMode = 1"),
-  "创建快捷方式的函数不再检查 $NoShortcutMode，模板可能被上游改写",
-);
-
-// ---- an update that found no shortcut says so ----
+for (const gone of ["$NoShortcutMode", "KestrelFinishPageShow", "/NS"]) {
+  assert.ok(
+    !template.includes(gone),
+    `模板里仍留着旧的快捷方式推断逻辑：${gone}`,
+  );
+}
 
 const hooks = read("../src-tauri/nsis/hooks.nsh");
 assert.ok(
-  hooks.includes("!macro NSIS_HOOK_PREINSTALL"),
-  "hooks 里没有安装前的钩子",
+  !hooks.includes("NSIS_HOOK_PREINSTALL"),
+  "hooks 里还有安装前钩子，说明快捷方式推断没有删干净",
 );
 assert.ok(
-  hooks.includes("$NoShortcutMode 1"),
-  "hooks 没有在缺少快捷方式时关上创建开关",
-);
-assert.ok(
-  hooks.includes("$INSTDIR\\${MAINBINARYNAME}.exe"),
-  "hooks 没有用「程序已在」判断这是更新而不是首次安装",
-);
-assert.ok(
-  hooks.includes("$DESKTOP\\${PRODUCTNAME}.lnk"),
-  "hooks 没有检查桌面上原本有没有快捷方式",
+  hooks.includes("NSIS_HOOK_POSTUNINSTALL"),
+  "hooks 里的卸载后清理（KestrelWatchdog）不应被一起删掉",
 );
 
-// ---- the helper covers the MSI path ----
+// ---- the install helper never touches the desktop ----
 
 const installRs = read("../src-tauri/src/install.rs");
-assert.ok(
-  installRs.includes("drop_shortcuts_that_appeared"),
-  "安装助手不再清理安装器新建的快捷方式",
-);
-assert.ok(
-  installRs.indexOf("let existed") < installRs.indexOf("launch(&installer)"),
-  "必须先记录状态再运行安装器，顺序反了就无从比较",
-);
+for (const gone of ["settle_shortcuts", "drop_shortcuts_that_appeared", "--shortcut"]) {
+  assert.ok(
+    !installRs.includes(gone),
+    `安装助手仍在处理桌面快捷方式：${gone}`,
+  );
+}
 assert.ok(
   installRs.includes('/S /UPDATE'),
   "静默安装 NSIS 时必须带 /UPDATE，否则它按首次安装处理",
 );
+assert.ok(
+  !read("../src-tauri/src/lib.rs").includes('a == "--shortcut"'),
+  "助手模式仍在解析 --shortcut 参数",
+);
 
-// ---- the settings switch decides, not the installer ----
+// ---- the settings switch is kept and stays honest ----
 
-const shortcutRs = read("../src-tauri/src/win/shortcut.rs");
-for (const fn of ["pub fn create(", "pub fn remove(", "pub fn exists("]) {
-  assert.ok(shortcutRs.includes(fn), `桌面快捷方式模块缺少 ${fn}`);
-}
-assert.ok(
-  installRs.includes("settle_shortcuts"),
-  "安装助手没有按开关决定桌面快捷方式的去留",
-);
-assert.ok(
-  installRs.includes("--shortcut"),
-  "启动助手时没有把开关状态传过去，助手只能猜",
-);
-assert.ok(
-  read("../src-tauri/src/lib.rs").includes('a == "--shortcut"'),
-  "助手模式没有解析 --shortcut 参数",
-);
 assert.ok(
   read("../src-tauri/src/commands/settings.rs").includes("set_desktop_shortcut"),
   "设置里没有可以改变桌面快捷方式状态的命令",
@@ -136,7 +123,11 @@ assert.ok(
   read("../src-tauri/src/state.rs").includes("win::shortcut::exists()"),
   "启动时没有按桌面的实际情况校准开关",
 );
+const shortcutRs = read("../src-tauri/src/win/shortcut.rs");
+for (const fn of ["pub fn create(", "pub fn remove(", "pub fn exists("]) {
+  assert.ok(shortcutRs.includes(fn), `桌面快捷方式模块缺少 ${fn}`);
+}
 
 console.log(
-  "installer: 更新按开关处理桌面快捷方式；没有开关时保留用户原有的状态",
+  "installer: 只有完成页里手动勾选才建桌面图标；静默安装与更新都不碰桌面",
 );

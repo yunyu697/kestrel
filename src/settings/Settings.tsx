@@ -494,7 +494,7 @@ function GeneralPane({
           </Row>
           <Row
             label={t("桌面快捷方式")}
-            desc={t("在桌面保留 Kestrel 图标；更新时按此开关保留或清除")}
+            desc={t("在桌面创建 Kestrel 图标；默认不创建")}
           >
             <Toggle
               on={s.desktopShortcut === true}

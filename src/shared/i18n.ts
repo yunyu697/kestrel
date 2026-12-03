@@ -95,8 +95,8 @@ const en: Dict = {
   "启动后最小化": "Start minimized",
   "启动时不弹出启动器": "Do not show the launcher on startup",
   "桌面快捷方式": "Desktop shortcut",
-  "在桌面保留 Kestrel 图标；更新时按此开关保留或清除":
-    "Keep a Kestrel icon on the desktop; updates follow this switch",
+  "在桌面创建 Kestrel 图标；默认不创建":
+    "Put a Kestrel icon on the desktop; off by default",
   "无法创建桌面快捷方式，请检查桌面文件夹的写入权限":
     "Cannot create the desktop shortcut — check write access to the Desktop folder",
   "无法删除桌面快捷方式，请检查该文件的权限":
@@ -688,8 +688,8 @@ const ja: Dict = {
   "启动后最小化": "起動時に最小化",
   "启动时不弹出启动器": "起動時にランチャーを表示しない",
   "桌面快捷方式": "デスクトップショートカット",
-  "在桌面保留 Kestrel 图标；更新时按此开关保留或清除":
-    "デスクトップに Kestrel のアイコンを残す。更新時もこのスイッチに従う",
+  "在桌面创建 Kestrel 图标；默认不创建":
+    "デスクトップに Kestrel のアイコンを作成する。既定では作成しない",
   "无法创建桌面快捷方式，请检查桌面文件夹的写入权限":
     "デスクトップショートカットを作成できません。デスクトップフォルダーの書き込み権限を確認する",
   "无法删除桌面快捷方式，请检查该文件的权限":
@@ -1284,8 +1284,8 @@ const es: Dict = {
   "启动后最小化": "Iniciar minimizado",
   "启动时不弹出启动器": "No mostrar el lanzador al iniciar",
   "桌面快捷方式": "Acceso directo en el escritorio",
-  "在桌面保留 Kestrel 图标；更新时按此开关保留或清除":
-    "Mantiene el icono de Kestrel en el escritorio; las actualizaciones respetan este interruptor",
+  "在桌面创建 Kestrel 图标；默认不创建":
+    "Crea un icono de Kestrel en el escritorio; desactivado de forma predeterminada",
   "无法创建桌面快捷方式，请检查桌面文件夹的写入权限":
     "No se pudo crear el acceso directo; comprobar los permisos de escritura de la carpeta Escritorio",
   "无法删除桌面快捷方式，请检查该文件的权限":
@@ -1890,8 +1890,8 @@ const zhTW: Dict = {
   "启动后最小化": "啟動後最小化",
   "启动时不弹出启动器": "啟動時不彈出啟動器",
   "桌面快捷方式": "桌面捷徑",
-  "在桌面保留 Kestrel 图标；更新时按此开关保留或清除":
-    "在桌面保留 Kestrel 圖示；更新時依此開關保留或清除",
+  "在桌面创建 Kestrel 图标；默认不创建":
+    "在桌面建立 Kestrel 圖示；預設不建立",
   "无法创建桌面快捷方式，请检查桌面文件夹的写入权限":
     "無法建立桌面捷徑，請檢查桌面資料夾的寫入權限",
   "无法删除桌面快捷方式，请检查该文件的权限":

@@ -4,15 +4,14 @@
 ; Source: tauri-apps/tauri @ tauri-cli-v2.12.4
 ;         crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
 ;
-; Two local patches, both marked "KESTREL PATCH":
-;   1. the finish page gets a SHOW callback, so the desktop shortcut box can
-;      show the state the machine is actually in;
-;   2. that callback, defined next to CreateOrUpdateDesktopShortcut.
+; Local change: the "create a desktop shortcut" box on the finish page starts
+; unticked (`MUI_FINISHPAGE_SHOWREADME_NOTCHECKED`), and nothing else in this
+; file creates a desktop icon. Silently installed updates therefore never drop
+; one back on the desktop; an icon only appears when the box was ticked during
+; an install someone walked through.
 ;
-; Whether a shortcut should be created at all is decided in nsis/hooks.nsh
-; (NSIS_HOOK_PREINSTALL), not here: hooks survive a template refresh, the two
-; patches above do not. On a Tauri CLI upgrade, diff this file against the new
-; upstream template and re-apply the marked blocks.
+; On a Tauri CLI upgrade, diff this file against the new upstream template and
+; re-apply that marked block.
 ; ---------------------------------------------------------------------------
 
 Unicode true
@@ -90,7 +89,6 @@ ${StrLoc}
 
 Var PassiveMode
 Var UpdateMode
-Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 
@@ -449,16 +447,16 @@ Var AppStartMenuFolder
 ; Don't auto jump to finish page after installation page,
 ; because the installation page has useful info that can be used debug any issues with the installer.
 !define MUI_FINISHPAGE_NOAUTOCLOSE
-; Use show readme button in the finish page as a button create a desktop shortcut
+; KESTREL: the desktop icon is opt-in. The box is the only thing that creates
+; one, and it starts unticked.
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
+!define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 ; Show run app after installation.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-; KESTREL PATCH 1: let the shortcut box show the state on disk.
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW KestrelFinishPageShow
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
@@ -530,11 +528,6 @@ Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
-  ${EndIf}
-
-  ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
-  ${IfNot} ${Errors}
-    StrCpy $NoShortcutMode 1
   ${EndIf}
 
   ${GetOptions} $CMDLINE "/UPDATE" $UpdateMode
@@ -787,13 +780,6 @@ Section Install
     Call CreateOrUpdateStartMenuShortcut
   !insertmacro MUI_STARTMENU_WRITE_END
 
-  ; Create desktop shortcut for silent and passive installers
-  ; because finish page will be skipped
-  ${If} $PassiveMode = 1
-  ${OrIf} ${Silent}
-    Call CreateOrUpdateDesktopShortcut
-  ${EndIf}
-
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
@@ -998,11 +984,10 @@ Function CreateOrUpdateStartMenuShortcut
     Return
   ${EndIf}
 
-  ; Skip creating shortcut if in update mode or no shortcut mode
-  ; but always create if migrating from wix
+  ; An update leaves an existing start-menu entry alone; a first install writes
+  ; one.
   ${If} $WixMode = 0
     ${If} $UpdateMode = 1
-    ${OrIf} $NoShortcutMode = 1
       Return
     ${EndIf}
   ${EndIf}
@@ -1017,15 +1002,6 @@ Function CreateOrUpdateStartMenuShortcut
   !endif
 FunctionEnd
 
-; KESTREL PATCH 2: an update that found no desktop shortcut must not offer to
-; create one, or the ticked box would quietly put back what the user removed.
-; $NoShortcutMode is set by nsis/hooks.nsh before the files are copied.
-Function KestrelFinishPageShow
-  ${If} $NoShortcutMode = 1
-    SendMessage $mui.FinishPage.ShowReadme ${BM_SETCHECK} ${BST_UNCHECKED} 0
-  ${EndIf}
-FunctionEnd
-
 Function CreateOrUpdateDesktopShortcut
   ; We used to use product name as MAINBINARYNAME
   ; migrate old shortcuts to target the new MAINBINARYNAME
@@ -1036,15 +1012,8 @@ Function CreateOrUpdateDesktopShortcut
     Return
   ${EndIf}
 
-  ; Skip creating shortcut if in update mode or no shortcut mode
-  ; but always create if migrating from wix
-  ${If} $WixMode = 0
-    ${If} $UpdateMode = 1
-    ${OrIf} $NoShortcutMode = 1
-      Return
-    ${EndIf}
-  ${EndIf}
-
+  ; Reached only from the finish-page box, which starts unticked; ticking it is
+  ; the one way an icon gets created. No update and no switch is consulted.
   CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
   !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
 FunctionEnd

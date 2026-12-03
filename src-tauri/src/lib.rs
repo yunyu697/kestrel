@@ -87,18 +87,7 @@ pub fn run() {
             .position(|a| a == "--exe")
             .and_then(|i| args.get(i + 1))
             .cloned();
-        // The desktop-shortcut switch, as it was when the update started. It
-        // has to come from the caller: this copy never loads settings.json.
-        let shortcut = args
-            .iter()
-            .position(|a| a == "--shortcut")
-            .and_then(|i| args.get(i + 1))
-            .and_then(|v| match v.as_str() {
-                "1" => Some(true),
-                "0" => Some(false),
-                _ => None,
-            });
-        install::run(&path, parent, target.as_deref(), shortcut);
+        install::run(&path, parent, target.as_deref());
         return;
     }
     // A self-relaunch (elevation change) is the one copy that may start while
@@ -519,6 +508,12 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
 /// content, 9.7 measured rows on the appearance page: 120 px of chrome plus
 /// 9.7 × that style's row height (62/60/58/54 px), then rounded so the
 /// tallest control of the style still breathes.
+/// Margin between the settings window rect and the drawn card: the same numbers
+/// as `body.win-settings { padding }` in settings.css. The window is layered, so
+/// this gap is what the card's shadow is rendered into.
+pub const SETTINGS_PAD_W: f64 = 44.0;
+pub const SETTINGS_PAD_H: f64 = 48.0;
+
 pub fn settings_metrics(style: &str) -> (f64, f64) {
     match style {
         "fluent" => (1036.0, 716.0),
@@ -543,8 +538,8 @@ pub fn apply_settings_metrics(app: &AppHandle) -> tauri::Result<()> {
     };
     let (w, h) = settings_metrics(&style);
     let (avail_w, avail_h) = crate::win::work_area_logical();
-    let w = w.min(avail_w - 24.0).max(560.0);
-    let h = h.min(avail_h - 24.0).max(420.0);
+    let w = w.min(avail_w - 24.0).max(560.0) + SETTINGS_PAD_W;
+    let h = h.min(avail_h - 24.0).max(420.0) + SETTINGS_PAD_H;
     debug_log::qs_log(&format!(
         "settings resize: style={style} -> {w}x{h} (work area {avail_w}x{avail_h})"
     ));
@@ -572,8 +567,8 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
         s.style.clone()
     };
     let (want_w, want_h) = settings_metrics(&style);
-    let w = want_w.min(avail_w - 24.0).max(560.0);
-    let h = want_h.min(avail_h - 24.0).max(420.0);
+    let w = want_w.min(avail_w - 24.0).max(560.0) + SETTINGS_PAD_W;
+    let h = want_h.min(avail_h - 24.0).max(420.0) + SETTINGS_PAD_H;
     for attempt in 1..=4 {
         debug_log::qs_log(&format!("window 'settings' creating (attempt {attempt})"));
         let mut b =
@@ -587,9 +582,14 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
                 .resizable(false)
                 .maximizable(false)
                 .decorations(false)
-                // A normal (non-layered) frameless window: Win11 rounds its
-                // corners natively and keeps the drop shadow. A transparent
-                // window would be layered, which cannot be rounded by DWM.
+                // Layered, like the launcher: the page draws the rounded card
+                // and the window rect around it stays transparent, so the
+                // corners are `.settings-root`'s own radius plus its shadow.
+                // An opaque window cannot do that — DWM only rounds at its own
+                // 8 px and everything outside the CSS arc showed the webview's
+                // white canvas as a wedge in each corner.
+                .transparent(true)
+                .shadow(false)
                 .visible(false)
                 .skip_taskbar(false);
         if restart::is_relaunching() {

@@ -187,8 +187,11 @@ body {
   height: 100%;
 }
 
+/* The settings window is layered like the launcher: the canvas stays
+   transparent and `.settings-root` draws the rounded surface. Painting the page
+   here would square off the window and put its colour back into the corners. */
 body.win-settings {
-  background: var(--bg);
+  background: transparent;
 }
 
 button {

@@ -250,10 +250,9 @@ pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, pat
     if path.is_empty() {
         return false;
     }
-    // The desktop file is the authority, not the cached preference: an icon
-    // deleted or added since startup must be reflected by the update helper.
-    let shortcut = Some(crate::win::shortcut::exists());
-    crate::install::spawn_helper(path, shortcut)
+    // The desktop is left alone: the installer only creates an icon when its
+    // own box was ticked, and a silent update skips that page entirely.
+    crate::install::spawn_helper(path)
 }
 
 /// Show a downloaded installer in Explorer.
