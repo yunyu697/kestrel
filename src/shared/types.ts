@@ -153,6 +153,24 @@ export interface Settings {
   customCommands: CustomCommand[];
 }
 
+/**
+ * One result that opened elevated although the user asked for
+ * double-click rights (`openPrivilege = "normal"`).
+ *
+ * Only the most recent failure is kept, and it stays until dismissed: the
+ * launcher hides itself before the shell hand-off, so this can only ever be
+ * reported after the fact.
+ */
+export interface OpenFallback {
+  path: string;
+  /** File name, already split out by the backend. */
+  name: string;
+  /** Unix ms. */
+  ts: number;
+  /** "open" (document/result) or "run" (program launch). */
+  kind: string;
+}
+
 export interface BuildInfo {
   name: string;
   version: string;

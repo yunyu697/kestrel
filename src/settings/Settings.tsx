@@ -61,6 +61,7 @@ import type {
   ExcludePresetView,
   Favorite,
   IndexStatus,
+  OpenFallback,
   Settings,
   WebEngine,
 } from "../shared/types";
@@ -332,16 +333,19 @@ function Row({
   label,
   desc,
   onReset,
+  tone,
   children,
 }: {
   label: string;
   desc?: string;
   /** Double-clicking the label column restores this row's default. */
   onReset?: () => void;
+  /** `warn` tints the row: used for a setting that demonstrably did not apply. */
+  tone?: "warn";
   children?: React.ReactNode;
 }) {
   return (
-    <div className="row">
+    <div className="row" data-tone={tone}>
       <div
         className="row-main"
         data-resettable={onReset ? "true" : undefined}
@@ -448,9 +452,11 @@ function GeneralPane({
 }) {
   const [svc, setSvc] = useState<boolean | null>(null);
   const [elevated, setElevated] = useState<boolean | null>(null);
+  const [fallback, setFallback] = useState<OpenFallback | null>(null);
   useEffect(() => {
     api.serviceStatus().then(setSvc).catch(() => setSvc(false));
     api.isElevated().then(setElevated).catch(() => setElevated(false));
+    api.openFallbackInfo().then(setFallback).catch(() => setFallback(null));
   }, []);
 
   const onToggleAdmin = async (v: boolean) => {
@@ -591,10 +597,10 @@ function GeneralPane({
             label={t("搜索结果的打开权限")}
             desc={
               s.openPrivilege === "inherit"
-                ? t("跟随 Kestrel 当前权限：以管理员运行时，打开的程序也会提权（原有行为）")
+                ? t("继承 Kestrel 权限：以 Kestrel 当前权限打开；Kestrel 以管理员运行时，打开的程序同样提权，且不弹 UAC")
                 : s.openPrivilege === "admin"
                   ? t("每次打开可执行结果都会弹出 UAC 授权窗口")
-                  : t("即使 Kestrel 以管理员权限运行，从结果列表启动的程序仍使用普通权限；需要提权请用 Ctrl+Shift+Enter 或右键菜单")
+                  : t("与双击一致：与在资源管理器里双击相同，以普通权限启动；目标程序自身要求管理员时，Windows 仍会弹出 UAC")
             }
           >
             <div className="seg seg-privilege">
@@ -602,13 +608,13 @@ function GeneralPane({
                 data-active={!s.openPrivilege || s.openPrivilege === "normal"}
                 onClick={() => update("openPrivilege", "normal")}
               >
-                {t("普通权限")}
+                {t("与双击一致")}
               </button>
               <button
                 data-active={s.openPrivilege === "inherit"}
                 onClick={() => update("openPrivilege", "inherit")}
               >
-                {t("跟随应用")}
+                {t("继承 Kestrel 权限")}
               </button>
               <button
                 data-active={s.openPrivilege === "admin"}
@@ -618,6 +624,31 @@ function GeneralPane({
               </button>
             </div>
           </Row>
+          {/* A downgrade that silently did not happen is reported here, after
+              the fact: the launcher is already hidden when the hand-off
+              fails, so this row is the only place the user can learn that the
+              last result ran with administrator rights anyway. */}
+          {fallback && (
+            <Row
+              tone="warn"
+              label={t("最近一次打开没能降权")}
+              desc={t("“{name}”实际以管理员权限启动（{time}），未按所选方式执行。", {
+                name: fallback.name,
+                time: new Date(fallback.ts).toLocaleString(),
+              })}
+            >
+              <button
+                className="btn"
+                data-size="sm"
+                onClick={() => {
+                  void api.openFallbackClear();
+                  setFallback(null);
+                }}
+              >
+                {t("知道了")}
+              </button>
+            </Row>
+          )}
         </div>
       </Section>
 

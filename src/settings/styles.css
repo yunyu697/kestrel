@@ -1142,3 +1142,13 @@
   line-height: 1.3;
 }
 
+
+/* A setting that demonstrably did not apply must read the same in all four
+   skins. fluent and ant give every row its own `background` at (0,4,0) —
+   enough to repaint the plain `.row[data-tone="warn"]` tint a warning row
+   would otherwise carry — so the fill is restated here, one step more
+   specific and after the skin block. The edge marker and the label colour
+   stay in settings.css because no skin touches box-shadow there. */
+[data-style] .sec-body > .card > .row[data-tone="warn"] {
+  background-color: var(--warn-soft);
+}

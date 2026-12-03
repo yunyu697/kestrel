@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.5",
+    date: "2026-12-04",
+    title: {
+      zh: "打开权限的三档说清了，降权失败不再无声",
+      en: "The three open-privilege modes now say what they do, and a failed downgrade is no longer silent",
+      ja: "開く権限の 3 段階が実際の動作どおりに説明され、降格の失敗も見えるようになりました",
+      es: "Los tres modos de permiso de apertura ya dicen qué hacen, y un descenso fallido deja de ser silencioso",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "「跟随应用」改为「继承 Kestrel 权限」，「普通权限」改为「与双击一致」",
+          en: "“Follow Kestrel” is now “Inherit Kestrel's privilege”, “Normal” is now “Same as double-click”",
+          ja: "「アプリに従う」は「Kestrel の権限を継承」、「通常権限」は「ダブルクリックと同じ」になりました",
+          es: "«Seguir la aplicación» pasa a «Heredar el permiso de Kestrel» y «Permisos normales» a «Igual que doble clic»",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "三档各写明会不会弹 UAC、目标自身要管理员时怎么办",
+          en: "Each mode states whether UAC appears, and what happens when the target itself needs administrator",
+          ja: "各段階に UAC の有無と、対象自体が管理者を要する場合の動作を明記しました",
+          es: "Cada modo indica si aparece UAC y qué ocurre si el propio destino exige administrador",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "降权打开失败时，设置页会写明哪个程序、什么时候提了权",
+          en: "When a downgraded open fails, the settings page names the program and when it ran elevated",
+          ja: "降格して開くのに失敗した場合、設定にプログラム名と昇格した時刻が出ます",
+          es: "Si falla una apertura sin elevar, los ajustes indican qué programa y cuándo se elevó",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "回退到提权打开时写入日志，便于事后查明原因",
+          en: "A fallback to an elevated open is logged, so the cause can be traced afterwards",
+          ja: "昇格して開く方に切り替わった場合にログを残し、後から原因を追えるようにしました",
+          es: "El cambio a una apertura elevada queda en el registro para poder rastrear la causa después",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.4",
     date: "2026-12-03",
     title: {

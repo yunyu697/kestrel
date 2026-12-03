@@ -341,6 +341,20 @@ pub fn is_elevated() -> bool {
     crate::win::is_elevated()
 }
 
+/// The last result that opened elevated although "与双击一致" was selected.
+///
+/// Returns `null` once the user has dismissed it, or when nothing failed.
+#[tauri::command]
+pub fn open_fallback_info() -> Option<crate::openfallback::OpenFallback> {
+    crate::openfallback::current()
+}
+
+/// Dismiss the failed-downgrade notice (also removes the persisted record).
+#[tauri::command]
+pub fn open_fallback_clear() {
+    crate::openfallback::clear();
+}
+
 /// Turn "run as administrator" on or off.
 ///
 /// Elevation is a property of the process, so it cannot be toggled in place:

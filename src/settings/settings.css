@@ -266,6 +266,14 @@ body.win-settings {
   align-items: center;
   gap: var(--sp-2);
 }
+/* A row that reports a setting demonstrably not applying. The edge marker is
+   inside the row, so the four style layers keep their own card shape. */
+.row[data-tone="warn"] {
+  box-shadow: inset 2px 0 0 var(--warn);
+}
+.row[data-tone="warn"] .row-label {
+  color: var(--warn);
+}
 
 /* Double-click to restore one row's default. The hint only appears on hover of
    a resettable row so the page does not sprout a label next to every setting. */

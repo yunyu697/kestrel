@@ -11,6 +11,7 @@ mod index;
 mod install;
 mod instance;
 mod model;
+mod openfallback;
 mod restart;
 mod run;
 mod search;
@@ -373,6 +374,8 @@ pub fn run() {
             commands::settings::favorites_set_path,
             commands::settings::open_settings_window,
             commands::settings::is_elevated,
+            commands::settings::open_fallback_info,
+            commands::settings::open_fallback_clear,
             commands::settings::set_run_as_admin,
             commands::settings::set_desktop_shortcut,
             commands::settings::hide_launcher_window,

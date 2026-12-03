@@ -110,6 +110,15 @@ pub fn open_path_unelevated(path: &str) -> bool {
     if spawn_unelevated(&exe, &args) {
         return true;
     }
+    // The fallback opens the result with this process's own token, i.e. as
+    // administrator — exactly what the setting exists to prevent. There is no
+    // window left to complain in (the launcher hides itself before the shell
+    // hand-off), so the failure is logged *and* recorded: the settings window
+    // shows it the next time the user opens it.
+    crate::debug_log::qs_log(&format!(
+        "open: unelevated hand-off failed, falling back to elevated: {path}"
+    ));
+    crate::openfallback::record(path, "open");
     open_path(path)
 }
 
@@ -566,6 +575,10 @@ pub fn spawn_program_unelevated(program: &str, args: Option<&str>, cwd: Option<&
     if spawn_unelevated(&exe, &format!("--run-helper {token}")) {
         return true;
     }
+    crate::debug_log::qs_log(&format!(
+        "run: unelevated hand-off failed, falling back to elevated: {program}"
+    ));
+    crate::openfallback::record(program, "run");
     spawn(program, args, cwd)
 }
 

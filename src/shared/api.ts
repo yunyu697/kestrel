@@ -8,6 +8,7 @@ import type {
   FileInfo,
   HttpProbeResult,
   IndexStatus,
+  OpenFallback,
   SearchResponse,
   Settings,
   WindowInfo,
@@ -102,6 +103,8 @@ export const api = {
 
   openSettingsWindow: () => call<void>("open_settings_window"),
   isElevated: () => call<boolean>("is_elevated"),
+  openFallbackInfo: () => call<OpenFallback | null>("open_fallback_info"),
+  openFallbackClear: () => call<void>("open_fallback_clear"),
   setRunAsAdmin: (enabled: boolean) =>
     call<"restarted" | "saved" | "failed">("set_run_as_admin", { enabled }),
   hideLauncher: () => call<void>("hide_launcher_window"),
