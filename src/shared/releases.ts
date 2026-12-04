@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.7",
+    date: "2026-12-04",
+    title: {
+      zh: "分区标题与行内文字对齐，四套皮肤共用一套间距变量",
+      en: "Section titles start on the row's left edge, and all four skins read one set of spacing variables",
+      ja: "区間見出しを行内テキストと同じ左端に揃え、4 つのスタイルが同じ余白変数を共有します",
+      es: "Los títulos de sección arrancan en el borde izquierdo de las filas y los cuatro estilos comparten las variables de espaciado",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "分区标题与行内文字对齐到同一条左缘，不再向左悬出",
+          en: "A section title now starts on the same left edge as the row text instead of hanging left of it",
+          ja: "区間見出しは行内テキストと同じ左端から始まり、左に張り出さなくなりました",
+          es: "El título de una sección empieza en el mismo borde izquierdo que el texto de las filas, sin sobresalir hacia la izquierda",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "四套皮肤的分区间距改由同一套变量给出，各皮肤数值照旧",
+          en: "Section spacing in all four skins now comes from one set of variables, with each skin keeping its own numbers",
+          ja: "4 つのスタイルの区間余白は同じ変数群から供給され、数値は各スタイル固有のままです",
+          es: "Los márgenes de sección de los cuatro estilos salen de un mismo juego de variables, y cada estilo conserva sus cifras",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.6",
     date: "2026-12-04",
     title: {

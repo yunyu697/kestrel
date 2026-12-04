@@ -216,9 +216,12 @@ body.win-settings {
 }
 
 /* A group of settings. The base layout is style-agnostic; styles.css decides
-   where each style draws the boundary (row / container / surface / card). */
+   where each style draws the boundary (row / container / surface / card), and
+   every style declares its own `--sec-*` numbers there. The fallbacks here are
+   what an unskinned shell used to get, so nothing moves if a skin is missing a
+   token. */
 .sec {
-  margin-bottom: var(--sp-6);
+  margin-bottom: var(--sec-gap, var(--sp-6));
 }
 .sec > .sec-head {
   font-size: var(--fs-body);
@@ -226,7 +229,7 @@ body.win-settings {
   color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  margin: 0 0 var(--sp-2);
+  margin: 0 0 var(--sec-head-gap, var(--sp-2));
 }
 .sec > .sec-body {
   min-width: 0;

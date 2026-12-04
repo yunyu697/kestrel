@@ -76,12 +76,27 @@
   background: var(--bg-sunken);
 }
 
+/* Fluent's section rhythm, stated once. Same token names as the other three
+   styles, each carrying this style's own number — the vocabulary is shared so a
+   reader can compare four skins line by line, the values are not.
+   A row is its own card here, so `--sec-row-gap` is a real margin rather than
+   a hairline, and there is nothing to inset inside a card body. */
+[data-style="fluent"] {
+  --sec-gap: 32px;
+  --sec-head-gap: 6px;
+  --sec-head-inset: 2px;
+  --sec-head-py: 0px;
+  --sec-inset: 16px;
+  --sec-row-py: 10px;
+  --sec-row-gap: 3px;
+  --sec-block-gap: 0px;
+}
 /* Each row is a card. The container steps out of the way entirely. */
 [data-style="fluent"] .sec > .sec-head {
   font-size: var(--fs-caption);
   letter-spacing: 0.06em;
   color: var(--text-2);
-  margin: 0 0 6px 2px;
+  margin: 0 0 var(--sec-head-gap) var(--sec-head-inset);
 }
 [data-style="fluent"] .sec-body > .card {
   background: transparent;
@@ -93,8 +108,8 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 4px;
-  margin-bottom: 3px;
-  padding: 10px 16px;
+  margin-bottom: var(--sec-row-gap);
+  padding: var(--sec-row-py) var(--sec-inset);
   /* declared = rendered: title + description line comes out at 60 px */
   min-height: 60px;
 }
@@ -220,8 +235,22 @@
   font-size: var(--fs-body);
   color: var(--text-2);
 }
+/* Apple's section rhythm, stated once. The group is a rounded container with
+   no header band, so there is no header padding to give; the title sits in the
+   reading column above the card. `--sec-head-inset` equals `--sec-inset`: it was
+   16 against rows at 18, a 2 px slip that made the caption look detached. */
+[data-style="apple"] {
+  --sec-gap: 26px;
+  --sec-head-gap: 7px;
+  --sec-head-inset: 18px;
+  --sec-head-py: 0px;
+  --sec-inset: 18px;
+  --sec-row-py: 12px;
+  --sec-row-gap: 0px;
+  --sec-block-gap: 0px;
+}
 [data-style="apple"] .sec {
-  margin-bottom: 26px;
+  margin-bottom: var(--sec-gap);
 }
 [data-style="apple"] .sec > .sec-head {
   text-transform: none;
@@ -229,7 +258,7 @@
   font-weight: 400;
   letter-spacing: 0;
   color: var(--text-3);
-  margin: 0 0 7px 16px;
+  margin: 0 0 var(--sec-head-gap) var(--sec-head-inset);
 }
 [data-style="apple"] .card {
   background: var(--surface);
@@ -246,7 +275,7 @@
 }
 [data-style="apple"] .row {
   min-height: 62px;
-  padding: 12px 18px;
+  padding: var(--sec-row-py) var(--sec-inset);
   position: relative;
 }
 [data-style="apple"] .card > .row:not(:last-child) {
@@ -356,11 +385,29 @@
 [data-style="material"] .sb-pane .pane-sub {
   color: var(--text-2);
 }
+/* Material's section rhythm, stated once. `--sec-gap` keeps the shared 32 px
+   the base rule used before this style had its own; writing it here means the
+   four skins can be compared without chasing an inherited default.
+   `--sec-head-inset` is the row inset, not the 4 px the caption carried: on a
+   18 px row the title hung 14 px to the left of every label under it. */
+[data-style="material"] {
+  --sec-gap: 32px;
+  --sec-head-gap: 8px;
+  --sec-head-inset: 18px;
+  --sec-head-py: 0px;
+  --sec-inset: 18px;
+  --sec-row-py: 10px;
+  --sec-row-gap: 0px;
+  --sec-block-gap: 0px;
+}
+[data-style="material"] .sec {
+  margin-bottom: var(--sec-gap);
+}
 [data-style="material"] .sec > .sec-head {
   font-size: calc(11px * var(--font-scale, 1));
   letter-spacing: 0.07em;
   color: var(--text-2);
-  margin: 0 0 8px 4px;
+  margin: 0 0 var(--sec-head-gap) var(--sec-head-inset);
 }
 /* no border, no shadow: the surface itself is one step off the background */
 [data-style="material"] .card {
@@ -370,7 +417,7 @@
 }
 [data-style="material"] .row {
   min-height: 58px;
-  padding: 10px 18px;
+  padding: var(--sec-row-py) var(--sec-inset);
 }
 [data-style="material"] .card > .row:not(:last-child) {
   border-bottom: 0;
@@ -453,19 +500,25 @@
   letter-spacing: 0;
 }
 [data-style="ant"] .sec {
-  margin-bottom: 20px;
+  margin-bottom: var(--sec-gap);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   overflow: hidden;
 }
-/* Ant's section rhythm, stated once. These three numbers used to be written
-   out in four separate rules (head, row, grid padding, per-class margins) and
-   drifted apart every time one of them was touched. */
+/* Ant's section rhythm, stated once — the same eight token names the other
+   three styles now carry, each with this style's own number. They used to be
+   written out in four separate rules (head, row, grid padding, per-class
+   margins) and drifted apart every time one of them was touched. Only this
+   skin has a header band, so it is the only one with a non-zero head padding. */
 [data-style="ant"] {
+  --sec-gap: 20px;
   --sec-inset: 16px;
-  --sec-head-py: 11px;
   --sec-row-py: 8px;
+  --sec-row-gap: 0px;
+  --sec-head-gap: 0px;
+  --sec-head-inset: 16px;
+  --sec-head-py: 11px;
   --sec-block-gap: 12px;
 }
 /* the heading becomes the card header rather than a caption above it */
@@ -476,8 +529,8 @@
   font-size: var(--fs-body);
   font-weight: 600;
   color: var(--text);
-  margin: 0;
-  padding: var(--sec-head-py) var(--sec-inset);
+  margin: 0 0 var(--sec-head-gap) 0;
+  padding: var(--sec-head-py) var(--sec-head-inset);
   border-bottom: 0;
 }
 /* The rule under the header is drawn inside the inset, the same width as the

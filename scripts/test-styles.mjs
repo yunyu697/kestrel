@@ -179,6 +179,92 @@ for (const id of IDS) {
   assert.equal(occurrences, 4, `${id} 的说明在四个字典里不齐（找到 ${occurrences} 处）`);
 }
 
+// ---- section rhythm: one vocabulary, four sets of numbers ----
+// Every skin states its own values in a `--sec-*` block and the rules below
+// consume them instead of re-typing px. The numbers in this table are the ones
+// the rules carried before the tokens existed: if a skin needs a different
+// rhythm, change it here in the same commit so the change is deliberate rather
+// than a value that crept in through one rule.
+const SEC = {
+  fluent: { gap: 32, "head-gap": 6, "head-inset": 2, "head-py": 0, inset: 16, "row-py": 10, "row-gap": 3, "block-gap": 0 },
+  apple: { gap: 26, "head-gap": 7, "head-inset": 18, "head-py": 0, inset: 18, "row-py": 12, "row-gap": 0, "block-gap": 0 },
+  material: { gap: 32, "head-gap": 8, "head-inset": 18, "head-py": 0, inset: 18, "row-py": 10, "row-gap": 0, "block-gap": 0 },
+  ant: { gap: 20, "head-gap": 0, "head-inset": 16, "head-py": 11, inset: 16, "row-py": 8, "row-gap": 0, "block-gap": 12 },
+};
+for (const id of IDS) {
+  const blocks = [...settingsCss.matchAll(new RegExp(`\\[data-style="${id}"\\]\\s*\\{([^}]*)\\}`, "g"))].map(
+    (m) => m[1],
+  );
+  const block = blocks.find((b) => b.includes("--sec-inset"));
+  assert.ok(block, `${id} 没有 --sec-* 令牌块，分区间距又散回各条规则里了`);
+  for (const [key, want] of Object.entries(SEC[id])) {
+    const got = block.match(new RegExp(`--sec-${key}:\\s*([\\d.]+)px`));
+    assert.ok(got, `${id} 缺少 --sec-${key}`);
+    assert.equal(
+      Number(got[1]),
+      want,
+      `${id} 的 --sec-${key} 是 ${got[1]}px，台账值是 ${want}px——改间距请连同这张表一起改`,
+    );
+  }
+}
+// Where the head shares the row's reading column, its inset must be the row's
+// inset: apple carried 16 against rows at 18 and material 4, so every caption
+// hung left of the labels under it (measured 2 px and 14 px on the built page).
+// fluent is exempt on purpose — its caption sits on the card's outer edge, the
+// WinUI convention, not in the text column.
+for (const id of ["apple", "material", "ant"]) {
+  assert.equal(
+    SEC[id]["head-inset"],
+    SEC[id].inset,
+    `${id} 的分区标题左偏移与行内文字不同源（head-inset ${SEC[id]["head-inset"]} / inset ${SEC[id].inset}），标题会悬在标签左边`,
+  );
+}
+
+// A raw px left in one of these rules silently wins over the token, and the
+// card looks right in the skin someone happened to check.
+for (const m of settingsCss.matchAll(/\[data-style="(\w+)"\]([^{}]*)\{([^}]*)\}/g)) {
+  const [, id, sel, body] = m;
+  if (!IDS.includes(id)) continue;
+  const s = sel.trim();
+  if (/\.sec-head$/.test(s)) {
+    assert.ok(
+      /margin:\s*0 0 var\(--sec-head-gap\)/.test(body),
+      `${id} 的 .sec-head 还在写死下边距，令牌改不动它`,
+    );
+  }
+  if (/\.sec$/.test(s)) {
+    assert.ok(!/margin-bottom:\s*[\d.]+px/.test(body), `${id} 的 .sec 还在写死分区间距`);
+  }
+  if (/\.row$/.test(s)) {
+    assert.ok(
+      /padding:\s*var\(--sec-row-py\)/.test(body) && !/padding:\s*[\d.]+px/.test(body),
+      `${id} 的行内距没走 --sec-row-py / --sec-inset`,
+    );
+  }
+}
+
+// ---- the sticky band's offset is derived from the scroll area's own padding ----
+// The archive band sticks with `top: calc(-1 * var(--sb-pad-top))` to cancel
+// `.sb-content`'s top padding and land on the scroll area's top edge. With a
+// bare `top: 0` it hung 20 px under that edge with half a row showing above it.
+// The two numbers have to be sourced from one another, not typed twice.
+const padTopSeen = [];
+for (const id of IDS) {
+  const declared = settingsCss.match(new RegExp(`\\[data-style="${id}"\\]\\s*\\{[^}]*--sb-pad-top:\\s*(\\d+)px`))?.[1];
+  assert.ok(declared, `${id} 没有声明 --sb-pad-top，组头贴不到滚动区顶边`);
+  const content = settingsCss.match(new RegExp(`\\[data-style="${id}"\\] \\.sb-content\\s*\\{([^}]*)\\}`))?.[1];
+  assert.ok(content, `${id} 没有 .sb-content 规则`);
+  const padding = content.match(/padding:\s*([\d.]+)px/)?.[1];
+  assert.ok(padding, `${id} 的 .sb-content 没写 padding，--sb-pad-top 失去了对照`);
+  assert.equal(
+    Number(declared),
+    Number(padding),
+    `${id} 的 --sb-pad-top=${declared}px 与 .sb-content padding-top=${padding}px 不一致，组头会离滚动区顶边 ${Number(declared) - Number(padding)}px`,
+  );
+  padTopSeen.push(`${id} ${declared}`);
+}
+
 console.log(
-  `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 搜索栏 ≤ ${barLimit}px；说明五语齐全`,
+  `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 搜索栏 ≤ ${barLimit}px；说明五语齐全；` +
+    `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）`,
 );
