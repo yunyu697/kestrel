@@ -12,6 +12,7 @@
 | 组件溯源 | 官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\DesignSystem\tools\parity\kits.json |
 | 容差 | 长度 2px / 圆角 0.5px / 颜色 2（通道差 0–255） |
 | 门禁 | `node e2e/design-audit.mjs`（退出码 0 通过 / 1 未达标 / 2 读不到） |
+| 数值分级 | `custom`（四套皮肤同一档）。按 DPP §7.2 只有 `pending-baseline` 与 `custom` 两档，不存在「kit 名字拿到了就算官方值」的中间态；本组数字来自设计稿渲染实测，kit 只作组件溯源，因此不得称已对齐官方规范。依据见 `D:\DesignSystem\tools\hig-metrics\README.md` |
 
 ## 取值链
 

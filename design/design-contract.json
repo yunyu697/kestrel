@@ -200,7 +200,9 @@
           "gap": "normal",
           "border": null
         }
-      }
+      },
+      "grade": "custom",
+      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
     },
     "apple": {
       "skinName": "HIG",
@@ -338,7 +340,9 @@
           "gap": "normal",
           "border": null
         }
-      }
+      },
+      "grade": "custom",
+      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
     },
     "material": {
       "skinName": "M3",
@@ -482,7 +486,9 @@
           "gap": "normal",
           "border": null
         }
-      }
+      },
+      "grade": "custom",
+      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
     },
     "ant": {
       "skinName": "Ant Design",
@@ -617,7 +623,10 @@
           "gap": "normal",
           "border": null
         }
-      }
+      },
+      "grade": "custom",
+      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
     }
-  }
+  },
+  "gradePolicy": "按 DPP §7.2：只有 pending-baseline 与 custom 两档，不设「kit 名称可得即算官方值」的中间档（依据 design-system tools/hig-metrics/README.md，2026-12-05）"
 }
