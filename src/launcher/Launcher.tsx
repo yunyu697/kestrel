@@ -7,6 +7,7 @@ import { setLang, t, useLang } from "../shared/i18n";
 import { formatBytes, formatDate, formatRelative, resolveTheme, shortPath } from "../shared/format";
 import {
   baseName,
+  folderMatches,
   isPathLike,
   matchKids,
   normFolder,
@@ -443,6 +444,9 @@ export default function Launcher() {
       // screen: without a word, "we deliberately did not move" and "the jump is
       // broken" look exactly the same.
       if (e.payload === "other-app") showToast(t("刚才经过了其它程序，所以目录没有跳转"));
+      // Explorer was in front but its folder could not be read — say so
+      // instead of leaving the user with a jump that silently did nothing.
+      else if (e.payload === "no-record") showToast(t("没读到资源管理器里的目录，可以手动输入路径"));
     });
     const u8 = await win.listen("quickswitch://jump", () => {
       const st = qsRef.current;
@@ -545,11 +549,24 @@ export default function Launcher() {
   }, [query, quick, qsFolder, qsHome, qsKids, qsRows]);
 
   // The folder Enter / → would take the dialog to.
+  //
+  // A bare name is the one case the path rules deliberately leave alone: the
+  // box stands in a folder, so its subfolders answer first. `folderMatches`
+  // returns nothing for paths and for `ext:`-style syntax, which keeps their
+  // meanings intact; when nothing matches, the index results show through as
+  // before.
+  const qsFolderHits = useMemo(
+    () => (quick && !plan ? folderMatches(qsKids, query).slice(0, qsRows) : []),
+    [quick, plan, qsKids, query, qsRows],
+  );
+
   const pathTarget = plan
     ? plan.candidates.length
       ? plan.candidates[Math.min(selected, plan.candidates.length - 1)]
       : plan.raw
-    : "";
+    : qsFolderHits.length
+      ? qsFolderHits[Math.min(selected, qsFolderHits.length - 1)]
+      : "";
   qsRef.current.pathTarget = pathTarget;
 
   /**
@@ -623,7 +640,10 @@ export default function Launcher() {
   );
 
   // ---- preview ----
-  const selHit = navHits[selected];
+  // While the box is listing subfolders of the dialog's own folder, nothing in
+  // the index is on screen — previewing one would show a file the user cannot
+  // see a row for.
+  const selHit = qsFolderHits.length ? undefined : navHits[selected];
   useEffect(() => {
     if (!selHit) {
       setPreview(null);
@@ -830,6 +850,7 @@ export default function Launcher() {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         if (quick && query === "") setDirSel((s) => Math.min(s + 1, Math.max(0, qsDirs.length - 1)));
+        else if (qsFolderHits.length) setSelected((s) => Math.min(s + 1, qsFolderHits.length - 1));
         else if (plan && plan.candidates.length)
           setSelected((s) => Math.min(s + 1, plan.candidates.length - 1));
         else setSelected((s) => Math.min(s + 1, Math.max(0, navHits.length - 1)));
@@ -843,10 +864,11 @@ export default function Launcher() {
         e.preventDefault();
         const into = pathTarget || (query === "" ? qsDirs[dirSel] : "");
         if (into) void qsJump(into, true);
-      } else if (e.key === "ArrowLeft") {
-        // ← climbs one level, but only on an empty box: while the user is
-        // typing, the key belongs to the caret. Each press goes one level up
-        // because jumping empties the box again.
+      } else if (e.key === "ArrowLeft" || (e.key === "Backspace" && quick && query === "")) {
+        // ← (and Backspace on an empty box, the shortcut every file picker
+        // has) climbs one level. While the user is typing, both keys belong to
+        // the caret. Each press goes one level up because jumping empties the
+        // box again.
         if (!quick || query !== "" || !qsFolder) return;
         e.preventDefault();
         void qsJump(upOne(qsFolder), true);
@@ -892,6 +914,7 @@ export default function Launcher() {
       dirSel,
       openSelected,
       plan,
+      qsFolderHits,
       pathTarget,
       qsFolder,
       qsJump,
@@ -1172,7 +1195,13 @@ export default function Launcher() {
             value={query}
             onChange={(e) => { setQuery(e.target.value); if (mode !== "search") setMode("search"); }}
             onKeyDown={onKeyDown}
-            placeholder={mode === "search" ? t("搜索文件、应用、命令、计算…") : ""}
+            placeholder={
+              mode !== "search"
+                ? ""
+                : quick
+                  ? t("输入路径或文件夹名…")
+                  : t("搜索文件、应用、命令、计算…")
+            }
             spellCheck={false}
             autoComplete="off"
           />
@@ -1241,7 +1270,7 @@ export default function Launcher() {
                   will-change'd, transitioning surface that repainted on every
                   keypress. */}
               <div className="list" ref={listRef} data-accent={selected >= 0 && navHits[selected]?.kind === "command" ? "true" : "false"}>
-                {navHits.length === 0 && favHits.length === 0 && !(quick && (query === "" || plan)) && (
+                {navHits.length === 0 && favHits.length === 0 && qsFolderHits.length === 0 && !(quick && (query === "" || plan)) && (
                   <div className="empty">
                     {status.state === "scanning" ? (
                       <>
@@ -1260,6 +1289,31 @@ export default function Launcher() {
                       </>
                     )}
                   </div>
+                )}
+                {/* A bare name lists the folders that answer it, right where
+                    the dialog is standing. One header, capped to the rows the
+                    window was sized for — the same budget the path-plan list
+                    below uses, because the height comes from Rust. */}
+                {qsFolderHits.length > 0 && (
+                  <>
+                    <div className="qs-head">{t("当前目录的子文件夹")}</div>
+                    {qsFolderHits.map((d, i) => (
+                      <button
+                        key={d}
+                        className="qs-dir"
+                        data-selected={i === selected}
+                        onMouseEnter={() => setSelected(i)}
+                        onClick={() => void qsJump(d, true)}
+                      >
+                        <span className="qs-ic"><Icon name="folder" size={18} /></span>
+                        <span className="qs-txt">
+                          <span className="n">{baseName(d)}</span>
+                          <span className="p">{d}</span>
+                        </span>
+                        <span className="qs-key">{t("↵ 跳转")}</span>
+                      </button>
+                    ))}
+                  </>
                 )}
                 {/* Typed path: show where it lands, or the folders completing it. */}
                 {plan && (
@@ -1322,7 +1376,18 @@ export default function Launcher() {
                     ))}
                   </>
                 )}
-                {!plan && !(quick && query === "") && navHits.map((h, i) => (
+                {/* Nothing to offer: the box used to be simply blank here,
+                    which reads as "Quick Switch is broken" rather than "no
+                    folder has been visited yet". Say which one it is. */}
+                {quick && query === "" && qsDirs.length === 0 && !plan && (
+                  <div className="empty">
+                    <div className="big">{t("还没有可跳转的目录")}</div>
+                    <div className="small">
+                      {t("在资源管理器里看过文件夹后，这里会列出最近访问的目录；也可以直接输入路径，例如 D:\\Work。")}
+                    </div>
+                  </div>
+                )}
+                {!plan && !qsFolderHits.length && !(quick && query === "") && navHits.map((h, i) => (
                   <Row
                     key={h.id}
                     hit={h}
@@ -1452,13 +1517,23 @@ export default function Launcher() {
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
               <span className="hint"><kbd>↵</kbd>{t("跳转")}</span>
-              <span className="hint optional"><kbd>←</kbd><kbd>→</kbd>{t("上级 / 进入")}</span>
+              <span className="hint optional"><kbd>←</kbd><kbd>⌫</kbd><kbd>→</kbd>{t("上级 / 进入")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("取消")}</span>
               <span className="grow" />
-              <span className="stat">
-                <span className="dot" data-state={status.state} />
-                {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
-              </span>
+              {/* Where the dialog actually stands. The index count is not
+                  information anyone acts on while picking a folder, and the
+                  location was only ever visible by typing a path. */}
+              {qsFolder ? (
+                <span className="stat where" title={qsFolder}>
+                  <Icon name="folder" size={13} />
+                  <span className="p">{shortPath(qsFolder)}</span>
+                </span>
+              ) : (
+                <span className="stat">
+                  <span className="dot" data-state={status.state} />
+                  {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                </span>
+              )}
             </>
           ) : mode === "search" ? (
             <>

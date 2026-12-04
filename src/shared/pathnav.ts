@@ -118,3 +118,25 @@ export function matchKids(kids: string[], name: string): string[] {
   if (starts.length) return starts;
   return kids.filter((k) => baseName(k).toLowerCase().includes(low));
 }
+
+/**
+ * The name to filter sibling folders by, or `null` when the text means
+ * something else.
+ *
+ * Quick Switch stands *inside* a folder: a bare word there is far more likely
+ * to be the start of a subfolder name than a query for the whole index. Paths
+ * (`..\x`, `D:`) keep their resolution rules, and search syntax (`ext:pdf`)
+ * keeps belonging to the index — otherwise the box would quietly reinterpret
+ * a filter as a folder name and offer a folder called `ext:pdf`.
+ */
+export function folderQuery(s: string): string | null {
+  const v = s.trim();
+  if (!v || isPathLike(v) || v.includes(":")) return null;
+  return v;
+}
+
+/** Subfolders of the current directory that answer a bare typed name. */
+export function folderMatches(kids: string[], s: string): string[] {
+  const q = folderQuery(s);
+  return q ? matchKids(kids, q) : [];
+}

@@ -75,6 +75,9 @@ jobs:
       - name: Run command line
         run: npm run test:run
 
+      - name: Quick Switch path navigation
+        run: npm run test:pathnav
+
       - name: Interface styles
         run: npm run test:styles
 

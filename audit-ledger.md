@@ -16,7 +16,7 @@
 | K-07 | P3 | 空结果提示只列 `ext:` / `dm:` / `in:`，`type:` / `size:` / `path:` 未提示 | deferred | 1.4.0 | 1.4.1 | 空态提示要重排版面，与筛选语法说明同批 | 筛选语法再增删关键字 |
 | K-08 | P3 | `自动跳转目录` 可在 `启用快速切换` 关闭时保持开启，开关看似可用但实际被短路 | fixed | 1.4.0 | 1.4.8 | — | 已修：主开关关闭时，下方四项（自动吸附、自动跳转、记录数量、快捷键）统一 `disabled` 并灰化；值保留不回写，重新开启即恢复原设置。四皮肤实测 `disabled=true`、`opacity 0.55/0.6`、`cursor default`，分区高度开/关两态 335/335、335/335、315/315、327/327，行高差全 0 |
 | K-09 | P2 | 程序化打开的 Explorer 窗口（`reveal_path` / `cmd.explorer` 走 `explorer.exe <path>`）不落目录记录，自动跳转不触发 | fixed | 1.4.1 | 1.4.8 | — | 已修：`reveal_path` / 打开目录 / `update_reveal` / 无对话框时的 `quick_switch_apply` 在交给 shell **之前**写一条 `ours=true` 的目录记录；Explorer 前台读不到位置时只保留这条，其余照旧清空（`blind_keeps` 单测覆盖）。`cmd.explorer` 无目标目录不适用。真机往返仍需人工取证；原条目里「记录为空时连提示都不发」那一半拆到 K-24 |
-| K-24 | P3 | 自动跳转在「没有任何目录记录」时静默早退：用户确实去过资源管理器、只是没读到目录时，屏幕上一个字都没有 | deferred | 1.4.8 | 没有任何记录的场景已被 K-09 的修复大幅缩小（我们给的目录现在有记录），剩下的是「别人/系统替我们打开的 Explorer」；要不要为它加一条 toast 需和 K-04 的提示口径一起定，避免每次回来都弹 | 下一次动吸附框/自动跳转的提示文案时 |
+| K-24 | P3 | 自动跳转在「没有任何目录记录」时静默早退：用户确实去过资源管理器、只是没读到目录时，屏幕上一个字都没有 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`maybe_auto_jump` 的无记录分支只在 `came_from == FgSource::Explorer` 时发 `quickswitch://skipped` = `no-record`，启动器接住后弹「没读到资源管理器里的目录，可以手动输入路径」；从别的应用切回来仍静默，避免每次切窗口都弹 |
 | K-10 | P3 | 剪贴板条目复制后的中文提示是「已粘贴到剪贴板」，动作实际是写入剪贴板，与「已复制路径」「已复制结果」系列措辞不一致 | fixed | 1.4.1 | 1.4.2 | — | 已发版：中文键与调用点统一为「已复制到剪贴板」，en/ja/es/zh-TW 四语条目同步改名，`check-i18n` 536 键全通；GUI 复验与 K-02 同一阻断（进不了剪贴板视图） |
 | K-11 | P2 | 卸载不清理自建计划任务 `KestrelWatchdog`；且 `service_status()` 只查任务是否存在、不比对 `Command` 是否为当前 exe，「守护」会显示已装而实际指向已删除的旧路径 | fixed | 1.4.1 | 1.4.2 | — | 已发版：`hooks.nsh` 新增 `NSIS_HOOK_POSTUNINSTALL` 删任务（`/UPDATE` 升级跳过，makensis 编译通过），`service_status()` 改为解析 `<Command>` 与 `current_exe` 比对（含 UTF-16/UTF-8 解码，5 条单测）；装机后需复查卸载残留与设置页开关 |
 | K-12 | P2 | 设置窗口四个圆角外侧露出白边：窗口是**不透明**无边框窗口（`decorations(false)` 且无 `transparent(true)`），却用 CSS 18px 圆角裁表面，裁出去的四个角由窗口自身的画布填充，而画布被 `html { background: transparent }`（共享 chunk 注入，压过页面规则）落回 WebView2 白底，于是露出一圈白楔 | fixed | 1.4.2 | 1.4.3 | — | 已修（1.4.3，与启动器同款）：改为真分层窗口 `transparent(true) + shadow(false)`，窗口尺寸加 `SETTINGS_PAD_W 44 / SETTINGS_PAD_H 48`，页面 `padding: 18px 22px 30px` 给阴影留位，`.settings-root` 自绘 `box-shadow`；圆角外透出桌面而非白色。验收：装机后截整窗图，四角与桌面像素比对，纯白即失败（此前 3 轮"涂画布"改法均被实测证伪） |
@@ -31,6 +31,9 @@
 | K-21 | P3 | 发布日志把 64 条全部平铺，「关于」页被撑成十几屏，当前版本混在历史里找不到；历史既无折叠也无分组，长列表滚动时看不出正在读哪个版本段 | fixed | 1.4.6 | 1.4.6 | — | 已修并入 1.4.6：拆 `currentRelease` / `historyReleases`，默认只显示当前版本卡 + 虚线「展开历史版本 63」；历史按 minor（`v.split(".").slice(0,2)`）相邻合并成组手风琴，同时只开一组，单条 minor 直接排成普通行、不占组头；组头 `position: sticky` 吸顶、组尾渲染「收起 v1.x」。踩坑两处：Ant `.sec` 的 `overflow: hidden` 会让内部 sticky 静默失效，改 `overflow: clip`；`top: 0` 落在 `.sb-content` 的 padding 内侧 20 CSS，改 `calc(-1 * var(--sb-pad-top))` 由各皮肤声明。四皮肤吸顶实测（device，组头顶边 / 滚动区顶边）：ant 444/444、apple 388/388、fluent 396/396、material 366/366 |
 | K-22 | P2 | 分区标题与行内文字不同源：标题左偏移 apple 16 / material 4，而行内文字 18，标题悬在标签左侧（实测差 2 / 14 CSS） | fixed | 1.4.7 | 1.4.7 | — | 已修并入 1.4.7：两套 `--sec-head-inset` 改 18，与 `--sec-inset` 同源；`test:styles` 增关系断言（apple / material / ant 的 head-inset 必须等于 inset，fluent 显式豁免）。实测（编译后页面 headless 渲染 1180×1000，四皮肤 × 四分区逐节取文字盒左缘）：apple 18/18 差 0（改前 16/18 差 2）、material 18/18 差 0（改前 4/18 差 14）、ant 0/0、fluent 2/17 保留（标题随卡片外沿，WinUI 口径） |
 | K-23 | P3 | 分区间距只有 Ant 有令牌，其余三套靠字面 px 与基础层继承，改一处要逐条追；`--sb-pad-top` 与 `.sb-content` 的 padding-top 无约束，组头吸顶偏移可静默错位 | fixed | 1.4.7 | 1.4.7 | — | 已修并入 1.4.7：四皮肤各声明同名 8 个 `--sec-*` 令牌（fluent 32/16/10/3/6/2/0/0、apple 26/18/12/0/7/18/0/0、material 32/18/10/0/8/18/0/0、ant 20/16/8/0/0/16/11/12），规则改用令牌并保留 `var()` 兜底；`test:styles` 增台账表逐皮肤比对、裸 px 扫描、`--sb-pad-top` 对齐断言。注入验证三次均被拦（apple gap 27、material pad-top 25、apple 行内距写死 12/18） |
+| K-25 | P2 | QS 框里输入裸名字（如 `d`）走的是全局文件搜索，列的全是文件，Enter 打开文件——而这时用户面对的是一个「选目录」的对话框，动作与语境错位；想看当前目录下的子文件夹反而必须敲完整路径 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`pathnav.ts` 增 `folderQuery` / `folderMatches`（裸名字才拦、`~` / `D:` / 含分隔符 / `ext:` 类筛选语法一律放行，匹配走 `matchKids` 前缀优先、其次包含、不分大小写）；启动器在 `quick && !plan` 时用 `qsFolderHits` 顶替文件结果（块头「当前目录的子文件夹」，最多 `qsRows` 行），`pathTarget` 优先取它使 Enter / → 走 `qsJump`，`selHit` 让开以免预览看不见的文件。实测（720×259@2x，四皮肤）：输入 `d` 得 Docs / Downloads / Design 三行，首行 `data-selected=true`，`↵` 跳转；输入 `..`、`D:`、`ext:md` 仍走原路径/筛选逻辑。新增门禁 `npm run test:pathnav` 并接入 CI |
+| K-26 | P2 | QS 列表右侧常驻滚动条：窗口几何按 `bar 58 + hairline 1 + head 28 + rows*46 + foot 34 + gap 6` 给高，实际 `.bar` 只有 42（比上限少 16），本应是余量，却被 `.list-wrap` 上下各 8px 内距吃掉后超出 3px | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`.shell[data-qs="true"] .list-wrap { padding-block: 0 }`，QS 的高度由 Rust 几何独占，不再让内距参与。实测（1180×259@2x）改前 wrap 179 / 内容 182、`overflowing` 命中列表；改后 wrap 与内容同高、`overflowing: []`；启动器主列表 `data-qs="false"` 仍保留原内距 |
+| K-27 | P3 | QS 底栏右侧显示的是索引计数「12,844 个文件」——在「挑一个目录」的语境里没有任何人据此行动，而对话框当前站在哪个目录，除了一行行读路径之外无从得知 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`qsFolder` 存在时底栏改显示「文件夹图标 + 当前目录」，否则沿用索引计数；长路径 `.stat.where` 限宽 46% 并让位（`flex: 0 1 auto`），文本层 `direction: rtl` + `text-overflow: ellipsis` 保留尾段、`title` 给全路径（方向翻转只加在文本上，加在 flex 行上会把图标翻到右边）。实测长路径 `…\kestrel\src\launcher\deep\nested`：foot 718 / where 299 / 文本 281，截断生效、`overflow: 0`，四个快捷键提示宽度 307 未被挤动；短路径 `D:\Work` 四皮肤底栏右侧均为图标 + 全文 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -138,6 +141,8 @@
   - 结论：顶部由"无"变为可测渐变，左右略增；峰值仍低（premultiplied 4–5，按阴影色 42 反推边缘不透明度约 0.10–0.12），属"能看出浮起但偏轻"，若要更重需要加大窗口留白或提高 alpha，本轮未动窗口尺寸。
 
 ## 变更记录
+
+- 2026-12-05 · QS 打磨（主干，未发版）：裸名字筛当前目录子文件夹、空输入 Backspace 上一级、无记录 toast、底栏显示当前目录、QS 常驻滚动条、空态文案 · K-24、K-25、K-26、K-27
 
 - 2026-12-04 · 1.4.8 发版：程序化打开的 Explorer 记一条「我们自己给的目录」，自动跳转在盲探针下保留它；快速切换四个从属控件在主开关关闭时灰化 · K-08、K-09
 

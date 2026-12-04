@@ -824,6 +824,13 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
     let record = state.explorer_path.lock().clone();
     let Some(rec) = record else {
         crate::debug_log::qs_log("auto-jump skipped: no explorer record");
+        // Worth a word only when Explorer really was in front: the user made
+        // the trip and we have nothing to show for it. Otherwise there was
+        // never a folder to jump to, and saying so would fire on every
+        // ordinary app switch.
+        if matches!(came_from, FgSource::Explorer) {
+            let _ = app.emit("quickswitch://skipped", "no-record");
+        }
         return;
     };
     let path = rec.path.clone();

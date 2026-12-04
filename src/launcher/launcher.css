@@ -254,6 +254,14 @@
   padding: var(--sp-2) 0;
   scroll-behavior: auto;
 }
+/* Quick Switch is sized in Rust to bar + header + exactly `rows` result rows.
+   The 8px top/bottom padding above is breathing room in the big launcher, but
+   here it pushes the list 3px past the box and leaves a scrollbar thumb on a
+   list that already fits — measured at 1180×259: wrap 179, content 182. The
+   head's own 28px is the only inset this window budgets for. */
+.shell[data-qs="true"] .list-wrap {
+  padding-block: 0;
+}
 
 .list {
   position: relative;
@@ -766,6 +774,24 @@
   gap: 6px;
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* The dialog's folder can be long; the footer is one fixed row, so it gives
+   way from the left and keeps the last segment readable. The direction flip
+   lives on the text only — on the flex row it would move the icon. */
+.foot .stat.where {
+  min-width: 0;
+  max-width: 46%;
+  /* Overrides the tabular stat's `flex: none`: a long path has to give way
+     instead of pushing the hints off the row. */
+  flex: 0 1 auto;
+}
+.foot .stat.where > .p {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
 }
 .foot .dot {
   width: 5px;
