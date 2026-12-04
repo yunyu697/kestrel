@@ -87,6 +87,9 @@ jobs:
       - name: Installer keeps the desktop state
         run: npm run test:installer
 
+      - name: Design contract matches the app (DPP gate)
+        run: npm run design:verify
+
       - name: Rust format
         working-directory: src-tauri
         run: cargo fmt --check

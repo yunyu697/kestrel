@@ -1,0 +1,70 @@
+{
+  "method": "官方 kit 文件内节点名（.sketch 解 zip 读 pages/*.json；.fig 解 zip 取 canvas.fig 后按 fig-kiwi v101 分块、zstd/deflate 解压后扫描可读字符串）",
+  "purpose": "为 design/design-contract.json 的 componentSource 提供可复核证据：只证明这些组件/令牌存在于该套官方 kit，不据此推断数值",
+  "skins": {
+    "fluent": {
+      "kitId": "fluent2",
+      "file": "D:\\DesignKits\\fluent\\fluent2-design-toolkit.fig",
+      "readable": true,
+      "components": [
+        "Breadcrumb",
+        "Breadcrumb Item",
+        "Button",
+        "Card",
+        "Dialog",
+        "Tooltip",
+        "SearchBox",
+        "Menu item",
+        "Corner-radius/List/Default",
+        "Spacing/List/Header/Default",
+        "Spacing/List/Section/Gap",
+        "Navigation / Top nav"
+      ]
+    },
+    "material": {
+      "kitId": "m3",
+      "file": "D:\\DesignKits\\m3\\material3-design-kit.fig",
+      "readable": true,
+      "components": [
+        "List container",
+        "List item",
+        "List (baseline)",
+        "List: -2 Density (baseline)",
+        "List item/List Item: 0 Density (baseline)",
+        "Navigation Rail",
+        "Navigation rail segment",
+        "Navigation Drawer",
+        "Divider",
+        "Menu",
+        "Search",
+        "FAB",
+        "Snackbar"
+      ]
+    },
+    "apple": {
+      "kitId": "hig-macos",
+      "file": "D:\\DesignKits\\hig\\apple-design-resources-macos.sketch",
+      "readable": true,
+      "components": [
+        "Search Fields",
+        "Sidebars",
+        "Windows",
+        "Menus",
+        "Text Fields",
+        "Titlebars and Toolbars",
+        "Buttons"
+      ]
+    },
+    "ant": {
+      "kitId": "ant",
+      "file": "D:\\DesignKits\\ant\\ant-design-resources.sketch",
+      "readable": true,
+      "components": [
+        "DataDisplay数据展示- List列表",
+        "DataEntry数据录入- Input输入框",
+        "Navigation导航- Menu导航菜单",
+        "DataDisplay数据展示- Tag标签"
+      ]
+    }
+  }
+}

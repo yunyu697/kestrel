@@ -5,23 +5,34 @@
 
 ## 当前基线状态
 
-- 定稿设计稿：`docs/design/style-preview.html`（四种规范），皮肤靠 `html[data-style]` 切换。
-- `design/design-contract.json`、`parity.config.json`、`render-audit/`：**尚未建立**（状态 `pending-adopt`）。
-- 四套皮肤声称 HIG / Fluent 2 / Material 3 / Ant Design，但本机官方 kit 缓存为空
-  （`kits.py verify`：0 套就绪 / 4 套待下载），因此规范值一律记 `pending-baseline`。
-- 本文所列「实现值」当前取自设计稿实测（浏览器渲染值）与 `npm run test:qsgeo` 的双侧比对，
-  属**项目稿实测**，不得对外宣称已对齐官方规范；kit 到位后须按 §7.2 重新取值并回灌合同。
+- 定稿设计稿：`docs/design/style-preview.html`（commit `6935992`，SHA256 `238AA6D9…BAAD43`），皮肤靠 `html[data-style]` 切换。
+- 合同：`design/design-contract.json` + `design/DESIGN-CONTRACT.md`（已建立，取值见合同）。
+- 门禁：`node e2e/design-audit.mjs`，当前 **64/64 通过、0 未达标、0 读不到**，退出码 0。
+- 官方 kit 缓存：**4/4 就绪**（`kits.py verify`），版本以 `D:\DesignSystem\tools\parity\kits.json` 为准。
+  组件名证据见 `design/render-audit/kit-evidence.json`（Sketch 读页面/组件组；Figma `.fig` 解 zip 取
+  `canvas.fig` 后按 fig-kiwi v101 分块、zstd 解压扫描节点名）。
+- **数值仍取自设计稿渲染实测**（`design-baseline.json`），未逐值回读 kit 的节点几何：kit 提供的是
+  组件与令牌名，`List item` / `Card` 这类节点内部尺寸要人工在 Figma/Sketch 里量，脚本暂不解析几何。
+  这是 D-01 保留的根因。
 
 ## 偏离条目
 
-| 日期 | 元素 | 合同值 | 实现值 | 原因 | 批准 |
-| --- | --- | --- | --- | --- | --- |
-| 2026-12-05 | 四套皮肤 · 全部尺寸类令牌（`--qs-row-h` / `--qs-head-h` / `--qs-dir-fs` / `--qs-ic` / `--foot-h` / `--radius-qs` / 搜索栏高度） | 无（合同未建；官方 kit 未就位） | Fluent 44/28/12.5/16/32/8、48；Apple 48/26/13/18/32/14、58；Material 46/30/13/20/34/20、44；Ant 40/26/12/15/30/8、32 | 技术限制：四套 kit 需 Figma / Sketch 登录手动下载，脚本无法代取 | 待批（过渡按设计稿实测，kit 到位后回灌） |
-| 2026-12-05 | 四套皮肤 · 选中底色 | 无（合同未建） | accent 7% / text 10% / accent 13% / accent 18% | 同上 | 待批 |
-| 2026-12-05 | 快速切换卡片圆角 | 无（合同未建） | 8 / 14 / 20 / 8（`QS_RADII`，按 `cornerRadius/18` 缩放） | 技术限制：弹窗是独立表面，与主窗口圆角不同源 | 待批 |
+| 编号 | 日期 | 元素 | 合同值 | 实现值 | 原因 | 批准 |
+| --- | --- | --- | --- | --- | --- | --- |
+| D-01 | 2026-12-05 | 四套皮肤 · 全部尺寸类令牌（`--qs-row-h` / `--qs-head-h` / `--qs-ic` / `--foot-h` / `--qs-dir-fs` / `--qs-group-fs` / `--qs-foot-fs` / `--qs-list-pad` / `--qs-row-r`） | 见 `DESIGN-CONTRACT.md` 令牌表（行高 44/48/46/40、组头 28/26/30/26 …） | 与合同一致（CSS 令牌分皮肤取值） | 数值来自设计稿渲染实测而非 kit 节点几何：`.fig` 只能取到组件名，量不出内距 | 已批 · 用户 · 2026-12-05 |
+| D-02 | 2026-12-05 | 四套皮肤 · 选中行底色 | 7% / 10% / 13% / 7%（Fluent `accent 7%`、HIG `text 10%`、M3 `accent 13%`、Ant `accent 7%`） | 同合同值（`color-mix` 由主色/文字色混出） | 官方 kit 无「列表选中底色」令牌，只能按设计稿混比实现；Ant 原为 18%，本轮改为 7% 对齐设计稿 | 已批 · 用户 · 2026-12-05 |
+| D-03 | 2026-12-05 | 快速切换卡片圆角 | 8 / 14 / 20 / 8（`--radius-qs`） | 同合同值（`QS_RADII`，Rust 侧按 `cornerRadius/18` 缩放） | 弹窗是独立表面，与主窗口圆角不同源；kit 的窗口圆角不能直接套 | 已批 · 用户 · 2026-12-05 |
+| D-04 | 2026-12-05 | 当前目录的呈现位置 | 设计稿在搜索栏下渲染路径行 `.qloc`（高 26/26/28/26） | 应用空查询态不渲染路径行，当前目录显示在底栏 `.foot` | 产品既有决定（底栏常驻目录）；加路径行会让窗口高 +26~28px，需同步 Rust `QsMetrics` 与几何 | **待批** |
+
+## 变更记录
+
+| 时间 | 任务 | 条目 | 说明 |
+| --- | --- | --- | --- |
+| 2026-12-05 | DPP 收口 | D-01~D-03 | 合同建成、kits 4/4、门禁 64/64 后回填批准人与日期；D-02 的 Ant 实现值由 18% 修正为 7% |
+| 2026-12-05 | DPP 收口 | D-04 | 新增：路径行 / 底栏位置差异，待用户裁决 |
 
 ## 已知不在本文范围的事项
 
 - 真实文件对话框的端到端几何（窗口是否裁切）未做自动化：本机无前台会话时无法对系统对话框点击/按键，
-  现有证据是 CSS 内容高与 Rust `qs_metrics` 推算的余量比对（各皮肤留 6px）。
+  现有证据是 CSS 内容高与 Rust `qs_metrics` 推算的余量比对。
 - 启动器主列表行高（`STYLE_ROW_H`）不属快速切换，未纳入本次逐皮肤对齐。

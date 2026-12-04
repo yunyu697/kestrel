@@ -29,6 +29,10 @@
   --qs-dir-fs: 12.5px;
   --qs-ic: 16px;
   --foot-h: 32px;
+  --qs-list-pad: 0px;
+  --qs-group-fs: 10.5px;
+  --qs-foot-fs: 10.5px;
+  --qs-row-r: 0px;
 }
 [data-style="fluent"] .shell[data-qs="false"] .bar {
   height: 58px;
@@ -77,6 +81,10 @@
   --qs-dir-fs: 13px;
   --qs-ic: 18px;
   --foot-h: 32px;
+  --qs-list-pad: 6px;
+  --qs-group-fs: 11px;
+  --qs-foot-fs: 11px;
+  --qs-row-r: 8px;
 }
 [data-style="apple"] .shell[data-qs="false"] .bar {
   height: 66px;
@@ -115,7 +123,7 @@
   border-bottom: 0;
 }
 [data-style="apple"] .qs-dir {
-  border-radius: 8px;
+  border-radius: var(--qs-row-r);
 }
 [data-style="apple"] .qs-dir[data-selected="true"] {
   background: color-mix(in srgb, var(--text) 10%, transparent);
@@ -123,7 +131,7 @@
 [data-style="apple"] .qs-head {
   text-transform: none;
   letter-spacing: 0;
-  font-size: var(--fs-sm);
+  font-size: var(--qs-group-fs);
   font-weight: 400;
   color: var(--text-3);
 }
@@ -141,6 +149,10 @@
   --qs-dir-fs: 13px;
   --qs-ic: 20px;
   --foot-h: 34px;
+  --qs-list-pad: 8px;
+  --qs-group-fs: 10.5px;
+  --qs-foot-fs: 10.5px;
+  --qs-row-r: 999px;
 }
 [data-style="material"] .shell[data-qs="false"] .bar {
   height: 56px;
@@ -179,14 +191,14 @@
   border-bottom: 0;
 }
 [data-style="material"] .qs-dir {
-  border-radius: 999px;
+  border-radius: var(--qs-row-r);
 }
 [data-style="material"] .qs-dir[data-selected="true"] {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 [data-style="material"] .qs-head {
   letter-spacing: 0.07em;
-  font-size: calc(11px * var(--font-scale, 1));
+  font-size: var(--qs-group-fs);
 }
 [data-style="material"] .qs-ic {
   width: 30px;
@@ -209,6 +221,10 @@
   --qs-dir-fs: 12px;
   --qs-ic: 15px;
   --foot-h: 30px;
+  --qs-list-pad: 0px;
+  --qs-group-fs: 10px;
+  --qs-foot-fs: 10.5px;
+  --qs-row-r: 0px;
 }
 [data-style="ant"] .shell[data-qs="false"] .bar {
   height: 44px;
@@ -249,7 +265,7 @@
   border-bottom: 1px solid var(--line);
 }
 [data-style="ant"] .qs-dir[data-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 [data-style="ant"] .qs-dir:last-child {
   border-bottom: 0;

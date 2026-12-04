@@ -1,0 +1,623 @@
+{
+  "schemaVersion": 1,
+  "project": "kestrel",
+  "scope": "快速切换（Quick Switch）面板",
+  "standard": {
+    "name": "DPP-1.0",
+    "repoVersion": "1.6.5",
+    "commit": "035b26d"
+  },
+  "design": {
+    "file": "docs/design/style-preview.html",
+    "sha256": "238AA6D9B0DFAB36C874A70FBCDF2E12BE439F786D05040EDF97D8C544BAAD43",
+    "commit": "6935992",
+    "viewport": {
+      "width": 560,
+      "height": "per skin (content)"
+    },
+    "state": "light / 空查询 / 3 条 recents / 第 1 行选中"
+  },
+  "valueSource": "设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline）",
+  "componentSource": "官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\\DesignSystem\\tools\\parity\\kits.json",
+  "tolerance": {
+    "length": 2,
+    "radius": 0.5,
+    "color": 2
+  },
+  "selectors": {
+    "box": {
+      "design": "__root__",
+      "app": "__root__"
+    },
+    "bar": {
+      "design": ".qhead",
+      "app": ".bar"
+    },
+    "group": {
+      "design": ".qhead2",
+      "app": ".qs-head"
+    },
+    "row": {
+      "design": ".qdir",
+      "app": ".qs-dir"
+    },
+    "selected": {
+      "design": ".qdir[data-on]",
+      "app": ".qs-dir[data-selected=\"true\"]"
+    },
+    "foot": {
+      "design": ".qfoot",
+      "app": ".foot"
+    },
+    "icon": {
+      "design": ".qdir .dico",
+      "app": ".qs-dir .qs-ic svg"
+    },
+    "name": {
+      "design": ".qdir .dn",
+      "app": ".qs-dir .n"
+    }
+  },
+  "skins": {
+    "fluent": {
+      "skinName": "Fluent 2",
+      "kit": {
+        "id": "fluent2",
+        "name": "Fluent 2 Design Toolkit",
+        "version": "Fluent 2 Web (Community)",
+        "source": "https://fluent2.microsoft.design/",
+        "file": "fluent/fluent2-design-toolkit.fig",
+        "components": [
+          "Breadcrumb",
+          "Breadcrumb Item",
+          "Button",
+          "Card",
+          "Dialog",
+          "Tooltip",
+          "SearchBox",
+          "Menu item",
+          "Corner-radius/List/Default",
+          "Spacing/List/Header/Default",
+          "Spacing/List/Section/Gap",
+          "Navigation / Top nav"
+        ],
+        "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "tokens": {
+        "--qs-head-h": 28,
+        "--qs-row-h": 44,
+        "--foot-h": 32,
+        "--qs-ic": 16,
+        "--qs-dir-fs": 12.5,
+        "--qs-group-fs": 10.5,
+        "--qs-foot-fs": 10.5,
+        "--qs-list-pad": 0,
+        "--radius-qs": 8,
+        "--qs-row-r": 0
+      },
+      "elements": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 270,
+          "radius": 8,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": 0,
+          "gap": "normal",
+          "border": 1
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 48,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 14px 0px 16px",
+          "gap": 10,
+          "border": 1
+        },
+        "group": {
+          "x": 1,
+          "y": 77,
+          "w": 558,
+          "h": 28,
+          "radius": 0,
+          "font": 10.5,
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 1,
+          "y": 105,
+          "w": 558,
+          "h": 44,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 16px",
+          "gap": 10,
+          "border": null
+        },
+        "selected": {
+          "x": 1,
+          "y": 105,
+          "w": 558,
+          "h": 44,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 16px",
+          "gap": 10,
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 237,
+          "w": 558,
+          "h": 32,
+          "radius": 0,
+          "font": 10.5,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": 13,
+          "border": null
+        },
+        "icon": {
+          "x": 17,
+          "y": 119,
+          "w": 16,
+          "h": 16,
+          "radius": 0,
+          "font": 12,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 43,
+          "y": 111.5,
+          "w": 460.2,
+          "h": 16,
+          "radius": 0,
+          "font": 12.5,
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        }
+      }
+    },
+    "apple": {
+      "skinName": "HIG",
+      "kit": {
+        "id": "hig-macos",
+        "name": "Apple Design Resources — macOS UI Kit",
+        "version": "macOS 27 (Sketch 2026.3.1)",
+        "source": "https://developer.apple.com/design/resources/",
+        "file": "hig/apple-design-resources-macos.sketch",
+        "components": [
+          "Search Fields",
+          "Sidebars",
+          "Windows",
+          "Menus",
+          "Text Fields",
+          "Titlebars and Toolbars",
+          "Buttons"
+        ],
+        "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "tokens": {
+        "--qs-head-h": 26,
+        "--qs-row-h": 48,
+        "--foot-h": 32,
+        "--qs-ic": 18,
+        "--qs-dir-fs": 13,
+        "--qs-group-fs": 11,
+        "--qs-foot-fs": 11,
+        "--qs-list-pad": 6,
+        "--radius-qs": 14,
+        "--qs-row-r": 8
+      },
+      "elements": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 288,
+          "radius": 14,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": 0,
+          "gap": "normal",
+          "border": 1
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 58,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 18px",
+          "gap": 12,
+          "border": null
+        },
+        "group": {
+          "x": 1,
+          "y": 85,
+          "w": 558,
+          "h": 26,
+          "radius": 0,
+          "font": 11,
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 20px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 7,
+          "y": 111,
+          "w": 546,
+          "h": 48,
+          "radius": 8,
+          "font": 16,
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 14px",
+          "gap": 11,
+          "border": null
+        },
+        "selected": {
+          "x": 7,
+          "y": 111,
+          "w": 546,
+          "h": 48,
+          "radius": 8,
+          "font": 16,
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 14px",
+          "gap": 11,
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 255,
+          "w": 558,
+          "h": 32,
+          "radius": 0,
+          "font": 11,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 20px",
+          "gap": 14,
+          "border": null
+        },
+        "icon": {
+          "x": 21,
+          "y": 126,
+          "w": 18,
+          "h": 18,
+          "radius": 0,
+          "font": 13,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 50,
+          "y": 119.5,
+          "w": 446.5,
+          "h": 16,
+          "radius": 0,
+          "font": 13,
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        }
+      }
+    },
+    "material": {
+      "skinName": "M3",
+      "kit": {
+        "id": "m3",
+        "name": "Material 3 Design Kit",
+        "version": "Material 3 Design Kit (Community)",
+        "source": "https://m3.material.io/",
+        "file": "m3/material3-design-kit.fig",
+        "components": [
+          "List container",
+          "List item",
+          "List (baseline)",
+          "List: -2 Density (baseline)",
+          "List item/List Item: 0 Density (baseline)",
+          "Navigation Rail",
+          "Navigation rail segment",
+          "Navigation Drawer",
+          "Divider",
+          "Menu",
+          "Search",
+          "FAB",
+          "Snackbar"
+        ],
+        "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "tokens": {
+        "--qs-head-h": 30,
+        "--qs-row-h": 46,
+        "--foot-h": 34,
+        "--qs-ic": 20,
+        "--qs-dir-fs": 13,
+        "--qs-group-fs": 10.5,
+        "--qs-foot-fs": 10.5,
+        "--qs-list-pad": 8,
+        "--radius-qs": 20,
+        "--qs-row-r": 999
+      },
+      "elements": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 282,
+          "radius": 20,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        },
+        "bar": {
+          "x": 10,
+          "y": 10,
+          "w": 540,
+          "h": 44,
+          "radius": 999,
+          "font": 16,
+          "weight": "400",
+          "bg": "color(srgb 0.921569 0.922236 0.923905 / 0.94)",
+          "pad": "0px 16px",
+          "gap": 11,
+          "border": null
+        },
+        "group": {
+          "x": 0,
+          "y": 80,
+          "w": 560,
+          "h": 30,
+          "radius": 0,
+          "font": 10.5,
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 22px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 8,
+          "y": 110,
+          "w": 544,
+          "h": 46,
+          "radius": 999,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.13)",
+          "pad": "0px 14px",
+          "gap": 12,
+          "border": null
+        },
+        "selected": {
+          "x": 8,
+          "y": 110,
+          "w": 544,
+          "h": 46,
+          "radius": 999,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.13)",
+          "pad": "0px 14px",
+          "gap": 12,
+          "border": null
+        },
+        "foot": {
+          "x": 0,
+          "y": 248,
+          "w": 560,
+          "h": 34,
+          "radius": 0,
+          "font": 10.5,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 22px",
+          "gap": 14,
+          "border": null
+        },
+        "icon": {
+          "x": 22,
+          "y": 123,
+          "w": 20,
+          "h": 20,
+          "radius": "50%",
+          "font": 11,
+          "weight": "400",
+          "bg": "color(srgb 0.927517 0.928134 0.929676 / 0.89)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 54,
+          "y": 117.5,
+          "w": 442.5,
+          "h": 16,
+          "radius": 0,
+          "font": 13,
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        }
+      }
+    },
+    "ant": {
+      "skinName": "Ant Design",
+      "kit": {
+        "id": "ant",
+        "name": "Ant Design 官方设计资源",
+        "version": "Ant Design 5.0 UI Kit 202401 (5.13.3)",
+        "source": "https://ant.design/docs/resources",
+        "file": "ant/ant-design-resources.sketch",
+        "components": [
+          "DataDisplay数据展示- List列表",
+          "DataEntry数据录入- Input输入框",
+          "Navigation导航- Menu导航菜单",
+          "DataDisplay数据展示- Tag标签"
+        ],
+        "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "tokens": {
+        "--qs-head-h": 26,
+        "--qs-row-h": 40,
+        "--foot-h": 30,
+        "--qs-ic": 15,
+        "--qs-dir-fs": 12,
+        "--qs-group-fs": 10,
+        "--qs-foot-fs": 10.5,
+        "--qs-list-pad": 0,
+        "--radius-qs": 8,
+        "--qs-row-r": 0
+      },
+      "elements": {
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 256,
+          "radius": 8,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": 0,
+          "gap": "normal",
+          "border": 1
+        },
+        "bar": {
+          "x": 13,
+          "y": 11,
+          "w": 534,
+          "h": 32,
+          "radius": 6,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px 11px",
+          "gap": 8,
+          "border": 1
+        },
+        "group": {
+          "x": 1,
+          "y": 79,
+          "w": 558,
+          "h": 26,
+          "radius": 0,
+          "font": 10,
+          "weight": "600",
+          "bg": "color(srgb 0.963137 0.963451 0.964235)",
+          "pad": "0px 14px",
+          "gap": "normal",
+          "border": 1
+        },
+        "row": {
+          "x": 1,
+          "y": 105,
+          "w": 558,
+          "h": 40,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 14px",
+          "gap": 10,
+          "border": 1
+        },
+        "selected": {
+          "x": 1,
+          "y": 105,
+          "w": 558,
+          "h": 40,
+          "radius": 0,
+          "font": 16,
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 14px",
+          "gap": 10,
+          "border": 1
+        },
+        "foot": {
+          "x": 1,
+          "y": 225,
+          "w": 558,
+          "h": 30,
+          "radius": 0,
+          "font": 10.5,
+          "weight": "400",
+          "bg": "color(srgb 0.972074 0.972311 0.972906 / 0.99)",
+          "pad": "0px 14px",
+          "gap": 13,
+          "border": null
+        },
+        "icon": {
+          "x": 15,
+          "y": 117,
+          "w": 15,
+          "h": 15,
+          "radius": 0,
+          "font": 11,
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 40,
+          "y": 109,
+          "w": 465.2,
+          "h": 16,
+          "radius": 0,
+          "font": 12,
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": 0,
+          "gap": "normal",
+          "border": null
+        }
+      }
+    }
+  }
+}

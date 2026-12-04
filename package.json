@@ -21,7 +21,9 @@
     "test:pathnav": "esbuild scripts/test-pathnav.mjs --bundle --platform=node --format=esm --outfile=.tmp/pathnav-test.mjs && node .tmp/pathnav-test.mjs",
     "test:qsgeo": "node scripts/test-qs-geo.mjs",
     "test:styles": "esbuild scripts/test-styles.mjs --bundle --platform=node --format=esm --outfile=.tmp/styles-test.mjs && node .tmp/styles-test.mjs",
-    "test:installer": "esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm --outfile=.tmp/installer-test.mjs && node .tmp/installer-test.mjs"
+    "test:installer": "esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm --outfile=.tmp/installer-test.mjs && node .tmp/installer-test.mjs",
+    "design:verify": "npm run build && node e2e/design-audit.mjs",
+    "design:baseline": "node e2e/design-audit.mjs --baseline"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",

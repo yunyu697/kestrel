@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "project": "kestrel",
+  "platform": "tauri-webview",
+  "state": "active",
+  "design": {
+    "dir": "docs/design",
+    "viewport": [560, 330],
+    "root": ".qsbox",
+    "files": {
+      "fluent": "style-preview.html",
+      "apple": "style-preview.html",
+      "material": "style-preview.html",
+      "ant": "style-preview.html"
+    }
+  },
+  "app": {
+    "build": "npm run build",
+    "dist": "dist",
+    "viewport": [560, 330],
+    "root": ".card",
+    "url": "index.html"
+  },
+  "selectors": {
+    "box": { "design": "__root__", "app": "__root__" },
+    "bar": { "design": ".qhead", "app": ".bar" },
+    "group": { "design": ".qhead2", "app": ".qs-head" },
+    "row": { "design": ".qdir", "app": ".qs-dir" },
+    "selected": { "design": ".qdir[data-on]", "app": ".qs-dir[data-selected=\"true\"]" },
+    "foot": { "design": ".qfoot", "app": ".foot" },
+    "icon": { "design": ".qdir .dico", "app": ".qs-dir .qs-ic svg" },
+    "name": { "design": ".qdir .dn", "app": ".qs-dir .n" }
+  },
+  "gate": {
+    "command": "npm run design:verify",
+    "script": "e2e/design-audit.mjs",
+    "geometryTolerancePx": 2,
+    "rowWidthTolerancePx": 2,
+    "radiusTolerancePx": 0.5,
+    "colorTolerance": 2,
+    "colorComposite": "white",
+    "skipHeight": []
+  },
+  "artifacts": {
+    "contract": "design/design-contract.json",
+    "report": "design/render-audit/audit.md",
+    "deviations": "design/DEVIATIONS.md"
+  }
+}

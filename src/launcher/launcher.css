@@ -143,7 +143,7 @@
   align-items: center;
   height: var(--qs-head-h);
   padding: 0 16px;
-  font-size: var(--fs-caption);
+  font-size: var(--qs-group-fs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -177,6 +177,7 @@
   height: var(--qs-row-h);
   padding: 0 16px;
   border: 0;
+  border-radius: var(--qs-row-r);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -316,6 +317,15 @@
    already carries its own insets, so nothing there should move. */
 .shell[data-qs="false"] .list {
   padding: 0 var(--sp-4);
+}
+/* The Quick Switch list inset is per style: two lanes run the rows full width
+   (the window edge is the row edge), the other two float them as cards. */
+.shell[data-qs="true"] .list {
+  padding: 0 var(--qs-list-pad);
+}
+.shell[data-qs="true"] .foot {
+  height: var(--foot-h);
+  font-size: var(--qs-foot-fs);
 }
 
 /* ---------------- favorites strip ---------------- */
