@@ -149,6 +149,36 @@ assert.ok(
   "选中文件行时底栏仍写「跳转」，与实际行为不符",
 );
 
+// ---- the box has to survive a Chinese/Japanese IME ----
+// Enter that commits a candidate, Backspace that edits the pinyin and the
+// arrows that walk the candidate window all arrive as keydown. Acting on them
+// would jump the dialog while the user is still typing 项目.
+assert.ok(
+  /if \(e\.nativeEvent\.isComposing \|\| e\.keyCode === 229\) return;/.test(launcher),
+  "键盘处理没有让开输入法：回车确认候选词会直接跳转",
+);
+// The early return must sit at the top of the handler, before any key branch.
+const handler = launcher.slice(launcher.indexOf("const onKeyDown"));
+assert.ok(
+  handler.indexOf("isComposing") < handler.indexOf('e.key === "Escape"'),
+  "输入法判断放在了按键分支之后，拦不住 Enter",
+);
+
+// ---- a long recents list must keep the highlight on screen ----
+assert.ok(
+  /list\.querySelector\('\.qs-dir\[data-selected="true"\]'\)/.test(launcher),
+  "QS 的目录行没有跟着选中项滚动，↓ 走到底部后高亮会移到屏幕外",
+);
+assert.ok(
+  /data-idx=\{i\}/.test(launcher),
+  "子文件夹行缺少 data-idx，通用滚动逻辑找不到它",
+);
+// A shorter recents list must not leave the cursor past its end.
+assert.ok(
+  /setDirSel\(\(s\) => Math\.min\(s, Math\.max\(0, qsRecents\.length - 1\)\)\)/.test(launcher),
+  "最近目录变短后光标没有收口，回车会什么都不做",
+);
+
 // The box has to say where the dialog stands, and what typing does there.
 assert.ok(
   launcher.includes('className="stat where"'),

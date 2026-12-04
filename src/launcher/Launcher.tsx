@@ -679,12 +679,24 @@ export default function Launcher() {
   }, [selHit]);
 
   // ---- scroll selected into view ----
+  // Quick Switch keeps two selections (recents vs. the typed list), and its
+  // rows are not `.row` — looking only for `data-idx` left the highlight
+  // walking past the bottom of the panel with nothing scrolling.
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const row = list.querySelector(`[data-idx="${selected}"]`) as HTMLElement | null;
+    const row =
+      quick && query === ""
+        ? (list.querySelector('.qs-dir[data-selected="true"]') as HTMLElement | null)
+        : (list.querySelector(`[data-idx="${selected}"]`) as HTMLElement | null);
     row?.scrollIntoView({ block: "nearest" });
-  }, [selected, hits]);
+  }, [selected, dirSel, hits, quick, query, qsDirN, qsFileHits.length]);
+
+  // A shorter recents list (a folder got excluded, or the dialog moved) must not
+  // leave the cursor pointing past its end — Enter would then do nothing.
+  useEffect(() => {
+    setDirSel((s) => Math.min(s, Math.max(0, qsRecents.length - 1)));
+  }, [qsRecents.length]);
 
   // ---- clipboard / windows panels data ----
   useEffect(() => {
@@ -830,6 +842,11 @@ export default function Launcher() {
   // ---- keyboard ----
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // While an IME is composing, Enter commits the candidate, Backspace edits
+      // the pinyin and the arrows move inside the candidate window. Reaching
+      // past that would jump the dialog on the Enter that was meant to type 中
+      // — and on Windows the keystroke can also arrive as keyCode 229.
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       // The confirmation sheet owns the keyboard while it is up, otherwise
       // Enter would reach through the scrim and open the row behind it.
       if (confirmSheet) {
@@ -1322,6 +1339,7 @@ export default function Launcher() {
                       <button
                         key={d}
                         className="qs-dir"
+                        data-idx={i}
                         data-selected={i === selected}
                         onMouseEnter={() => setSelected(i)}
                         onClick={() => void qsJump(d, true)}
