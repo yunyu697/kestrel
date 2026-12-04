@@ -45,7 +45,7 @@ assert.ok(
   "runHit 没有在读取 hit.path 之前拦下 run 行",
 );
 assert.ok(
-  /const openSelected[\s\S]{0,600}?runHit\(navHits\[selected\]/.test(launcher),
+  /const openSelected[\s\S]{0,600}?runHit\(selHit/.test(launcher),
   "openSelected 不再委托 runHit：键盘、双击与预览按钮会各自为政",
 );
 // A button that draws its own shortcut is how the preview's "run" ended up dead

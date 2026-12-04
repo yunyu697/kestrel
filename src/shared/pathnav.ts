@@ -65,7 +65,10 @@ export function baseName(p: string): string {
  * enough context (no known location and no home folder).
  */
 export function resolvePath(input: string, folder: string | null, home: string): string | null {
-  const s = input.trim();
+  let s = input.trim();
+  // `%USERPROFILE%` is what people copy out of Explorer's address bar and from
+  // other tools' docs; it means the same place `~` does, so fold it first.
+  s = s.replace(/^%userprofile%/i, "~");
   // `D:` or `D:\sub` — switching drive needs no context at all, so it is
   // handled before the "do we know where we are" check below.
   const dm = s.match(/^([A-Za-z]:)(.*)$/);
@@ -105,7 +108,7 @@ export function resolvePath(input: string, folder: string | null, home: string):
 export function isPathLike(s: string): boolean {
   const v = s.trim();
   if (!v) return false;
-  if (/^[\\/~]/.test(v)) return true;
+  if (/^[\\/~%]/.test(v)) return true;
   if (/^[A-Za-z]:/.test(v)) return true;
   if (/^\.\.?($|[\\/])/.test(v)) return true;
   return /[\\/]/.test(v);
@@ -139,4 +142,22 @@ export function folderQuery(s: string): string | null {
 export function folderMatches(kids: string[], s: string): string[] {
   const q = folderQuery(s);
   return q ? matchKids(kids, q) : [];
+}
+
+/**
+ * Recent folders worth offering: the one the dialog already stands in is not a
+ * destination, and the same place listed twice (case, trailing separator) is
+ * one place.
+ */
+export function recentDirs(dirs: string[], folder: string | null): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const d of dirs) {
+    const k = normFolder(d).toLowerCase();
+    if (seen.has(k)) continue;
+    if (folder && k === normFolder(folder).toLowerCase()) continue;
+    seen.add(k);
+    out.push(d);
+  }
+  return out;
 }

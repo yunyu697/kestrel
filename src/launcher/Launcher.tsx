@@ -11,6 +11,7 @@ import {
   isPathLike,
   matchKids,
   normFolder,
+  recentDirs,
   resolvePath,
   sameFolder,
   trimEnd,
@@ -196,11 +197,11 @@ export default function Launcher() {
     | null
   >(null);
   // Live snapshot for event listeners that must read current state.
-  const qsRef = useRef({ quick, query, qsDirs, dirSel, hits, selected, pathTarget: "" });
+  const qsRef = useRef({ quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" });
   // The listeners are registered above the jump handler, so they reach it
   // through a ref rather than closing over a binding declared further down.
   const qsJumpRef = useRef<(target: string, move?: boolean) => void>(() => {});
-  qsRef.current = { quick, query, qsDirs, dirSel, hits, selected, pathTarget: "" };
+  qsRef.current = { quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" };
   if (mode === "search" && !quick) lastQueryRef.current = query;
 
   const [action, setAction] = useState<{ hit: SearchHit; items: ReturnType<typeof buildActions>; idx: number } | null>(null);
@@ -454,7 +455,8 @@ export default function Launcher() {
       // A resolved folder beats the result list: if the box is showing one,
       // that is what the user is aiming at.
       const target =
-        st.pathTarget || (st.query === "" ? st.qsDirs[st.dirSel] : st.hits[st.selected]?.path);
+        st.pathTarget ||
+        (st.query === "" ? recentDirs(st.qsDirs, st.qsFolder)[st.dirSel] : st.hits[st.selected]?.path);
       if (target) qsJumpRef.current(target, true);
     });
     return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, uh].forEach((f) => f());
@@ -555,19 +557,10 @@ export default function Launcher() {
   // returns nothing for paths and for `ext:`-style syntax, which keeps their
   // meanings intact; when nothing matches, the index results show through as
   // before.
-  const qsFolderHits = useMemo(
-    () => (quick && !plan ? folderMatches(qsKids, query).slice(0, qsRows) : []),
-    [quick, plan, qsKids, query, qsRows],
+  const qsFolderAll = useMemo(
+    () => (quick && !plan ? folderMatches(qsKids, query) : []),
+    [quick, plan, qsKids, query],
   );
-
-  const pathTarget = plan
-    ? plan.candidates.length
-      ? plan.candidates[Math.min(selected, plan.candidates.length - 1)]
-      : plan.raw
-    : qsFolderHits.length
-      ? qsFolderHits[Math.min(selected, qsFolderHits.length - 1)]
-      : "";
-  qsRef.current.pathTarget = pathTarget;
 
   /**
    * Move the dialog to `target` and re-read where it ended up.
@@ -639,11 +632,38 @@ export default function Launcher() {
     [hits, showFavStrip, quick],
   );
 
+  // Folders claim rows first but not all of them: someone typing the start of a
+  // file name should still see a file or two underneath, otherwise matching
+  // folders read as "no files at all". Both kinds share the row budget the
+  // window was sized for, so the panel keeps its height.
+  const qsDirCap = qsFolderAll.length && navHits.length ? Math.max(1, Math.ceil(qsRows / 2)) : qsRows;
+  const qsFolderHits = useMemo(() => qsFolderAll.slice(0, qsDirCap), [qsFolderAll, qsDirCap]);
+  const qsFileHits = useMemo(
+    () => (qsFolderAll.length ? navHits.slice(0, Math.max(0, qsRows - qsFolderHits.length)) : []),
+    [qsFolderAll.length, navHits, qsRows, qsFolderHits.length],
+  );
+  const qsDirN = qsFolderHits.length;
+
+  // Where Enter / → would take the dialog: a typed path first, then the
+  // selected subfolder. A file row has no destination — Enter fills its name.
+  const pathTarget = plan
+    ? plan.candidates.length
+      ? plan.candidates[Math.min(selected, plan.candidates.length - 1)]
+      : plan.raw
+    : qsDirN
+      ? qsFolderHits[Math.min(selected, qsDirN - 1)]
+      : "";
+  qsRef.current.pathTarget = pathTarget;
+
+  // The folder the dialog already stands in is not somewhere to go, and the
+  // same place twice (case or trailing separator) is not two rows.
+  const qsRecents = useMemo(() => recentDirs(qsDirs, qsFolder), [qsDirs, qsFolder]);
+
   // ---- preview ----
-  // While the box is listing subfolders of the dialog's own folder, nothing in
-  // the index is on screen — previewing one would show a file the user cannot
-  // see a row for.
-  const selHit = qsFolderHits.length ? undefined : navHits[selected];
+  // A folder row has no file to preview; the file rows listed below the
+  // folders do, and a preview for anything else would show a file the user
+  // cannot see a row for.
+  const selHit = selected < qsDirN ? undefined : qsDirN ? qsFileHits[selected - qsDirN] : navHits[selected];
   useEffect(() => {
     if (!selHit) {
       setPreview(null);
@@ -803,8 +823,8 @@ export default function Launcher() {
   // and the mouse can never disagree about what a row does.
   const openSelected = useCallback(
     (shiftKey = false, ctrlKey = false, adminKey = false) =>
-      runHit(navHits[selected], { shift: shiftKey, ctrl: ctrlKey, admin: adminKey }),
-    [runHit, navHits, selected],
+      runHit(selHit, { shift: shiftKey, ctrl: ctrlKey, admin: adminKey }),
+    [runHit, selHit],
   );
 
   // ---- keyboard ----
@@ -849,8 +869,8 @@ export default function Launcher() {
       }
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        if (quick && query === "") setDirSel((s) => Math.min(s + 1, Math.max(0, qsDirs.length - 1)));
-        else if (qsFolderHits.length) setSelected((s) => Math.min(s + 1, qsFolderHits.length - 1));
+        if (quick && query === "") setDirSel((s) => Math.min(s + 1, Math.max(0, qsRecents.length - 1)));
+        else if (qsDirN || qsFileHits.length) setSelected((s) => Math.min(s + 1, qsDirN + qsFileHits.length - 1));
         else if (plan && plan.candidates.length)
           setSelected((s) => Math.min(s + 1, plan.candidates.length - 1));
         else setSelected((s) => Math.min(s + 1, Math.max(0, navHits.length - 1)));
@@ -862,7 +882,7 @@ export default function Launcher() {
         // → walks into a folder. Outside Quick Switch it belongs to the caret.
         if (!quick) return;
         e.preventDefault();
-        const into = pathTarget || (query === "" ? qsDirs[dirSel] : "");
+        const into = pathTarget || (query === "" ? qsRecents[dirSel] : "");
         if (into) void qsJump(into, true);
       } else if (e.key === "ArrowLeft" || (e.key === "Backspace" && quick && query === "")) {
         // ← (and Backspace on an empty box, the shortcut every file picker
@@ -878,7 +898,7 @@ export default function Launcher() {
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (quick && query === "") {
-          const d = qsDirs[dirSel];
+          const d = qsRecents[dirSel];
           if (d) void qsJump(d, true);
           return;
         }
@@ -910,11 +930,12 @@ export default function Launcher() {
       menuOpen,
       quick,
       query,
-      qsDirs,
+      qsRecents,
       dirSel,
       openSelected,
       plan,
-      qsFolderHits,
+      qsDirN,
+      qsFileHits,
       pathTarget,
       qsFolder,
       qsJump,
@@ -1225,7 +1246,7 @@ export default function Launcher() {
           className="hairline"
           data-show={
             (mode === "search" &&
-              (hits.length > 0 || !!plan || (quick && query === "" && qsDirs.length > 0))) ||
+              (hits.length > 0 || !!plan || (quick && query === ""))) ||
             mode !== "search"
           }
         />
@@ -1315,6 +1336,31 @@ export default function Launcher() {
                     ))}
                   </>
                 )}
+                {/* Whatever rows the folders did not take go to files that
+                    answer the same text: the dialog's name box is the other
+                    thing a person is typing towards. They sit under a hairline
+                    so the two kinds never read as one list. */}
+                {qsFileHits.length > 0 && (
+                  <>
+                    {qsFileHits.map((h, i) => (
+                      <Row
+                        key={h.id}
+                        hit={h}
+                        idx={qsDirN + i}
+                        selected={qsDirN + i === selected}
+                        icon={h.path ? icons[h.path] : undefined}
+                        singleClick={settings?.singleClickOpen ?? true}
+                        className={i === 0 ? "qs-file-first" : undefined}
+                        onHover={() => setSelected(qsDirN + i)}
+                        onOpen={() => { setSelected(qsDirN + i); openSelected(false, false); }}
+                        onMenu={() => {
+                          setSelected(qsDirN + i);
+                          setAction({ hit: h, items: buildActions(h), idx: 0 });
+                        }}
+                      />
+                    ))}
+                  </>
+                )}
                 {/* Typed path: show where it lands, or the folders completing it. */}
                 {plan && (
                   <>
@@ -1355,10 +1401,10 @@ export default function Launcher() {
                     )}
                   </>
                 )}
-                {!plan && quick && query === "" && qsDirs.length > 0 && (
+                {!plan && quick && query === "" && qsRecents.length > 0 && (
                   <>
                     <div className="qs-head">{t("最近访问的目录")}</div>
-                    {qsDirs.map((d, i) => (
+                    {qsRecents.map((d, i) => (
                       <button
                         key={d}
                         className="qs-dir"
@@ -1379,7 +1425,7 @@ export default function Launcher() {
                 {/* Nothing to offer: the box used to be simply blank here,
                     which reads as "Quick Switch is broken" rather than "no
                     folder has been visited yet". Say which one it is. */}
-                {quick && query === "" && qsDirs.length === 0 && !plan && (
+                {quick && query === "" && qsRecents.length === 0 && !plan && (
                   <div className="empty">
                     <div className="big">{t("还没有可跳转的目录")}</div>
                     <div className="small">
@@ -1516,7 +1562,9 @@ export default function Launcher() {
           {mode === "search" && quick ? (
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
-              <span className="hint"><kbd>↵</kbd>{t("跳转")}</span>
+              {/* A folder row moves the dialog; a file row only fills its name
+                  box. Saying "jump" for both was a lie half the time. */}
+              <span className="hint"><kbd>↵</kbd>{qsFileHits.length && selected >= qsDirN ? t("填入名称") : t("跳转")}</span>
               <span className="hint optional"><kbd>←</kbd><kbd>⌫</kbd><kbd>→</kbd>{t("上级 / 进入")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("取消")}</span>
               <span className="grow" />
@@ -1809,11 +1857,13 @@ function Row(props: {
   icon?: string;
   /** Single click opens at once; when off, a click only selects the row. */
   singleClick: boolean;
+  /** Extra class for callers that need to place a row (e.g. below folders). */
+  className?: string;
   onHover: () => void;
   onOpen: () => void;
   onMenu: () => void;
 }) {
-  const { hit, idx, selected, icon, singleClick, onHover, onOpen, onMenu } = props;
+  const { hit, idx, selected, icon, singleClick, className, onHover, onOpen, onMenu } = props;
   const sub = hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
     ? shortPath(hit.subtitle || hit.path || "")
     : hit.subtitle;
@@ -1822,7 +1872,7 @@ function Row(props: {
       data-idx={idx}
       data-selected={selected}
       data-anim={idx < 40}
-      className="row"
+      className={className ? `row ${className}` : "row"}
       style={{ animationDelay: `${Math.min(idx * 7, 160)}ms` }}
       onMouseMove={onHover}
       onClick={() => {

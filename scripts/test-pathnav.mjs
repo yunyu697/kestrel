@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { folderMatches, folderQuery, matchKids } from "../src/shared/pathnav.ts";
+import { folderMatches, folderQuery, isPathLike, matchKids, recentDirs, resolvePath } from "../src/shared/pathnav.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const launcher = read("../src/launcher/Launcher.tsx");
@@ -63,6 +63,30 @@ assert.deepEqual(matchKids(kids, "zzz"), []);
 // answers with real folders.
 assert.deepEqual(folderMatches(kids, "doc"), ["C:\\p\\Documents"]);
 
+// ---- %USERPROFILE% means the same place as ~ ----
+const home = "C:\\Users\\Tyler";
+assert.equal(isPathLike("%USERPROFILE%"), true, "%USERPROFILE% 没有被当成路径");
+assert.equal(resolvePath("%USERPROFILE%", "D:\\Work", home), "C:\\Users\\Tyler");
+assert.equal(
+  resolvePath("%USERPROFILE%\\Desktop", "D:\\Work", home),
+  "C:\\Users\\Tyler\\Desktop",
+  "%USERPROFILE% 后面接子目录时没有从主目录接上",
+);
+assert.equal(resolvePath("%userprofile%", null, home), "C:\\Users\\Tyler");
+assert.equal(resolvePath("~\\Desktop", "D:\\Work", home), "C:\\Users\\Tyler\\Desktop");
+
+// ---- recents: no "you are already here", no duplicates ----
+assert.deepEqual(
+  recentDirs(["D:\\Work", "D:\\Work\\Docs", "d:\\work"], "D:\\Work"),
+  ["D:\\Work\\Docs"],
+  "最近目录里仍留着当前目录或同一目录的重复项",
+);
+assert.deepEqual(
+  recentDirs(["D:\\Work\\Docs", "D:\\Work\\Docs\\"], null),
+  ["D:\\Work\\Docs"],
+  "只差结尾反斜杠的两个路径没有合并",
+);
+
 // ---- the component uses them, and in the right order ----
 // `pathTarget` is what Enter and → act on. Folder rows must feed it *before*
 // the empty-string fallback, or Enter still opens a file hit.
@@ -71,31 +95,58 @@ const target = launcher.slice(
   launcher.indexOf("qsRef.current.pathTarget"),
 );
 assert.ok(
-  target.indexOf("qsFolderHits.length") >= 0 &&
-    target.indexOf("qsFolderHits.length") < target.indexOf('""'),
+  target.indexOf("qsDirN") >= 0 && target.indexOf("qsDirN") < target.indexOf('""'),
   "pathTarget 没有先看子文件夹匹配，Enter 仍会打开文件结果",
 );
-// The index rows must be suppressed while folder rows are on screen: the box
-// height comes from Rust and was sized for one list.
+// Folders take the first rows, files take what is left — both inside the row
+// budget the window was sized for, so the two kinds never fight over height.
+assert.ok(
+  /qsDirCap = qsFolderAll\.length && navHits\.length \? Math\.max\(1, Math\.ceil\(qsRows \/ 2\)\)/.test(
+    launcher,
+  ),
+  "子文件夹没有给文件结果留位，打字想找文件时会以为什么都没搜到",
+);
+assert.ok(
+  /qsFileHits = useMemo\(\s*\(\) => \(qsFolderAll\.length \? navHits\.slice\(0, Math\.max\(0, qsRows - qsFolderHits\.length\)\) : \[\]\)/.test(
+    launcher,
+  ),
+  "文件行没有按剩余行预算收口，QS 面板会被撑出滚动条",
+);
+assert.ok(
+  /\{qsFileHits\.length > 0 && \(/.test(launcher),
+  "文件行没有渲染在子文件夹下面",
+);
+// The generic index list must stay out of the way while the folder list owns
+// the rows, or the same hit would appear twice.
 assert.ok(
   /\{!plan && !qsFolderHits\.length && !\(quick && query === ""\) && navHits\.map/.test(launcher),
-  "子文件夹列出来时文件结果没有被让开，两套行会抢同一个 rowh 预算",
+  "子文件夹列出来时通用结果列表没有让开，同一条结果会出现两次",
 );
-// Preview must not describe an index row that is not on screen.
+// Preview follows the row actually selected: folders have no file to preview,
+// file rows below them do.
 assert.ok(
-  /const selHit = qsFolderHits\.length \? undefined : navHits\[selected\]/.test(launcher),
-  "预览仍按 selected 取 index 行，会显示屏幕上看不到的文件",
+  /const selHit = selected < qsDirN \? undefined : qsDirN \? qsFileHits\[selected - qsDirN\] : navHits\[selected\]/.test(
+    launcher,
+  ),
+  "预览没有跟着统一后的选中行走，会显示屏幕上看不到的文件",
 );
-// Keyboard: ↓ must stop at the folder list, Backspace must climb one level.
+// Keyboard: ↓ must stop at the end of the combined list, Backspace must climb
+// one level.
 assert.ok(
-  /else if \(qsFolderHits\.length\) setSelected/.test(launcher),
-  "↓ 没有按子文件夹条数收口，会走到看不见的 index 行",
+  /else if \(qsDirN \|\| qsFileHits\.length\) setSelected/.test(launcher),
+  "↓ 没有按「子文件夹 + 文件」的总条数收口，会走到看不见的 index 行",
 );
 assert.ok(
   /e\.key === "ArrowLeft" \|\| \(e\.key === "Backspace" && quick && query === ""\)/.test(
     launcher,
   ),
   "空输入框上的 Backspace 没有接到上一级",
+);
+// Enter on a file row fills the name box, it does not jump: the footer must not
+// promise a jump.
+assert.ok(
+  launcher.includes('t("填入名称")'),
+  "选中文件行时底栏仍写「跳转」，与实际行为不符",
 );
 
 // The box has to say where the dialog stands, and what typing does there.
@@ -115,6 +166,7 @@ for (const key of [
   "在资源管理器里看过文件夹后，这里会列出最近访问的目录；也可以直接输入路径，例如 D:\\\\Work。",
   "没读到资源管理器里的目录，可以手动输入路径",
   "输入路径或文件夹名…",
+  "填入名称",
 ]) {
   const n = (i18n.match(new RegExp(`"${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`, "g")) || [])
     .length;

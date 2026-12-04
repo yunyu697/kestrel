@@ -34,6 +34,10 @@
 | K-25 | P2 | QS 框里输入裸名字（如 `d`）走的是全局文件搜索，列的全是文件，Enter 打开文件——而这时用户面对的是一个「选目录」的对话框，动作与语境错位；想看当前目录下的子文件夹反而必须敲完整路径 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`pathnav.ts` 增 `folderQuery` / `folderMatches`（裸名字才拦、`~` / `D:` / 含分隔符 / `ext:` 类筛选语法一律放行，匹配走 `matchKids` 前缀优先、其次包含、不分大小写）；启动器在 `quick && !plan` 时用 `qsFolderHits` 顶替文件结果（块头「当前目录的子文件夹」，最多 `qsRows` 行），`pathTarget` 优先取它使 Enter / → 走 `qsJump`，`selHit` 让开以免预览看不见的文件。实测（720×259@2x，四皮肤）：输入 `d` 得 Docs / Downloads / Design 三行，首行 `data-selected=true`，`↵` 跳转；输入 `..`、`D:`、`ext:md` 仍走原路径/筛选逻辑。新增门禁 `npm run test:pathnav` 并接入 CI |
 | K-26 | P2 | QS 列表右侧常驻滚动条：窗口几何按 `bar 58 + hairline 1 + head 28 + rows*46 + foot 34 + gap 6` 给高，实际 `.bar` 只有 42（比上限少 16），本应是余量，却被 `.list-wrap` 上下各 8px 内距吃掉后超出 3px | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`.shell[data-qs="true"] .list-wrap { padding-block: 0 }`，QS 的高度由 Rust 几何独占，不再让内距参与。实测（1180×259@2x）改前 wrap 179 / 内容 182、`overflowing` 命中列表；改后 wrap 与内容同高、`overflowing: []`；启动器主列表 `data-qs="false"` 仍保留原内距 |
 | K-27 | P3 | QS 底栏右侧显示的是索引计数「12,844 个文件」——在「挑一个目录」的语境里没有任何人据此行动，而对话框当前站在哪个目录，除了一行行读路径之外无从得知 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`qsFolder` 存在时底栏改显示「文件夹图标 + 当前目录」，否则沿用索引计数；长路径 `.stat.where` 限宽 46% 并让位（`flex: 0 1 auto`），文本层 `direction: rtl` + `text-overflow: ellipsis` 保留尾段、`title` 给全路径（方向翻转只加在文本上，加在 flex 行上会把图标翻到右边）。实测长路径 `…\kestrel\src\launcher\deep\nested`：foot 718 / where 299 / 文本 281，截断生效、`overflow: 0`，四个快捷键提示宽度 307 未被挤动；短路径 `D:\Work` 四皮肤底栏右侧均为图标 + 全文 |
+| K-28 | P2 | 子文件夹命中时文件结果被整体藏掉：输入 `d` 只看到 Docs / Downloads / Design，想填的文件名（`design-notes.md`）一条不剩，读起来是「没搜到」；两套行又都按同一份固定行高排，谁多谁少没法自己协商 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：裸名字下子文件夹先占行，但最多占一半（`qsDirCap = max(1, ceil(qsRows/2))`，仅在同时有文件命中时生效），剩下 `qsRows - 子文件夹数` 行给文件；两者共用 Rust 给的同一份行预算，面板不会因此长出滚动条。选中改成一条统一索引（目录 0..n-1，文件 n.. ），`pathTarget` 只认目录行、`selHit` 只认文件行，Enter 在文件行走「填入名称」。实测（720×259@2x，行预算 3）：`d` → Docs / Downloads + design-notes.md，文件行首行带 `qs-file-first` 发丝线；两类的盒左/图标/文字左缘逐项一致（7/23/53 CSS）。`test:pathnav` 增四条断言（配额、收盘、渲染、选中映射），`test:run` 的 openSelected 断言同步改为 `selHit` |
+| K-29 | P3 | 底栏在文件行上仍写「↵ 跳转」，而 Enter 实际只把文件名填进对话框的名称框，什么都不跳 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：QS 底栏的 Enter 提示按选中行类型切换（目录「跳转」/ 文件「填入名称」），五语新增 `填入名称`。实测：`d` 选中第 3 行（文件）后底栏为「↑↓选择 ↵填入名称 ←⌫→上级 / 进入 Esc取消 D:\Work」，选中目录行时为「↵跳转」 |
+| K-30 | P3 | 「最近访问的目录」把对话框当前所在的目录也列出来，并允许同一目录重复出现（大小写、结尾反斜杠不同）；点它等于原地跳一次 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：新增 `pathnav.recentDirs()`，按 `normFolder().toLowerCase()` 去重并剔除当前目录，启动器与 `quickswitch://jump` 两条路径共用同一函数（避免渲染与快捷键各算一份）。实测：recents `D:\Work`（当前）/ `D:\Work\Docs` / `Desktop` → 只列 Docs 与 Desktop；`D:\Work\Docs` 与 `D:\Work\Docs\` 合并成一条 |
+| K-31 | P3 | 输入 `%USERPROFILE%` 不被认成路径，被当成搜索词，用户按资源管理器地址栏的习惯粘贴过来只会得到一堆不相干结果；`~` 本来就认得，两者语义相同却只有一个能用 | fixed | 1.4.8 | 主干 | — | 已修（主干，未发版）：`resolvePath` 先把 `%USERPROFILE%`（大小写不敏感）折叠成 `~`，`isPathLike` 认 `%` 开头。`test:pathnav` 增四条断言：`%USERPROFILE%` → 主目录、带子目录时接上、小写形式、`~\Desktop` 同结果 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -141,6 +145,8 @@
   - 结论：顶部由"无"变为可测渐变，左右略增；峰值仍低（premultiplied 4–5，按阴影色 42 反推边缘不透明度约 0.10–0.12），属"能看出浮起但偏轻"，若要更重需要加大窗口留白或提高 alpha，本轮未动窗口尺寸。
 
 ## 变更记录
+
+- 2026-12-05 · QS 第二批（主干，未发版）：目录与文件共用行预算、文件行 Enter 提示改「填入名称」、最近目录剔除当前目录并去重、支持 `%USERPROFILE%` · K-28、K-29、K-30、K-31
 
 - 2026-12-05 · QS 打磨（主干，未发版）：裸名字筛当前目录子文件夹、空输入 Backspace 上一级、无记录 toast、底栏显示当前目录、QS 常驻滚动条、空态文案 · K-24、K-25、K-26、K-27
 

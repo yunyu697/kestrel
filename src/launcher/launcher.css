@@ -224,6 +224,28 @@
 /* A folder the name does not match: still offered, but visibly a guess. */
 .qs-dir[data-tentative="true"] { opacity: 0.5; }
 
+/* File results below the folder rows: the same 46px rhythm, inset and icon
+   column as the folder rows so the panel reads as one list. The hairline is a
+   pseudo-element, not a border (1px the Rust geometry never budgeted) and not
+   an inset shadow (it would follow the row's 10px radius and read as a card). */
+.shell[data-qs="true"] .row {
+  height: 46px;
+  padding: 0 16px;
+}
+.shell[data-qs="true"] .row .ico {
+  width: 18px;
+  height: 18px;
+}
+.shell[data-qs="true"] .row.qs-file-first::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--line);
+}
+
 .hairline {
   height: 1px;
   margin: 0 var(--sp-4);
