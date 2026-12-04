@@ -191,6 +191,11 @@ pub async fn icons_for(
 pub async fn open_path(state: State<'_, Arc<AppState>>, path: String) -> Result<bool, String> {
     let st = state.inner().clone();
     let privilege = st.settings.read().open_privilege.clone();
+    // A folder result opens an Explorer window at a folder we already know, so
+    // it is noted the same way `reveal` notes its target.
+    if Path::new(&path).is_dir() {
+        crate::win::monitor::note_explorer_target(&st, &path);
+    }
     let ok = run_detached(path.clone(), move |p| open_with_privilege(p, &privilege)).await;
     if ok {
         st.bump_usage(&path);
@@ -259,9 +264,19 @@ pub async fn open_url(url: String) -> bool {
     run_detached(url, shell::open_url).await
 }
 
+/// Show a file or folder in Explorer.
+///
+/// The folder is noted as "opened by us" *before* the hand-off: Explorer takes
+/// the foreground while its shell view is still loading, so the location probe
+/// reads nothing at that moment, and the note is what the auto-jump can trust
+/// (K-09).
+///
+/// Tauri needs a `Result` from an async command that borrows `State`: the
+/// failure case never happens, so the frontend still sees a plain `true`/`false`.
 #[tauri::command]
-pub async fn reveal_path(path: String) -> bool {
-    run_detached(path, shell::reveal).await
+pub async fn reveal_path(state: State<'_, Arc<AppState>>, path: String) -> Result<bool, String> {
+    crate::win::monitor::note_explorer_target(state.inner(), &path);
+    Ok(run_detached(path, shell::reveal).await)
 }
 
 #[tauri::command]

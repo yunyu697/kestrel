@@ -181,6 +181,9 @@ pub async fn quick_switch_apply(
     let Some(dialog) = target else {
         // No dialog captured: the box is not attached to anything, so the only
         // sensible meaning of "go there" is to open the folder.
+        if std::path::Path::new(&path).is_dir() {
+            crate::win::monitor::note_explorer_target(&state, &path);
+        }
         return Ok(shell::open_path(&path));
     };
     if std::path::Path::new(&path).is_dir() {

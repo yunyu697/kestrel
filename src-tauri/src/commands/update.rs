@@ -9,12 +9,13 @@
 //! frontend can show a live bar instead of an indefinite spinner.
 
 use crate::commands::net;
+use crate::state::AppState;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 
 /// Cancellation flags of the running downloads, keyed by job id.
 fn jobs() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
@@ -257,10 +258,11 @@ pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, pat
 
 /// Show a downloaded installer in Explorer.
 #[tauri::command]
-pub fn update_reveal(path: String) -> bool {
+pub fn update_reveal(state: State<'_, Arc<AppState>>, path: String) -> bool {
     if path.trim().is_empty() {
         return false;
     }
+    crate::win::monitor::note_explorer_target(state.inner(), path.trim());
     crate::win::shell::reveal(path.trim())
 }
 

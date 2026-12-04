@@ -372,6 +372,20 @@ textarea.input {
   font-variant-numeric: tabular-nums;
   flex: none;
 }
+/* A row whose master switch is off: the value stays readable, the control stops
+   looking operable. Greyscale, not just dimming: a half-transparent accent still
+   reads as "on and live" on a light background, while all four systems draw a
+   disabled control neutral. */
+.slider[data-off="true"] {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.slider[data-off="true"] input[type="range"]::-webkit-slider-thumb {
+  cursor: default;
+}
+.slider[data-off="true"] .slider-val {
+  color: var(--text-3);
+}
 
 /* segmented + select inline. Height rides the control token so a segmented
    row is exactly as tall as the buttons beside it. */
@@ -889,6 +903,14 @@ textarea.input {
   background: var(--surface-2);
   color: var(--text-3);
   opacity: 0.6;
+  cursor: default;
+}
+/* A switch owned by another switch: neutral, same reasoning as the slider, and
+   the knob keeps its position so the row still reads as "set, but not in
+   force" (K-08). */
+.switch:disabled {
+  filter: grayscale(1);
+  opacity: 0.55;
   cursor: default;
 }
 

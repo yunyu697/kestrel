@@ -8,7 +8,7 @@
 //! - A follower thread keeps the box aligned while the dialog moves and hides
 //!   it when the dialog loses focus or closes.
 
-use crate::state::AppState;
+use crate::state::{AppState, ExplorerRecord};
 use crate::win::{
     class_name, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
     IsIconic, IsWindow, IsWindowEnabled, IsWindowVisible, BOOL, HWND, LPARAM, MSG, RECT,
@@ -334,7 +334,11 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 // into a dialog navigates nowhere, so the jump looked broken.
                 if std::path::Path::new(&path).is_dir() {
                     crate::debug_log::qs_log(&format!("explorer folder recorded: {path}"));
-                    *state.explorer_path.lock() = Some((path.clone(), now_ms()));
+                    *state.explorer_path.lock() = Some(ExplorerRecord {
+                        path: path.clone(),
+                        at: now_ms(),
+                        ours: false,
+                    });
                     state.push_qs_dir(path);
                 } else {
                     crate::debug_log::qs_log(&format!(
@@ -350,8 +354,27 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 // has to be backed by a folder we actually saw, never by a
                 // handle resolved after the fact. Drop any older record so a
                 // stale path cannot be applied on the return either.
-                *state.explorer_path.lock() = None;
-                crate::debug_log::qs_log("explorer folder pending (no record kept)");
+                //
+                // The one exception is a record we wrote ourselves before
+                // handing a folder to Explorer (`note_explorer_target`): that
+                // folder was known, not guessed, so the blind probe must not
+                // throw it away — this is exactly the `reveal` → return trip.
+                let kept = {
+                    let mut slot = state.explorer_path.lock();
+                    match slot.as_ref() {
+                        Some(r) if blind_keeps(r) => Some(r.path.clone()),
+                        _ => {
+                            *slot = None;
+                            None
+                        }
+                    }
+                };
+                match kept {
+                    Some(path) => crate::debug_log::qs_log(&format!(
+                        "explorer folder kept (opened by us): {path}"
+                    )),
+                    None => crate::debug_log::qs_log("explorer folder pending (no record kept)"),
+                }
             }
         }
         return;
@@ -799,11 +822,12 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
     // is why the feature looked random: the visit was spent, so the trip that
     // mattered found no record.
     let record = state.explorer_path.lock().clone();
-    let Some((path, ts)) = record else {
+    let Some(rec) = record else {
         crate::debug_log::qs_log("auto-jump skipped: no explorer record");
         return;
     };
-    if !record_follows_dialog(ts, since) {
+    let path = rec.path.clone();
+    if !record_follows_dialog(rec.at, since) {
         // Recorded before this dialog opened: the user was not answering *this*
         // dialog. Drop it rather than let it linger into a later refresh.
         *state.explorer_path.lock() = None;
@@ -853,8 +877,45 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
         // Put it back so the next focus change retries instead of the user
         // having to redo the whole Explorer round trip.
         crate::debug_log::qs_log("auto-jump: apply failed, record kept for retry");
-        *state.explorer_path.lock() = Some((path, ts));
+        *state.explorer_path.lock() = Some(rec);
     }
+}
+
+/// Whether a record survives a probe that read no location.
+///
+/// The rule is the same one that guards every jump — only a folder we actually
+/// know may be used — so a record we wrote ourselves (we chose the folder and
+/// handed it to Explorer) is kept, and a folder read back from a window that has
+/// since stopped reporting one is dropped as stale.
+fn blind_keeps(rec: &ExplorerRecord) -> bool {
+    rec.ours
+}
+
+/// Remember a folder Kestrel is about to show in Explorer.
+///
+/// `reveal_path` and opening a directory result both end up as
+/// `explorer.exe <folder>`, where the foreground window arrives before its
+/// shell view has a document. The folder is not guessed in that case — we chose
+/// it — so it goes into the record up front, marked `ours`, and the blind probe
+/// keeps it instead of dropping it (see the `None` arm above).
+pub fn note_explorer_target(state: &Arc<AppState>, path: &str) {
+    let p = std::path::Path::new(path);
+    let dir = if p.is_dir() {
+        Some(p.to_path_buf())
+    } else {
+        p.parent().map(|d| d.to_path_buf())
+    };
+    let Some(dir) = dir else { return };
+    if !dir.is_dir() {
+        return;
+    }
+    let dir = dir.to_string_lossy().to_string();
+    *state.explorer_path.lock() = Some(ExplorerRecord {
+        path: dir.clone(),
+        at: now_ms(),
+        ours: true,
+    });
+    crate::debug_log::qs_log(&format!("explorer target noted (opened by us): {dir}"));
 }
 
 // ---------------- Explorer location via Shell COM ----------------
@@ -1373,9 +1434,10 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        attach_action, bump_late_gen, choose_next_dialog, late_gen_is_current,
+        attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
         record_follows_dialog, return_follows_shell, AttachAction, FgSource, AUTO_JUMP_ACTION,
     };
+    use crate::state::ExplorerRecord;
 
     const A: isize = 0x1111;
     const B: isize = 0x2222;
@@ -1413,6 +1475,25 @@ mod tests {
         // Explored, then checked a browser tab, then came back: the folder is
         // not what the user returned from.
         assert!(!return_follows_shell(FgSource::Other));
+    }
+
+    /// K-09: `reveal` hands Explorer a folder we already know, and Explorer goes
+    /// foreground before its shell view has a document, so the probe reads
+    /// nothing on that first activation. That record must survive the blind
+    /// probe; a record read out of a window that now reports nothing is stale.
+    #[test]
+    fn a_blind_probe_keeps_only_the_folder_we_handed_over() {
+        let mine = ExplorerRecord {
+            path: r"C:\work".into(),
+            at: 1_000,
+            ours: true,
+        };
+        let seen = ExplorerRecord {
+            ours: false,
+            ..mine.clone()
+        };
+        assert!(blind_keeps(&mine));
+        assert!(!blind_keeps(&seen));
     }
 
     #[test]

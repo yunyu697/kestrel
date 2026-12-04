@@ -40,6 +40,18 @@ impl Paths {
     }
 }
 
+/// One Explorer location, as the app knows it.
+///
+/// `at` is the monotonic timestamp (ms) used by the Quick Switch auto-jump rule
+/// ("the folder was picked after this dialog took over"), `ours` records whether
+/// the folder was handed to Explorer by us rather than read back from it.
+#[derive(Clone, Debug)]
+pub struct ExplorerRecord {
+    pub path: String,
+    pub at: u64,
+    pub ours: bool,
+}
+
 pub struct AppState {
     pub settings: RwLock<Settings>,
     pub index: Arc<Index>,
@@ -83,7 +95,13 @@ pub struct AppState {
     /// Recent folders visited in file dialogs / Explorer windows (Quick Switch history).
     pub qs_history: Mutex<Vec<String>>,
     /// Path of the last focused Explorer window with a timestamp (ms, mono).
-    pub explorer_path: Mutex<Option<(String, u64)>>,
+    ///
+    /// `ours` says where it came from. A folder Kestrel handed to Explorer
+    /// itself (`reveal`, opening a directory result) is known without reading
+    /// the shell view, so it survives the probe that runs while the window is
+    /// still loading. A folder read out of the foreground window is only
+    /// trusted while that window keeps reporting it.
+    pub explorer_path: Mutex<Option<ExplorerRecord>>,
     /// Whether the launcher window is on screen.
     ///
     /// Mirrors the real window state so background threads do not have to ask

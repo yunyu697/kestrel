@@ -321,9 +321,31 @@ const WINDOW_DEFAULTS = {
   fontScale: 1,
 };
 
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+/**
+ * A switch. `disabled` keeps the stored value visible while the master switch
+ * that owns it is off — the control must not look operable then (K-08).
+ */
+function Toggle({
+  on,
+  onChange,
+  disabled,
+}: {
+  on: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
-    <button className="switch" data-on={on} onClick={() => onChange(!on)} aria-pressed={on}>
+    <button
+      className="switch"
+      data-on={on}
+      disabled={disabled}
+      aria-pressed={on}
+      title={disabled ? t("上级开关已关闭") : undefined}
+      onClick={() => {
+        if (disabled) return;
+        onChange(!on);
+      }}
+    >
       <span />
     </button>
   );
@@ -387,6 +409,7 @@ function Slider({
   step,
   fmt,
   onChange,
+  disabled,
 }: {
   value: number;
   min: number;
@@ -394,15 +417,17 @@ function Slider({
   step: number;
   fmt?: (v: number) => string;
   onChange: (v: number) => void;
+  disabled?: boolean;
 }) {
   return (
-    <div className="slider">
+    <div className="slider" data-off={disabled ? "true" : undefined}>
       <input
         type="range"
         min={min}
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         /* The groove paints its own fill: CSS cannot know where the thumb is,
            so the ratio is published here and the two-stop gradient reads it. */
         style={
@@ -1138,14 +1163,40 @@ function HotkeysPane({
 
       <Section title={t("文件对话框快速切换")}>
         <div className="card">
+          {/* The four rows below stay word-for-word while the master is off:
+              their value is kept and the control is dimmed, which is the whole
+              signal. Rewriting their descriptions reflowed the section on every
+              toggle, so the note lives in the tooltip instead. */}
           <Row label={t("启用快速切换")} desc={t("在打开/保存对话框中直接定位文件")}>
             <Toggle on={s.quickSwitchEnabled} onChange={(v) => update("quickSwitchEnabled", v)} />
           </Row>
-          <Row label={t("自动吸附搜索框")} desc={t("文件对话框打开时自动在其下方显示搜索框，随对话框移动")}>
-            <Toggle on={s.qsAutoShow} onChange={(v) => update("qsAutoShow", v)} />
+          {/* Everything below the master switch is inert while it is off: the
+              monitor and the hotkey handler both return early, so an operable
+              looking control here would simply do nothing (K-08). The values
+              are kept and shown, so turning quick switch back on restores the
+              previous behaviour instead of a row of resets.
+              The four descriptions stay verbatim: swapping them for a "已关闭"
+              sentence reflowed the section on every toggle. The rule is stated
+              once, on the master row, which never changes length. */}
+          <Row
+            label={t("自动吸附搜索框")}
+            desc={t("文件对话框打开时自动在其下方显示搜索框，随对话框移动")}
+          >
+            <Toggle
+              on={s.qsAutoShow}
+              disabled={!s.quickSwitchEnabled}
+              onChange={(v) => update("qsAutoShow", v)}
+            />
           </Row>
-          <Row label={t("自动跳转目录")} desc={t("从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转")}>
-            <Toggle on={s.qsAutoJump} onChange={(v) => update("qsAutoJump", v)} />
+          <Row
+            label={t("自动跳转目录")}
+            desc={t("从资源管理器或吸附框回到对话框时，跟随到最后浏览的目录；中途经过其它程序则不跳转")}
+          >
+            <Toggle
+              on={s.qsAutoJump}
+              disabled={!s.quickSwitchEnabled}
+              onChange={(v) => update("qsAutoJump", v)}
+            />
           </Row>
           <Row label={t("目录记录数量")} desc={t("吸附框中直接展示的历史记录条数，其余可滚动查看")}>
             <Slider
@@ -1153,6 +1204,7 @@ function HotkeysPane({
               min={1}
               max={8}
               step={1}
+              disabled={!s.quickSwitchEnabled}
               fmt={(v) => t("{v} 条", { v })}
               onChange={(v) => update("qsVisibleRows", Math.round(v))}
             />
@@ -1160,6 +1212,7 @@ function HotkeysPane({
           <Row label={t("快速切换快捷键")} desc={t("在文件对话框内按下以唤起选择")}>
             <HotkeyCapture
               value={s.hotkeyQuickSwitch}
+              disabled={!s.quickSwitchEnabled}
               onChange={(v) => update("hotkeyQuickSwitch", v)}
             />
           </Row>

@@ -3,7 +3,7 @@
 按 `ui-feature-audit` 的台账模式维护：每轮全量复核 `open` / `deferred`，不允许只报新增。
 状态四值：`open` 待修 · `deferred` 明确延后（必须写理由 + 复查触发） · `fixed` 已修待验证 · `wontfix` 明确不做。
 
-最近一轮：**1.4.7 / 2026-12-04（发版）**。范围：把 `--sec-*` 间距令牌铺到四套皮肤并给 `test:styles` 加约束（K-23），再对齐分区标题与行内文字的左缘（K-22）；上一轮为 1.4.6 发版。
+最近一轮：**功能打磨 / 2026-12-04（主干，未发版）**。范围：程序化打开的 Explorer 现在落一条「我们自己给的目录」，自动跳转在盲探针下保留它（K-09）；快速切换的四个从属控件在主开关关闭时灰化（K-08）。上一轮为 1.4.7 发版。
 
 | ID | 级别 | 问题 | 状态 | 首见 | 最近核对 | 延后理由 | 复查触发 |
 |---|---|---|---|---|---|---|---|
@@ -14,8 +14,9 @@
 | K-05 | P2 | 剪贴板「清空」无二次确认，与重建索引、删除文件的确认口径不一致 | fixed | 1.4.0 | 1.4.1 | — | 代码核对通过（`Launcher.tsx:1355-1366` confirm sheet，文案含「当前剪贴板内容不受影响」），GUI 复验与 K-02 同一阻断 |
 | K-06 | P3 | 剪贴板的 `Del` / `P` 两个键在底栏与设置页快捷键表中都没有提示，无法被发现 | deferred | 1.4.0 | 1.4.1 | 只改提示、不动行为，攒进 1.5 与剪贴板面板改造一起做 | 下次改剪贴板面板 |
 | K-07 | P3 | 空结果提示只列 `ext:` / `dm:` / `in:`，`type:` / `size:` / `path:` 未提示 | deferred | 1.4.0 | 1.4.1 | 空态提示要重排版面，与筛选语法说明同批 | 筛选语法再增删关键字 |
-| K-08 | P3 | `自动跳转目录` 可在 `启用快速切换` 关闭时保持开启，开关看似可用但实际被短路 | deferred | 1.4.0 | 1.4.1 | 只是显示层灰化，行为已由 `maybe_auto_jump` 早退保证 | 设置页分组重构 |
-| K-09 | P2 | 程序化打开的 Explorer 窗口（`reveal_path` / `cmd.explorer` 走 `explorer.exe <path>`）不落目录记录，自动跳转不触发；且记录为空时先早退，连 `quickswitch://skipped` 提示都不发 | open | 1.4.1 | 1.4.1 | — | 下一次改自动跳转 |
+| K-08 | P3 | `自动跳转目录` 可在 `启用快速切换` 关闭时保持开启，开关看似可用但实际被短路 | fixed | 1.4.0 | 主干（未发版） | — | 已修：主开关关闭时，下方四项（自动吸附、自动跳转、记录数量、快捷键）统一 `disabled` 并灰化；值保留不回写，重新开启即恢复原设置。四皮肤实测 `disabled=true`、`opacity 0.55/0.6`、`cursor default`，分区高度开/关两态 335/335、335/335、315/315、327/327，行高差全 0 |
+| K-09 | P2 | 程序化打开的 Explorer 窗口（`reveal_path` / `cmd.explorer` 走 `explorer.exe <path>`）不落目录记录，自动跳转不触发 | fixed | 1.4.1 | 主干（未发版） | — | 已修：`reveal_path` / 打开目录 / `update_reveal` / 无对话框时的 `quick_switch_apply` 在交给 shell **之前**写一条 `ours=true` 的目录记录；Explorer 前台读不到位置时只保留这条，其余照旧清空（`blind_keeps` 单测覆盖）。`cmd.explorer` 无目标目录不适用。真机往返仍需人工取证；原条目里「记录为空时连提示都不发」那一半拆到 K-24 |
+| K-24 | P3 | 自动跳转在「没有任何目录记录」时静默早退：用户确实去过资源管理器、只是没读到目录时，屏幕上一个字都没有 | deferred | 1.4.7 | 主干（未发版） | 没有任何记录的场景已被 K-09 的修复大幅缩小（我们给的目录现在有记录），剩下的是「别人/系统替我们打开的 Explorer」；要不要为它加一条 toast 需和 K-04 的提示口径一起定，避免每次回来都弹 | 下一次动吸附框/自动跳转的提示文案时 |
 | K-10 | P3 | 剪贴板条目复制后的中文提示是「已粘贴到剪贴板」，动作实际是写入剪贴板，与「已复制路径」「已复制结果」系列措辞不一致 | fixed | 1.4.1 | 1.4.2 | — | 已发版：中文键与调用点统一为「已复制到剪贴板」，en/ja/es/zh-TW 四语条目同步改名，`check-i18n` 536 键全通；GUI 复验与 K-02 同一阻断（进不了剪贴板视图） |
 | K-11 | P2 | 卸载不清理自建计划任务 `KestrelWatchdog`；且 `service_status()` 只查任务是否存在、不比对 `Command` 是否为当前 exe，「守护」会显示已装而实际指向已删除的旧路径 | fixed | 1.4.1 | 1.4.2 | — | 已发版：`hooks.nsh` 新增 `NSIS_HOOK_POSTUNINSTALL` 删任务（`/UPDATE` 升级跳过，makensis 编译通过），`service_status()` 改为解析 `<Command>` 与 `current_exe` 比对（含 UTF-16/UTF-8 解码，5 条单测）；装机后需复查卸载残留与设置页开关 |
 | K-12 | P2 | 设置窗口四个圆角外侧露出白边：窗口是**不透明**无边框窗口（`decorations(false)` 且无 `transparent(true)`），却用 CSS 18px 圆角裁表面，裁出去的四个角由窗口自身的画布填充，而画布被 `html { background: transparent }`（共享 chunk 注入，压过页面规则）落回 WebView2 白底，于是露出一圈白楔 | fixed | 1.4.2 | 1.4.3 | — | 已修（1.4.3，与启动器同款）：改为真分层窗口 `transparent(true) + shadow(false)`，窗口尺寸加 `SETTINGS_PAD_W 44 / SETTINGS_PAD_H 48`，页面 `padding: 18px 22px 30px` 给阴影留位，`.settings-root` 自绘 `box-shadow`；圆角外透出桌面而非白色。验收：装机后截整窗图，四角与桌面像素比对，纯白即失败（此前 3 轮"涂画布"改法均被实测证伪） |
@@ -79,6 +80,15 @@
 - 顺带：K-04 的 `quickswitch://skipped` 提示也会被上面这个早退挡掉；K-04 单独复验（绕道浏览器再回来）仍待做。
 - K-04 的运行时复验本轮仍未完成：代码链已核对（`monitor.rs:826` emit `quickswitch://skipped`，`Launcher.tsx:441` 监听并弹提示），但真机复验走不通——跨完整性注入后 Kestrel 的前台钩子停在 `hookwatch: hook silent 120s -> reinstall`，激活 Explorer 那段没有产生 `fg` 事件，绕道链路没走完（`qs.log` 同一时段只有 `explorer folder pending`）。K-04 保持「待 GUI 复验」。
 
+### K-09 修法（2026-12-04，主干，未发版）
+
+- 上一条的「有界重试」方案没有采用：重试窗口内用户可能已经切走，同 hwnd 仍前台不等于仍停在同一目录，等于把「事后猜」搬到 600ms 之后。改成**在交给 shell 之前就把目录写进记录**——这条目录不是猜的，是调用方手里的参数。
+- `state.rs`：`explorer_path` 由 `Option<(String, u64)>` 改为 `Option<ExplorerRecord { path, at, ours }>`；`ours` 标明这条记录是「我们给的」还是「从窗口读回来的」。
+- `monitor.rs`：新增 `note_explorer_target(state, path)`（目录取自身，文件取父目录，父目录不存在则不记）；Explorer 前台读不到位置时，`blind_keeps` 为真（`ours`）就保留并记 `explorer folder kept (opened by us)`，否则照旧清空并记 `explorer folder pending (no record kept)`。读得到位置时一律以窗口为准写 `ours=false`，即用户自己导航后我们给的那条立即失效。
+- 调用点四处：`commands::files::reveal_path`（改为返回 `Result<bool, String>`——tauri 的 async 命令借用 `State` 时必须返回 `Result`）、`commands::files::open_path`（仅当目标是目录）、`commands::update::update_reveal`、`commands::system::quick_switch_apply`（无对话框、直接打开目录那一支）。
+- 未覆盖：`cmd.explorer`（`shell::spawn("explorer.exe")` 无目标目录，打开的是「此电脑」，没有可记的目录）。
+- 取证状态：`cargo test --lib` 159 通过（含新增 `a_blind_probe_keeps_only_the_folder_we_handed_over`），`cargo clippy --all-targets` 无警告；真机端到端（打开对话框 → 从结果「打开所在目录」→ 回来是否跳转）仍需前台会话，本机自动化做不到，留待人工。
+
 ### 真机复验续（MS-7B18，2026-12-03，本轮新增）
 
 - **K-03 已复验通过**：设置 → 实用工具 → 快捷笔记，用 UIA `ValuePattern` 逐字符写入 12 个字符（间隔约 130ms）。`%APPDATA%\com.kestrel.launcher\settings.json` 的 mtime 全程冻结在 `21:02:10.028`，12 次输入无一写盘；停手后唯一一次写盘 `01:15:24.802`，落盘值 `quickNotes="K3-NOTE-2026"`。400ms 防抖 + 非逐字符写盘成立。
@@ -128,6 +138,8 @@
   - 结论：顶部由"无"变为可测渐变，左右略增；峰值仍低（premultiplied 4–5，按阴影色 42 反推边缘不透明度约 0.10–0.12），属"能看出浮起但偏轻"，若要更重需要加大窗口留白或提高 alpha，本轮未动窗口尺寸。
 
 ## 变更记录
+
+- 2026-12-04 · 功能打磨（未发版）：程序化打开的 Explorer 记一条「我们自己给的目录」，自动跳转在盲探针下保留它；快速切换四个从属控件在主开关关闭时灰化 · K-08、K-09
 
 - 2026-12-04 · 1.4.7 发版：四皮肤分区间距令牌化 + 标题左缘对齐（实测 2 / 14 CSS → 0） · K-22、K-23
 

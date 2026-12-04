@@ -107,6 +107,7 @@ const en: Dict = {
   "启动行为、交互方式与语言。": "Startup behaviour, interaction and language.",
   "启用剪贴板历史": "Enable clipboard history",
   "启用快速切换": "Enable Quick Switch",
+  "上级开关已关闭": "The switch above is off",
   "吸附框中直接展示的历史记录条数，其余可滚动查看":
     "History rows shown in the attached box; the rest scroll",
   "呼出启动器": "Open launcher",
@@ -706,6 +707,7 @@ const ja: Dict = {
   "启动行为、交互方式与语言。": "起動時の動作、操作方法、言語。",
   "启用剪贴板历史": "クリップボード履歴を有効にする",
   "启用快速切换": "クイックスイッチを有効にする",
+  "上级开关已关闭": "上位のスイッチがオフです",
   "吸附框中直接展示的历史记录条数，其余可滚动查看":
     "吸着ボックスに表示する履歴件数（残りはスクロール）",
   "呼出启动器": "ランチャーを呼び出す",
@@ -1308,6 +1310,7 @@ const es: Dict = {
   "启动行为、交互方式与语言。": "Comportamiento de inicio, interacción e idioma.",
   "启用剪贴板历史": "Activar historial del portapapeles",
   "启用快速切换": "Activar cambio rápido",
+  "上级开关已关闭": "El interruptor superior está desactivado",
   "吸附框中直接展示的历史记录条数，其余可滚动查看":
     "Filas de historial visibles en el cuadro adjunto; el resto se desplaza",
   "呼出启动器": "Abrir el lanzador",
@@ -1920,6 +1923,7 @@ const zhTW: Dict = {
   "启动行为、交互方式与语言。": "啟動行為、互動方式與語言。",
   "启用剪贴板历史": "啟用剪貼簿歷史",
   "启用快速切换": "啟用快速切換",
+  "上级开关已关闭": "上層開關已關閉",
   "吸附框中直接展示的历史记录条数，其余可滚动查看":
     "吸附框中直接顯示的歷史記錄筆數，其餘可捲動檢視",
   "呼出启动器": "呼出啟動器",
