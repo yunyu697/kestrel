@@ -459,16 +459,38 @@
   border-radius: var(--radius-card);
   overflow: hidden;
 }
+/* Ant's section rhythm, stated once. These three numbers used to be written
+   out in four separate rules (head, row, grid padding, per-class margins) and
+   drifted apart every time one of them was touched. */
+[data-style="ant"] {
+  --sec-inset: 16px;
+  --sec-head-py: 11px;
+  --sec-row-py: 8px;
+  --sec-block-gap: 12px;
+}
 /* the heading becomes the card header rather than a caption above it */
 [data-style="ant"] .sec > .sec-head {
+  position: relative;
   text-transform: none;
   letter-spacing: 0;
   font-size: var(--fs-body);
   font-weight: 600;
   color: var(--text);
   margin: 0;
-  padding: 11px 16px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--sec-head-py) var(--sec-inset);
+  border-bottom: 0;
+}
+/* The rule under the header is drawn inside the inset, the same width as the
+   rules between rows: a full-bleed header rule sitting above 16 px-inset row
+   rules read as two different kinds of divider in one card. */
+[data-style="ant"] .sec > .sec-head::after {
+  content: "";
+  position: absolute;
+  left: var(--sec-inset);
+  right: var(--sec-inset);
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
 }
 [data-style="ant"] .sec-body > .card {
   background: transparent;
@@ -481,10 +503,43 @@
      list item is 54 px with a description line; state it instead of letting
      the text win. */
   min-height: 54px;
-  padding: 8px 16px;
+  padding: var(--sec-row-py) 0;
 }
 [data-style="ant"] .sec-body > .card > .row:not(:last-child) {
   border-bottom: 1px solid var(--border);
+}
+/* A section in this skin is a real Card, so the Card body owns the inset and
+   every child sits on the same 16 px line as the header: rows, notes, action
+   bars (「重建索引」「添加收藏」), the scheme groups, the style grid.
+   Fixing this per class did not hold: the loose blocks were authored for the
+   caption layout of the other three skins, where the section has no border to
+   line up with, so each one defaulted to 0–2 px and sat flush on the card
+   edge while the row text above it was 16 px in. Padding the body once and
+   letting the rows give up their own inline padding keeps every pane on one
+   grid, including the panes nobody has looked at yet. */
+[data-style="ant"] .sec-body {
+  padding: 0 var(--sec-inset) var(--sec-inset);
+}
+/* The header's 11 px sits above its own divider, so the body began at 0 px
+   under it and the first block — the section subtitle in 外观, the note under
+   排除目录 — looked glued to the rule while the rows below it were spaced. A
+   row carries its own 8 px; every non-card block is given the same gap. */
+[data-style="ant"] .sec-body > :not(.card) {
+  margin-top: var(--sec-block-gap);
+}
+[data-style="ant"] .scheme-note {
+  margin-left: 0;
+  margin-right: 0;
+}
+[data-style="ant"] .scheme-group {
+  padding: 0;
+}
+/* A hint that sits between two cards annotates them, so it lines up with the
+   card interior (16 px in) rather than with the card border — at the page
+   gutter it looked like it had fallen out of the card above it. */
+[data-style="ant"] .sb-pane > .hint {
+  margin-left: var(--sec-inset);
+  margin-right: var(--sec-inset);
 }
 [data-style="ant"] .row .row-desc {
   margin-top: 1px;
@@ -1111,11 +1166,18 @@
 
 /* Ant Design — the column here is fluid, so the tiles keep a fixed width
    instead of stretching: a 56 px thumbnail inside a 252 px tile read as a
-   banner, not a preview. */
+   banner, not a preview.
+   The cap is a max, not a fixed track: 4 × 168 + 3 × 16 = 720 px equals the
+   card interior exactly, so as soon as the column came in under that the
+   fourth tile was pushed past the section's right border. `minmax(0, 168px)`
+   keeps the dense size on wide windows and lets the four share what is
+   actually there on narrow ones, and the 16 px padding puts the grid on the
+   same inset as the section header and the rows. */
 [data-style="ant"] .style-grid {
-  grid-template-columns: repeat(4, 168px);
+  grid-template-columns: repeat(4, minmax(0, 168px));
   gap: 16px;
   justify-content: start;
+  padding: 0 0 4px;
 }
 [data-style="ant"] .style-card {
   gap: 6px;
@@ -1151,4 +1213,36 @@
    stay in settings.css because no skin touches box-shadow there. */
 [data-style] .sec-body > .card > .row[data-tone="warn"] {
   background-color: var(--warn-soft);
+}
+
+/* ==================================================================
+   Release archive — the sticky band needs the surface it sits on
+   The band sticks to the top of the scroll area while its own rows scroll
+   under it (a v1.2 line is 30 rows), so its fill has to be the exact colour
+   behind it, or the rows show through as a smear. That colour differs per
+   skin because the archive does not sit on the same layer: Ant's archive is
+   inside the section card, the other three sit on the page.
+   ================================================================== */
+[data-style="ant"] {
+  --arch-band: var(--surface);
+  --sb-pad-top: 20px;
+}
+/* Ant clips the card's rounded corners with overflow: hidden, which makes
+   the card a scroll container and silently kills position: sticky inside
+   it — the band never stuck. clip rounds the same corners without
+   creating one. */
+[data-style="ant"] .sec {
+  overflow: clip;
+}
+[data-style="apple"] {
+  --arch-band: var(--bg);
+  --sb-pad-top: 26px;
+}
+[data-style="material"] {
+  --arch-band: var(--bg);
+  --sb-pad-top: 24px;
+}
+[data-style="fluent"] {
+  --arch-band: var(--bg-sunken);
+  --sb-pad-top: 22px;
 }

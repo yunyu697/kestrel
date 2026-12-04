@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.6",
+    date: "2026-12-04",
+    title: {
+      zh: "设置页的分区边距收成一套数，发布日志按主线折叠",
+      en: "Section spacing in settings is now one set of numbers, and the release log folds by minor line",
+      ja: "設定ページの区間余白をひと組の数値に揃え、リリースログはマイナー系列で折りたたみます",
+      es: "Los márgenes de sección de ajustes quedan en un solo juego de valores y el registro se pliega por línea menor",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页分区间距收成四个数：内缩 16、标题 11、行 8、块距 12",
+          en: "Section spacing in settings is down to four numbers — 16 inset, 11 header, 8 row, 12 block — each style stating its own",
+          ja: "設定ページの区間余白は 4 つの数値に整理しました（内側 16 / 見出し 11 / 行 8 / ブロック間 12）。各スタイルが自前の値を持ちます",
+          es: "Los márgenes de sección quedan en cuatro números — 16 de sangría, 11 de cabecera, 8 de fila, 12 entre bloques — y cada estilo declara los suyos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "分区说明不再贴着标题下的分隔线，分隔线与行线同宽内缩",
+          en: "A section's description no longer sits on the divider under its title, and that divider is inset to the width of the row rules",
+          ja: "区間の説明文が見出し下の区切り線に貼り付かなくなり、区切り線も行の罫線と同じ幅で内側に寄せました",
+          es: "La descripción de una sección ya no se pega a la línea bajo el título, y esa línea se sangra al ancho de las reglas de fila",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "发布日志只展开当前版本，历史按 1.x 折叠，组头吸顶、组尾可收起",
+          en: "The release log opens only the current version; history folds by minor line, with the band stuck to the top and a collapse row at the end",
+          ja: "リリースログは現行バージョンだけを開き、履歴はマイナー系列で折りたたみます。長い一覧では帯が上部に固定され、末尾から閉じられます",
+          es: "El registro abre solo la versión actual; el historial se pliega por línea menor, con la banda fija arriba y una fila para cerrar al final",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "键盘焦点改用主题色描边，替换浏览器默认的黑色轮廓",
+          en: "Keyboard focus now draws in the accent colour instead of the browser's default black outline",
+          ja: "キーボードのフォーカスは、ブラウザ既定の黒い枠ではなくテーマ色の枠で描きます",
+          es: "El foco de teclado se dibuja con el color de acento en lugar del contorno negro por defecto",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.5",
     date: "2026-12-04",
     title: {

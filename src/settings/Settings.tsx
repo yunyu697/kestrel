@@ -2310,8 +2310,57 @@ const RELEASE_KIND: Record<ReleaseKind, string> = {
 
 function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings; update: Updater }) {
   const lang = useLang();
-  // Newest release starts expanded; older ones open on demand.
-  const [open, setOpen] = useState<string | null>(RELEASES[0]?.version ?? null);
+  // Only the copy in use is shown; older releases sit behind one collapsed
+  // group. The pane answers "what is this build", not "read the changelog".
+  const currentRelease = RELEASES.find((r) => !!build && r.version === build.version) ?? RELEASES[0];
+  const historyReleases = RELEASES.filter((r) => r !== currentRelease);
+  // Archive is grouped by minor line, not by year: release cadence is uneven
+  // (1.4 shipped 16 times, some lines once), so a year heading would wrap one
+  // or two entries while another hides a dozen.
+  const minorOf = (v: string) => v.split(".").slice(0, 2).join(".");
+  const historyGroups: { key: string; items: typeof RELEASES }[] = [];
+  for (const r of historyReleases) {
+    const key = minorOf(r.version);
+    const last = historyGroups[historyGroups.length - 1];
+    if (last && last.key === key) last.items.push(r);
+    else historyGroups.push({ key, items: [r] });
+  }
+  const [open, setOpen] = useState<string | null>(currentRelease?.version ?? null);
+  const [showHistory, setShowHistory] = useState(false);
+  // Open the newest minor line that actually holds more than one release; a
+  // one-release line is rendered flat, so a head there would be pure overhead.
+  const [openMinor, setOpenMinor] = useState<string | null>(
+    historyGroups.find((g) => g.items.length > 1)?.key ?? null,
+  );
+
+  const releaseRow = (r: (typeof RELEASES)[number], current: boolean) => {
+    const expanded = open === r.version;
+    return (
+      <div className="release" key={r.version} data-current={current}>
+        <button
+          className="release-head"
+          data-open={expanded}
+          onClick={() => setOpen(expanded ? null : r.version)}
+        >
+          <span className="rv">v{r.version}</span>
+          {current && <span className="rbadge">{t("当前版本")}</span>}
+          <span className="rtitle">{pick(r.title, lang)}</span>
+          <span className="rdate">{r.date}</span>
+          <Icon name={expanded ? "chevron-down" : "chevron-right"} size={14} />
+        </button>
+        {expanded && (
+          <ul className="release-items">
+            {r.items.map((it, i) => (
+              <li key={i} data-kind={it.kind}>
+                <span className="rk">{t(RELEASE_KIND[it.kind])}</span>
+                <span className="rt">{pick(it.text, lang)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  };
 
   // ---- update check ----
   const [chkState, setChkState] = useState<"idle" | "checking" | "done" | "error">("idle");
@@ -2538,35 +2587,63 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
 
       <Section title={t("发布日志")}>
         <div className="releases">
-          {RELEASES.map((r) => {
-            const isCurrent = !!build && r.version === build.version;
-            const expanded = open === r.version;
-            return (
-              <div className="release" key={r.version} data-current={isCurrent}>
-                <button
-                  className="release-head"
-                  data-open={expanded}
-                  onClick={() => setOpen(expanded ? null : r.version)}
-                >
-                  <span className="rv">v{r.version}</span>
-                  {isCurrent && <span className="rbadge">{t("当前版本")}</span>}
-                  <span className="rtitle">{pick(r.title, lang)}</span>
-                  <span className="rdate">{r.date}</span>
-                  <Icon name={expanded ? "chevron-down" : "chevron-right"} size={14} />
-                </button>
-                {expanded && (
-                  <ul className="release-items">
-                    {r.items.map((it, i) => (
-                      <li key={i} data-kind={it.kind}>
-                        <span className="rk">{t(RELEASE_KIND[it.kind])}</span>
-                        <span className="rt">{pick(it.text, lang)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+          {currentRelease && releaseRow(currentRelease, true)}
+          {historyReleases.length > 0 && (
+            <button
+              className="release-more"
+              aria-expanded={showHistory}
+              onClick={() => setShowHistory((v) => !v)}
+            >
+              <Icon name={showHistory ? "chevron-down" : "chevron-right"} size={14} />
+              <span>
+                {showHistory ? t("收起历史版本") : t("展开历史版本")}
+                <span className="rmore-n"> {historyReleases.length}</span>
+              </span>
+            </button>
+          )}
+          {showHistory &&
+            historyGroups.map((g) => {
+              // A line with a single release needs no fold: one head plus one
+              // row would say the same thing twice.
+              if (g.items.length === 1)
+                return (
+                  <div className="release-group" key={g.key}>
+                    {releaseRow(g.items[0], false)}
+                  </div>
+                );
+              const gOpen = openMinor === g.key;
+              return (
+                <div className="release-group" key={g.key}>
+                  <button
+                    className="release-grouphead"
+                    data-open={gOpen}
+                    aria-expanded={gOpen}
+                    onClick={() => setOpenMinor(gOpen ? null : g.key)}
+                  >
+                    <span className="rg-key">v{g.key}</span>
+                    <span className="rg-n">
+                      {g.items.length} {t("个版本")}
+                    </span>
+                    <span className="rg-range">
+                      {g.items[g.items.length - 1].date} – {g.items[0].date}
+                    </span>
+                    <Icon name={gOpen ? "chevron-down" : "chevron-right"} size={14} />
+                  </button>
+                  {gOpen && g.items.map((r) => releaseRow(r, false))}
+                  {gOpen && g.items.length > 2 && (
+                    <button
+                      className="release-groupfoot"
+                      onClick={() => setOpenMinor(null)}
+                    >
+                      <Icon name="chevron-up" size={12} />
+                      <span>
+                        {t("收起")} v{g.key}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
         </div>
       </Section>
     </>

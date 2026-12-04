@@ -21,6 +21,15 @@ body.win-settings {
   padding: 18px 22px 30px;
 }
 
+/* Keyboard focus was left to the browser default: a 2 px black rectangle on
+   every control, which fights the skin and clips against the section card's
+   `overflow: hidden`. One accent ring, drawn inside the control so it can
+   never be cut off. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .settings-root {
   position: relative;
   display: flex;
@@ -1281,6 +1290,133 @@ textarea.input {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+}
+/* One row separating the version you are running from the archive, so the
+   section stays one card tall instead of listing every release ever shipped.
+   It reads as a "load more" strip, not as another release card. */
+.release-more {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  margin-top: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px dashed var(--border);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.release-more:hover {
+  color: var(--text-2);
+  background: var(--hover);
+}
+.release-more svg {
+  flex: none;
+}
+.release-more .rmore-n {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+/* The archive is folded by minor line, so 60-odd releases read as a handful
+   of groups instead of a wall. Inside a group the entries drop their own card
+   frame and become plain rows: the section is already a card. */
+.release-group {
+  display: flex;
+  flex-direction: column;
+}
+.release-grouphead {
+  /* The archive can run 30 rows inside one line, so the band has to stay on
+     screen: stuck to the top of the scroll area it keeps telling you which
+     release line you are reading. A sticky box needs an opaque fill of its
+     own or the rows would scroll through it; each skin restates its own
+     surface for that in styles.css. */
+  position: sticky;
+  /* Pinning flush means cancelling the top padding of the pane: the band sits
+     inside .sb-content, so top:0 left a 20 px window of scrolled rows visible
+     above it. Each skin states its padding in --sb-pad-top. */
+  top: calc(-1 * var(--sb-pad-top, 0px));
+  z-index: 3;
+  background: var(--arch-band, var(--surface));
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.release-grouphead:hover {
+  background: var(--hover);
+}
+/* An open band reads as open: the fill steps one notch off the card and the
+   rule under it closes the band before its rows begin. */
+.release-grouphead[data-open="true"] {
+  background: color-mix(in srgb, var(--arch-band, var(--surface)) 92%, var(--text) 8%);
+}
+/* A long band gets a footer, so collapsing it does not mean scrolling back
+   to the head you just left behind. */
+.release-groupfoot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+.release-groupfoot:hover {
+  background: var(--hover);
+  color: var(--text-2);
+}
+/* Right under the dashed fold strip the head would double the rule. */
+.release-more + .release-group > .release-grouphead {
+  border-top: 0;
+}
+/* The head is a separator, not an entry: it sits a step below the release
+   rows in size so the eye reads "band -> entries", not one flat list. */
+.release-grouphead .rg-key {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: var(--fs-caption);
+  letter-spacing: 0.02em;
+  color: var(--text-2);
+}
+.release-grouphead .rg-n {
+  color: var(--text-3);
+}
+.release-grouphead .rg-range {
+  flex: 1;
+  text-align: right;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.release-grouphead svg {
+  flex: none;
+  color: var(--text-3);
+}
+.release-group .release {
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
 }
 .release {
   border: 1px solid var(--border);
