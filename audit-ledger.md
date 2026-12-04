@@ -49,7 +49,7 @@
 | K-39 | P2 | QS 搜索栏只在皮肤块里给了高度，但数值与设计不符：Fluent 58（设计 48）、Ant 42（设计 32）、Apple 56（设计 58）；Ant 的上边距 7/8 也与设计的 10/12 不同 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：Fluent 48、Apple 58、Ant 32 + 10px 上边距，Material 保持 44 + 8px 上边距；Rust 的 `bar` 计入该上边距（52/42），实测搜索栏 48/58/44/32 |
 | K-40 | P2 | 快速切换卡片直接用 `--radius-win`（18/20/22/8），而设计稿里弹窗是独立表面 8/14/20/8：Fluent 圆了 10px、Apple 6px、Material 2px（圆角容差按 DPP §6.3 是 0.5px） | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：`theme.ts` 新增 `QS_RADII` 并按 `cornerRadius/18` 缩放写出 `--radius-qs`，QS 卡片用它。实测圆角 8/14/20/8 |
 | K-41 | P3 | QS 选中底色两处走偏：Fluent 用中性 `--hover`（4.3%）而非设计的 7% 主色；Material 16%（设计 13%）、Apple 8%（设计 10%） | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：Fluent 加 7% 主色底并保留 3px 竖条，Material 13%，Apple 10%。实测选中底 `accent .07` / `text .10` / `accent .13` / `accent .18` |
-| K-42 | P1 | 四套皮肤声称 HIG / Fluent 2 / Material 3 / Ant Design，但没有任何官方 Design Kit 登记（kit 名称、版本、来源、取值组件名四项全缺），按 DPP §7.2 属「冒用规范名」，规范值状态只能是 `pending-baseline` | open | — | 主干 | — | 待办：本机已按 DPP §15.6 建 `~/.dpp/machine.json`（`kitsRoot=D:\DesignKits`、`repoPath=D:\DesignSystem`）与 `~/.dpp/projects.json`（kestrel 根），`kits.py where` 已认到两个路径；`kits.py verify` 实测本机就绪 **1/4**（仅 `hig/apple-design-resources-macos.sketch`，115,181,873 B，sha256 `f5aa2f4f…` 与清单一致；fluent2 / m3 / ant 缺），按 §7.3「清单是全局事实、缓存是本机事实」只认本机 `[ok]`，四套 kit 需 Figma / Sketch 登录下载后按 `tools/parity/kits.json` 的相对路径放入缓存并 `kits.py add`。在此之前 `design/` 合同里的 `themes.<skin>` 不得写死规范值，也不得升 `active` |
+| K-42 | P1 | 四套皮肤声称 HIG / Fluent 2 / Material 3 / Ant Design，但没有任何官方 Design Kit 登记（kit 名称、版本、来源、取值组件名四项全缺），按 DPP §7.2 属「冒用规范名」，规范值状态只能是 `pending-baseline` | open | — | 主干 | — | 待办：本机已按 DPP §15.6 建 `~/.dpp/machine.json`（`kitsRoot=D:\DesignKits`、`repoPath=D:\DesignSystem`）与 `~/.dpp/projects.json`（kestrel 根），`kits.py where` 已认到两个路径；`kits.py verify` 实测本机就绪 **4/4**（2026-12-05 晚补齐：缺的 fluent2 / m3 / ant 由 Mac 经飞书云空间中转传回本机，落 `D:\DesignKits`；hig 115,181,873 B sha256 `f5aa2f4f…`、ant 29,074,721 B sha256 `744ba4c2…` 与清单一致，fluent2 59,946,658 B、m3 57,363,826 B 是 `.fig`，按清单只校验存在性）。按 §7.3「清单是全局事实、缓存是本机事实」只认本机 `[ok]`。kit 已就位，取值的阻塞解除；`design/` 合同可写 `themes.<skin>` 取值，但升 `active` 仍须先拿到 `design/DEVIATIONS.md` 三条偏离的批准 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -158,6 +158,7 @@
 
 ## 变更记录
 
+- 2026-12-05 · kit 迁移：Mac 上 fluent2 / m3 / ant 三套经飞书云空间中转落到本机 `D:\DesignKits`，`kits.py verify` 由 1/4 升至 4/4，sha256 与清单一致 · K-42
 - 2026-12-05 · 1.4.9 发版：快速切换第四批（组头移出滚动容器、Tab 补全）并入前三批（裸名字筛子文件夹、行预算、输入法守卫、长列表跟随高亮）· K-24、K-25、K-26、K-27、K-28、K-29、K-30、K-31、K-32、K-33、K-34、K-35、K-36
 - 2026-12-05 · 按 DPP 逐皮肤审计 QS 后，把共用层违约与数值偏差一次改掉（行高/字号/图标/组头/底栏令牌化、搜索栏与圆角、选中底色），并补 `test:qsgeo` 门禁与 Rust 按皮肤算高 · K-37、K-38、K-39、K-40、K-41
 - 2026-12-05 · 按 DPP §7.2 核查官方 kit：缓存 0/4，规范值只能记 pending-baseline，建待办 · K-42
