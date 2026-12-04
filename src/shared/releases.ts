@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.9",
+    date: "2026-12-05",
+    title: {
+      zh: "快速切换：输入法不再被回车带走，长目录列表跟着高亮滚动",
+      en: "Quick Switch: the IME keeps its Enter, and long folder lists follow the highlight",
+      ja: "クイックスイッチ：IME の Enter を奪わず、長いフォルダー一覧が選択に追従します",
+      es: "Cambio rápido: el IME conserva su Enter y las listas largas siguen la selección",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "中文/日文输入法拼写时，回车只确认候选词，不再跳转对话框",
+          en: "While a Chinese or Japanese IME is composing, Enter only commits the candidate instead of jumping the dialog, and an IME Backspace no longer climbs a folder",
+          ja: "中国語・日本語の IME で変換中、Enter は候補の確定だけを行い、ダイアログは移動しません。IME の Backspace で一つ上の階層に戻ることもなくなりました",
+          es: "Con un IME chino o japonés componiendo, Enter solo confirma el candidato en lugar de saltar el diálogo, y el Backspace del IME ya no sube una carpeta",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "最近目录超过可见行数时，列表跟着高亮滚动，组头固定不再滑走",
+          en: "When the recent folders outnumber the visible rows the list scrolls with the highlight, and the “Recent folders” caption stays pinned instead of sliding away",
+          ja: "最近使ったフォルダーが見えている行数より多いとき、一覧が選択に合わせてスクロールし、「最近使ったフォルダー」の見出しは上部に固定されます",
+          es: "Cuando las carpetas recientes superan las filas visibles, la lista se desplaza con la selección y el rótulo «Carpetas recientes» queda fijo en lugar de desaparecer",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "裸名字筛当前目录子文件夹，文件结果补位；Tab 把选中目录补进输入框",
+          en: "A bare name filters the folders of the current directory, with file results filling the remaining rows; Tab writes the highlighted folder into the box so a path can be typed level by level",
+          ja: "名前だけを入力すると現在のフォルダーの子フォルダーで絞り込み、余った行はファイル結果で埋めます。Tab で選択中のフォルダーを入力欄に補完でき、階層をたどって入力できます",
+          es: "Un nombre suelto filtra las carpetas del directorio actual y las filas restantes las ocupan archivos; Tab escribe la carpeta seleccionada en el cuadro para ir escribiendo la ruta nivel a nivel",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "最近目录变少后光标收回到第一行，回车不会再没反应",
+          en: "After the recent list shrinks the cursor returns to the first row, so Enter no longer goes silent",
+          ja: "最近のフォルダーが減ったとき、カーソルは先頭行に戻るので、Enter が効かない状態になりません",
+          es: "Cuando la lista reciente se acorta, el cursor vuelve a la primera fila y Enter ya no queda sin efecto",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.8",
     date: "2026-12-04",
     title: {

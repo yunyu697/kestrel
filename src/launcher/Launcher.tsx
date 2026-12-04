@@ -659,6 +659,17 @@ export default function Launcher() {
   // same place twice (case or trailing separator) is not two rows.
   const qsRecents = useMemo(() => recentDirs(qsDirs, qsFolder), [qsDirs, qsFolder]);
 
+  // The group header belongs to the panel frame, not to the scroller: pinned
+  // inside the list it slid out of view the moment recents overflowed the
+  // three rows the window was sized for, leaving a column of paths with no
+  // caption. Same 28px, one level up.
+  const qsHeadText =
+    quick && !plan
+      ? query === ""
+        ? qsRecents.length ? t("最近访问的目录") : ""
+        : qsFolderHits.length ? t("当前目录的子文件夹") : ""
+      : "";
+
   // ---- preview ----
   // A folder row has no file to preview; the file rows listed below the
   // folders do, and a preview for anything else would show a file the user
@@ -911,7 +922,19 @@ export default function Launcher() {
         void qsJump(upOne(qsFolder), true);
       } else if (e.key === "Tab" || (e.key === "k" && e.ctrlKey)) {
         e.preventDefault();
-        if (!quick && navHits[selected]) setAction({ hit: navHits[selected], items: buildActions(navHits[selected]), idx: 0 });
+        if (quick) {
+          // Shell-style completion: Tab writes the highlighted folder into the
+          // box instead of entering it, so `d` → ↓ → Tab → `Docs\Rep` walks
+          // the tree without jumping in between. Ctrl+K still means actions.
+          if (e.key !== "Tab") return;
+          const into = pathTarget || (query === "" ? qsRecents[dirSel] : "");
+          if (!into) return;
+          setQuery(`${normFolder(into)}\\`);
+          setSelected(0);
+          setDirSel(0);
+          return;
+        }
+        if (navHits[selected]) setAction({ hit: navHits[selected], items: buildActions(navHits[selected]), idx: 0 });
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (quick && query === "") {
@@ -1270,7 +1293,9 @@ export default function Launcher() {
 
         <div className="body">
           {mode === "search" && (
-            <div className="list-wrap">
+            <>
+              {qsHeadText && <div className="qs-head">{qsHeadText}</div>}
+              <div className="list-wrap">
               {favHits.length > 0 && (
                 <div className="fav-block">
                   <div className="fav-head">
@@ -1334,7 +1359,6 @@ export default function Launcher() {
                     below uses, because the height comes from Rust. */}
                 {qsFolderHits.length > 0 && (
                   <>
-                    <div className="qs-head">{t("当前目录的子文件夹")}</div>
                     {qsFolderHits.map((d, i) => (
                       <button
                         key={d}
@@ -1421,7 +1445,6 @@ export default function Launcher() {
                 )}
                 {!plan && quick && query === "" && qsRecents.length > 0 && (
                   <>
-                    <div className="qs-head">{t("最近访问的目录")}</div>
                     {qsRecents.map((d, i) => (
                       <button
                         key={d}
@@ -1469,6 +1492,7 @@ export default function Launcher() {
                 ))}
               </div>
             </div>
+            </>
           )}
 
           {mode === "clipboard" && (

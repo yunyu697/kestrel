@@ -164,6 +164,33 @@ assert.ok(
   "输入法判断放在了按键分支之后，拦不住 Enter",
 );
 
+// ---- Tab completes, it does not enter ----
+// Tab used to be a no-op inside Quick Switch: `preventDefault` ran, then the
+// action menu branch was skipped because the panel is Quick Switch. It now
+// writes the highlighted folder into the box so a path can be typed one level
+// at a time; Enter still owns the jump.
+assert.ok(
+  /if \(e\.key !== "Tab"\) return;/.test(launcher),
+  "QS 里的 Ctrl+K 被 Tab 分支吞掉了",
+);
+assert.ok(
+  /setQuery\(`\$\{normFolder\(into\)\}\\\\`\)/.test(launcher),
+  "Tab 没有把选中的目录补进输入框",
+);
+
+// ---- the group header lives outside the scroller ----
+// Recents can be longer than the rows the window was sized for; a header
+// inside `.list-wrap` scrolls away exactly when it is needed.
+const css = read("../src/launcher/launcher.css");
+assert.ok(
+  launcher.indexOf("qsHeadText && <div className=\"qs-head\">") <
+    launcher.indexOf("<div className=\"list-wrap\">"),
+  "QS 组头仍在滚动容器里，长列表时会被滚出视区",
+);
+assert.ok(
+  /\.shell\[data-qs="true"\] \.body \{\s*flex-direction: column;/m.test(css),
+  "QS 的 body 不是纵向布局，组头会和列表并排",
+);
 // ---- a long recents list must keep the highlight on screen ----
 assert.ok(
   /list\.querySelector\('\.qs-dir\[data-selected="true"\]'\)/.test(launcher),

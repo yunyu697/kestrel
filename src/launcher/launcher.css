@@ -281,8 +281,16 @@
    here it pushes the list 3px past the box and leaves a scrollbar thumb on a
    list that already fits — measured at 1180×259: wrap 179, content 182. The
    head's own 28px is the only inset this window budgets for. */
+/* Quick Switch stacks the group header above the scroller instead of inside
+   it: the recents list can be longer than the rows the window was sized for,
+   and a header in the scroller scrolls away exactly when it is needed. The
+   header keeps the same 28px, so the Rust-side geometry still adds up. */
+.shell[data-qs="true"] .body {
+  flex-direction: column;
+}
 .shell[data-qs="true"] .list-wrap {
   padding-block: 0;
+  min-height: 0;
 }
 
 .list {
