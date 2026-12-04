@@ -88,20 +88,19 @@ assert.ok(
 );
 
 // ---- the Quick Switch height contract ----
-// monitor.rs computes the window from these constants; the CSS cannot exceed
-// them without clipping the footer.
-const qsChrome = monitorRs.match(/let chrome = ([\d.]+) \+ ([\d.]+) \+ ([\d.]+) \+ ([\d.]+) \+ ([\d.]+);/);
-assert.ok(qsChrome, "monitor.rs 的 QS 尺寸公式变了，这里的断言需要跟着改");
-const barLimit = Number(qsChrome[1]);
-assert.equal(barLimit, 58, "QS 的搜索栏基准不是 58，样式层的上限需要重新核对");
-
-const qsBarHeights = [...launcherCss.matchAll(/\[data-qs="true"\][^{]*\.bar\s*\{[^}]*?height:\s*(\d+)px/g)];
-for (const m of qsBarHeights) {
-  assert.ok(
-    Number(m[1]) <= barLimit,
-    `QS 搜索栏高 ${m[1]}px 超过了后端算好的 ${barLimit}px，页脚会被裁掉`,
-  );
-}
+// The window is sized in Rust before the page paints, so the numbers exist
+// twice: as `--qs-*` tokens in each skin block, and as `qs_metrics()` in
+// monitor.rs. This file only asserts the shape; `npm run test:qsgeo` compares
+// every value pair and fails on any drift.
+assert.ok(
+  /pub fn qs_metrics\(style: &str\) -> QsMetrics/.test(monitorRs),
+  "monitor.rs 没有按皮肤取值的 qs_metrics，Quick Switch 会退回一套共用尺寸",
+);
+assert.ok(
+  /let chrome = m\.chrome\(\);/.test(monitorRs),
+  "QS 高度没有走 QsMetrics::chrome()，共用层又写回了固定数",
+);
+assert.ok(/--qs-row-h/.test(launcherCss), "styles.css 缺少 --qs-row-h 令牌");
 
 // A style that sets a bar height for the launcher must also set one for QS, or
 // the launcher-only value leaks into the attached box.
@@ -265,6 +264,6 @@ for (const id of IDS) {
 }
 
 console.log(
-  `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 搜索栏 ≤ ${barLimit}px；说明五语齐全；` +
+  `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）`,
 );

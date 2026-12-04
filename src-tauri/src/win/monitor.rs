@@ -555,12 +555,15 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 // put the box back one slot above, still in the same band.
                 crate::ui::set_topmost(app, false);
                 if let Some(win) = crate::ui::launcher(app) {
-                    let rows = state.settings.read().qs_visible_rows;
+                    let s = state.settings.read();
+                    let rows = s.qs_visible_rows;
+                    let style = s.style.clone();
+                    drop(s);
                     let scale = crate::ui::launcher_scale(state);
                     if let Ok(h) = win.hwnd() {
                         crate::win::keep_above(h.0 as isize, hwnd);
                     }
-                    position_for_dialog(win, hwnd, rows, scale);
+                    position_for_dialog(win, hwnd, rows, scale, &style);
                 }
                 // Geometry first; whether the dialog may be moved at all is
                 // decided once, after the match, by AUTO_JUMP_ACTION.
@@ -1017,13 +1020,80 @@ fn file_url_to_path(url: &str) -> String {
 
 // ---------------- Follower + positioning ----------------
 
+/// Quick Switch chrome, in logical pixels, for one interface style.
+///
+/// Mirrors the `--qs-*` tokens of the same skin in `src/launcher/styles.css`.
+/// The two cannot be imported from each other (one is CSS, one is Rust), so
+/// `scripts/test-qs-geo.mjs` parses both and fails the build when a number
+/// drifts. `bar` includes the style's top margin, because that margin is part
+/// of the height the window has to reserve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QsMetrics {
+    pub bar: f64,
+    pub hairline: f64,
+    pub header: f64,
+    pub row: f64,
+    pub foot: f64,
+}
+
+impl QsMetrics {
+    /// Everything above and below the result rows, plus the 6px gap to the
+    /// dialog. Forgetting the header is what once sliced the last row in half.
+    fn chrome(self) -> f64 {
+        self.bar + self.hairline + self.header + self.foot + 6.0
+    }
+}
+
+/// Per-style Quick Switch metrics (design draft, `docs/design/style-preview.html`).
+pub fn qs_metrics(style: &str) -> QsMetrics {
+    match style {
+        "apple" => QsMetrics {
+            bar: 58.0,
+            hairline: 0.0,
+            header: 26.0,
+            row: 48.0,
+            foot: 32.0,
+        },
+        "material" => QsMetrics {
+            bar: 52.0,
+            hairline: 0.0,
+            header: 30.0,
+            row: 46.0,
+            foot: 34.0,
+        },
+        "ant" => QsMetrics {
+            bar: 42.0,
+            hairline: 1.0,
+            header: 26.0,
+            row: 40.0,
+            foot: 30.0,
+        },
+        _ => QsMetrics {
+            bar: 48.0,
+            hairline: 1.0,
+            header: 28.0,
+            row: 44.0,
+            foot: 32.0,
+        },
+    }
+}
+
 /// Compute the geometry (x, y, width, height) of the box glued to the
 /// bottom-center of the dialog. Width is two thirds of the dialog width;
 /// height shows `rows` history records. Clamped to the visible work area.
 ///
+/// `style` picks the skin's rhythm: the four styles no longer share a row
+/// height, so the window has to be sized from the same table the stylesheet
+/// uses (DPP §7.1).
+///
 /// `scale` is the cached device pixel ratio: reading it from the window would
 /// be a round trip to the UI thread, and this runs on every follower tick.
-pub fn compute_qs_geometry(hwnd: HWND, rows: u32, scale: f64) -> Option<(i32, i32, u32, u32)> {
+pub fn compute_qs_geometry(
+    hwnd: HWND,
+    rows: u32,
+    scale: f64,
+    style: &str,
+) -> Option<(i32, i32, u32, u32)> {
     let mut rect = RECT {
         left: 0,
         top: 0,
@@ -1042,20 +1112,19 @@ pub fn compute_qs_geometry(hwnd: HWND, rows: u32, scale: f64) -> Option<(i32, i3
     let wa_w = (wa.2 - wa.0).max(320);
     let dlg_w = rect.right - rect.left;
     let width = ((dlg_w * 2) / 3).clamp(320, wa_w);
-    // Exact height from the stylesheet: bar(58) + hairline(1) + section
-    // header(28) + rows*46 + footer(34) + 6px gap, in logical pixels.
-    // Forgetting the section header is what sliced the last row in half.
-    let chrome = 58.0 + 1.0 + 28.0 + 34.0 + 6.0;
-    let h_full = ((chrome + 46.0 * rows.max(1) as f64) * scale) as i32;
+    let m = qs_metrics(style);
+    let chrome = m.chrome();
+    let row_h = m.row;
+    let h_full = ((chrome + row_h * rows.max(1) as f64) * scale) as i32;
     // Minimum height that still shows exactly one result row.
-    let h_min = ((chrome + 46.0) * scale) as i32;
+    let h_min = ((chrome + row_h) * scale) as i32;
     // Never taller than the work area itself.
     let h_full = h_full.min((wa.3 - wa.1).max(h_min));
     let gap = (6.0 * scale) as i32;
     // Shrinking to the exact remaining space left the footer bar sliced in
     // half. Quantise to whole result rows instead: bar + hairline + n rows +
     // footer always fits, so the last row is never clipped.
-    let row_px = 46.0 * scale;
+    let row_px = row_h * scale;
     let chrome_px = chrome * scale;
     let snap_rows = |avail: i32| -> i32 {
         let n = ((avail as f64 - chrome_px) / row_px).floor().max(1.0);
@@ -1094,8 +1163,8 @@ pub fn compute_qs_geometry(hwnd: HWND, rows: u32, scale: f64) -> Option<(i32, i3
 }
 
 /// Apply a computed geometry unconditionally (session start / re-attach).
-pub fn position_for_dialog(win: WebviewWindow, hwnd: HWND, rows: u32, scale: f64) {
-    let Some((x, y, w, h)) = compute_qs_geometry(hwnd, rows, scale) else {
+pub fn position_for_dialog(win: WebviewWindow, hwnd: HWND, rows: u32, scale: f64, style: &str) {
+    let Some((x, y, w, h)) = compute_qs_geometry(hwnd, rows, scale, style) else {
         return;
     };
     // The attached box is smaller than the normal launcher: relax the min size
@@ -1401,6 +1470,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             // actually changed (repeated set_size / set_position cause
             // visible flicker).
             let rows = state.settings.read().qs_visible_rows;
+            let style = state.settings.read().style.clone();
             let mut rect = RECT {
                 left: 0,
                 top: 0,
@@ -1419,7 +1489,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
 
             let scale = crate::ui::launcher_scale(&state);
-            let Some((x, y, w, hh)) = compute_qs_geometry(h, rows, scale) else {
+            let Some((x, y, w, hh)) = compute_qs_geometry(h, rows, scale, &style) else {
                 continue;
             };
             if (x, y, w, hh) != last {

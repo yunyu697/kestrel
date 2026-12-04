@@ -44,6 +44,12 @@
 
 | K-35 | P3 | 最近访问的目录比窗口给的 3 行多时，一旦滚动，「最近访问的目录」这行标题跟着滚出视区，往下只剩一串没有说明的路径 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：组头从滚动容器里提到容器外，QS 的 `.body` 改纵向布局、`.list-wrap` 补 `min-height: 0`，组头仍占同一个 28px，Rust 侧几何不变。探针实测 8 条 recents、列表 `scrollTop 217` 到底部时组头 `top 51`、`inCard: true`、`overlapsWrap: false`；`overflowing: []` 未变 |
 | K-36 | P3 | QS 里按 Tab 什么都不发生：代码里 `preventDefault()` 之后只在非 QS 分支开行操作菜单，QS 分支是空的 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：Tab 改成 shell 风格补全，把当前高亮的目录写进输入框（带结尾分隔符，`d` → ↓ → Tab 得到 `D:\Work\Docs\`），Ctrl+K 仍开行操作。`test:pathnav` 增两条断言（Tab 分支不被 Ctrl+K 吞、`setQuery` 用 `normFolder`）。探针实测补全值 `D:\Work\Docs\`，按 Esc 清空后行为不变 |
+| K-37 | P2 | QS 目录行的行高 46、字号（继承 14）、图标（JSX `size={18}`）全部写在共用层，四套皮肤渲染成同一节拍（设计值 44/48/46/40、12.5/13/13/12、16/18/20/15），是 DPP-1.0 v1.4.1 §7.1 原则二点名的「共用层写皮肤专属数值」 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：新增 `--qs-row-h` / `--qs-dir-fs` / `--qs-ic` 四套皮肤令牌，共用层只留 `var()`；图标改由 `.qs-ic svg` 覆盖 JSX 的 `size` 属性。Rust 新增 `qs_metrics(style)` 按皮肤算窗口高度，`npm run test:qsgeo` 解析两侧数值并逐项比对。实测：44/48/46/40、12.5/13/13/12、16/18/20/15 |
+| K-38 | P2 | QS 的组头与路径行固定 28px、底栏固定 34px，也写在共用层（设计 28/26/30/26、32/32/34/30），Ant 底栏比设计高 4px、Apple/Material 组头各差 2px，属同一类共用层违约 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：`--qs-head-h`、`--foot-h` 进四套皮肤块，Rust 的 `chrome` 改为 `QsMetrics::chrome()` 按皮肤累加。实测：组头 28/26/30/26、底栏 32/32/34/30 |
+| K-39 | P2 | QS 搜索栏只在皮肤块里给了高度，但数值与设计不符：Fluent 58（设计 48）、Ant 42（设计 32）、Apple 56（设计 58）；Ant 的上边距 7/8 也与设计的 10/12 不同 | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：Fluent 48、Apple 58、Ant 32 + 10px 上边距，Material 保持 44 + 8px 上边距；Rust 的 `bar` 计入该上边距（52/42），实测搜索栏 48/58/44/32 |
+| K-40 | P2 | 快速切换卡片直接用 `--radius-win`（18/20/22/8），而设计稿里弹窗是独立表面 8/14/20/8：Fluent 圆了 10px、Apple 6px、Material 2px（圆角容差按 DPP §6.3 是 0.5px） | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：`theme.ts` 新增 `QS_RADII` 并按 `cornerRadius/18` 缩放写出 `--radius-qs`，QS 卡片用它。实测圆角 8/14/20/8 |
+| K-41 | P3 | QS 选中底色两处走偏：Fluent 用中性 `--hover`（4.3%）而非设计的 7% 主色；Material 16%（设计 13%）、Apple 8%（设计 10%） | fixed | 1.4.9 | 主干 | — | 已修（1.4.9）：Fluent 加 7% 主色底并保留 3px 竖条，Material 13%，Apple 10%。实测选中底 `accent .07` / `text .10` / `accent .13` / `accent .18` |
+| K-42 | P1 | 四套皮肤声称 HIG / Fluent 2 / Material 3 / Ant Design，但没有任何官方 Design Kit 登记（kit 名称、版本、来源、取值组件名四项全缺），按 DPP-1.0 v1.4.1 §7.2 属「冒用规范名」，规范值状态只能是 `pending-baseline` | open | — | 主干 | — | 待办：`kits.py verify` 实测 0/4 就绪（`D:\DesignKits` 与旧缓存根均不存在，`DPP_KITS_HOME` 未设）。四个 kit 需 Figma / Sketch 登录下载后按 `tools/parity/kits.json` 的路径放入缓存并 `kits.py add`；在此之前 `design/` 合同里的 `themes.<skin>` 不得写死规范值，也不得升 `active` |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -153,6 +159,8 @@
 ## 变更记录
 
 - 2026-12-05 · 1.4.9 发版：快速切换第四批（组头移出滚动容器、Tab 补全）并入前三批（裸名字筛子文件夹、行预算、输入法守卫、长列表跟随高亮）· K-24、K-25、K-26、K-27、K-28、K-29、K-30、K-31、K-32、K-33、K-34、K-35、K-36
+- 2026-12-05 · 按 DPP-1.0 v1.4.1 逐皮肤审计 QS 后，把共用层违约与数值偏差一次改掉（行高/字号/图标/组头/底栏令牌化、搜索栏与圆角、选中底色），并补 `test:qsgeo` 门禁与 Rust 按皮肤算高 · K-37、K-38、K-39、K-40、K-41
+- 2026-12-05 · 按 DPP §7.2 核查官方 kit：缓存 0/4，规范值只能记 pending-baseline，建待办 · K-42
 
 - 2026-12-05 · QS 第三批（主干，未发版）：输入法拼写期间不吃 Enter/Backspace、长 recents 跟随选中滚动、最近目录变短后光标收口 · K-32、K-33、K-34
 

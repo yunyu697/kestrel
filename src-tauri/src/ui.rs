@@ -286,11 +286,13 @@ fn show_quick_switch_at(app: &AppHandle, state: &Arc<AppState>, hwnd: isize, tak
     // Bail out instead of showing a stale/global launcher window.
     refresh_scale(app, state);
     let scale = launcher_scale(state);
-    let Some((x, y, w, h)) = crate::win::monitor::compute_qs_geometry(
-        hwnd,
-        state.settings.read().qs_visible_rows,
-        scale,
-    ) else {
+    let (qs_rows, qs_style) = {
+        let s = state.settings.read();
+        (s.qs_visible_rows, s.style.clone())
+    };
+    let Some((x, y, w, h)) =
+        crate::win::monitor::compute_qs_geometry(hwnd, qs_rows, scale, &qs_style)
+    else {
         crate::debug_log::qs_log(&format!("show_qs hwnd={hwnd:#x} geometry FAILED"));
         // Nothing was shown, so the session is not running: leaving the flag
         // set would make every later foreground event think the box is up.
@@ -355,9 +357,12 @@ pub fn retarget_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize
         return;
     }
     let Some(win) = launcher(app) else { return };
-    let rows = state.settings.read().qs_visible_rows;
+    let (rows, style) = {
+        let s = state.settings.read();
+        (s.qs_visible_rows, s.style.clone())
+    };
     let scale = launcher_scale(state);
-    crate::win::monitor::position_for_dialog(win.clone(), hwnd, rows, scale);
+    crate::win::monitor::position_for_dialog(win.clone(), hwnd, rows, scale, &style);
     // Retargeting to a dialog that is about to take the foreground: the bit is
     // decided from the foreground state alone, so no explicit clear here.
     if let Ok(h) = win.hwnd() {

@@ -20,13 +20,22 @@
 /* ==================================================================
    Fluent 2 — a full-width bar, hairline under it, a bar marking the row
    ================================================================== */
+[data-style="fluent"] {
+  /* Quick Switch density. Every number here is the Fluent 2 lane of
+     `docs/design/style-preview.html`; Rust mirrors the same five values in
+     `qs_metrics()` and `scripts/test-qs-geo.mjs` fails the build if they drift. */
+  --qs-row-h: 44px;
+  --qs-head-h: 28px;
+  --qs-dir-fs: 12.5px;
+  --qs-ic: 16px;
+  --foot-h: 32px;
+}
 [data-style="fluent"] .shell[data-qs="false"] .bar {
   height: 58px;
 }
-/* 58 is also the number the backend computed the QS window from; stating it
-   here keeps the pair visible instead of relying on a default. */
+/* 48 = the Quick Switch bar in the design draft; the launcher keeps 58. */
 [data-style="fluent"] .shell[data-qs="true"] .bar {
-  height: 58px;
+  height: 48px;
 }
 [data-style="fluent"] .shell .bar input {
   font-size: var(--fs-search);
@@ -52,18 +61,29 @@
   border-radius: 4px;
 }
 [data-style="fluent"] .qs-dir[data-selected="true"] {
+  /* Design value: 7% of the accent under the bar, not the neutral hover tint
+     the rest of the launcher uses. */
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* ==================================================================
    Apple HIG — a large field, no dividers at all, selection as a block
    ================================================================== */
+[data-style="apple"] {
+  /* Apple HIG lane of docs/design/style-preview.html. Mirrored in Rust. */
+  --qs-row-h: 48px;
+  --qs-head-h: 26px;
+  --qs-dir-fs: 13px;
+  --qs-ic: 18px;
+  --foot-h: 32px;
+}
 [data-style="apple"] .shell[data-qs="false"] .bar {
   height: 66px;
   padding: 0 20px;
 }
 [data-style="apple"] .shell[data-qs="true"] .bar {
-  height: 56px;
+  height: 58px;
   padding: 0 18px;
 }
 [data-style="apple"] .bar input {
@@ -98,7 +118,7 @@
   border-radius: 8px;
 }
 [data-style="apple"] .qs-dir[data-selected="true"] {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 [data-style="apple"] .qs-head {
   text-transform: none;
@@ -114,6 +134,14 @@
 /* ==================================================================
    Material 3 — the search field is its own pill, selection is tonal
    ================================================================== */
+[data-style="material"] {
+  /* Material 3 lane of docs/design/style-preview.html. Mirrored in Rust. */
+  --qs-row-h: 46px;
+  --qs-head-h: 30px;
+  --qs-dir-fs: 13px;
+  --qs-ic: 20px;
+  --foot-h: 34px;
+}
 [data-style="material"] .shell[data-qs="false"] .bar {
   height: 56px;
   margin: 10px 12px 4px;
@@ -154,7 +182,7 @@
   border-radius: 999px;
 }
 [data-style="material"] .qs-dir[data-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 [data-style="material"] .qs-head {
   letter-spacing: 0.07em;
@@ -173,6 +201,15 @@
 /* ==================================================================
    Ant Design — a bordered field, a rule under every row, dense rhythm
    ================================================================== */
+[data-style="ant"] {
+  /* Ant Design lane of docs/design/style-preview.html. Mirrored in Rust;
+     32 + the 10px top margin is the 42px the geometry budgets for the bar. */
+  --qs-row-h: 40px;
+  --qs-head-h: 26px;
+  --qs-dir-fs: 12px;
+  --qs-ic: 15px;
+  --foot-h: 30px;
+}
 [data-style="ant"] .shell[data-qs="false"] .bar {
   height: 44px;
   margin: 10px 12px 0;
@@ -182,8 +219,8 @@
   background: var(--bg);
 }
 [data-style="ant"] .shell[data-qs="true"] .bar {
-  height: 42px;
-  margin: 7px 8px 0;
+  height: 32px;
+  margin: 10px 12px 0;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;

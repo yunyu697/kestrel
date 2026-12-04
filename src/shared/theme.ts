@@ -145,6 +145,19 @@ const STYLE_RADII: Record<StyleId, [number, number, number]> = {
   ant: [8, 8, 6],
 };
 
+/**
+ * Quick Switch sits under a file dialog and is drawn tighter than the launcher
+ * window (design draft: 8 / 14 / 20 / 8). It is a separate surface, so it gets
+ * its own radius instead of reusing `--radius-win` — the two happened to share
+ * one token, which is why the popup was 10px rounder than the draft on Fluent.
+ */
+const QS_RADII: Record<StyleId, number> = {
+  fluent: 8,
+  apple: 14,
+  material: 20,
+  ant: 8,
+};
+
 export function normalizeStyle(id: string | undefined): StyleId {
   return id === "apple" || id === "material" || id === "ant" ? id : "fluent";
 }
@@ -169,11 +182,13 @@ export function applyWindowChrome(
   // 18px is the reference: at that value each style keeps its drawn radii.
   const factor = radius / 18;
   const [win, card, ctl] = STYLE_RADII[normalizeStyle(s.style)];
+  const qs = QS_RADII[normalizeStyle(s.style)];
 
   root.style.setProperty("--font-scale", String(scale));
   root.style.setProperty("--radius-win", `${Math.round(win * factor)}px`);
   root.style.setProperty("--radius-card", `${Math.round(card * factor)}px`);
   root.style.setProperty("--radius-ctl", `${Math.round(ctl * factor)}px`);
+  root.style.setProperty("--radius-qs", `${Math.round(qs * factor)}px`);
   root.style.setProperty("--win-alpha", String(alpha));
   root.style.setProperty("--surface-alpha", surfaceAlpha.toFixed(3));
 }

@@ -78,6 +78,9 @@ jobs:
       - name: Quick Switch path navigation
         run: npm run test:pathnav
 
+      - name: Quick Switch geometry matches the skins
+        run: npm run test:qsgeo
+
       - name: Interface styles
         run: npm run test:styles
 

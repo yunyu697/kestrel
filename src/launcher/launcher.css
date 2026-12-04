@@ -9,13 +9,14 @@
 }
 
 /* Attached Quick Switch box: the window rect IS the card, so the backend
-   can position it exactly under the file dialog. */
+   can position it exactly under the file dialog. It is a separate surface and
+   keeps its own radius (design 8 / 14 / 20 / 8) instead of the launcher's. */
 .shell[data-qs="true"] {
   padding: 0;
 }
 .shell[data-qs="true"] .card {
   box-shadow: none;
-  border-radius: var(--radius-win);
+  border-radius: var(--radius-qs);
 }
 
 .card {
@@ -135,12 +136,12 @@
 
 /* quick-switch recent folders */
 .qs-head {
-  /* Fixed height on purpose: the Quick Switch window is sized from Rust
-     before the page paints, so this row has to be a number both sides agree
-     on (28 = the constant in compute_qs_geometry). */
+  /* Height is a per-style token (DPP §7.1 rule 2: no density numbers in the
+     shared layer). Rust mirrors the same table in `qs_metrics`, and
+     `scripts/test-qs-geo.mjs` fails the build if the two drift apart. */
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--qs-head-h);
   padding: 0 16px;
   font-size: var(--fs-caption);
   font-weight: 600;
@@ -151,11 +152,11 @@
   user-select: none;
 }
 /* Where the dialog stands. It is a real path, so it does not get the header's
-   uppercase treatment — the same 28px the Rust side sizes the window for. */
+   uppercase treatment — it shares the header's per-style height token. */
 .qs-loc {
   display: flex;
   align-items: center;
-  height: 28px;
+  height: var(--qs-head-h);
   padding: 0 16px;
   font-size: var(--fs-sm);
   /* Dimming with opacity took this under 4.5:1 in dark mode. The path is
@@ -173,7 +174,7 @@
   align-items: center;
   gap: var(--sp-3);
   width: 100%;
-  height: 46px;
+  height: var(--qs-row-h);
   padding: 0 16px;
   border: 0;
   background: transparent;
@@ -189,6 +190,12 @@
   color: var(--accent-text);
   flex: none;
 }
+/* The glyph is sized per style rather than by the `size` prop, so a skin can
+   change it without the JSX carrying a number (DPP §7.1). */
+.qs-dir .qs-ic svg {
+  width: var(--qs-ic);
+  height: var(--qs-ic);
+}
 .qs-dir .qs-txt {
   display: flex;
   flex-direction: column;
@@ -196,6 +203,7 @@
   gap: 1px;
 }
 .qs-dir .n {
+  font-size: var(--qs-dir-fs);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -224,17 +232,18 @@
 /* A folder the name does not match: still offered, but visibly a guess. */
 .qs-dir[data-tentative="true"] { opacity: 0.5; }
 
-/* File results below the folder rows: the same 46px rhythm, inset and icon
-   column as the folder rows so the panel reads as one list. The hairline is a
-   pseudo-element, not a border (1px the Rust geometry never budgeted) and not
-   an inset shadow (it would follow the row's 10px radius and read as a card). */
+/* File results below the folder rows: the same rhythm, inset and icon column
+   as the folder rows so the panel reads as one list. Both come from the same
+   per-style tokens, so a skin cannot end up with two row pitches. The hairline
+   is a pseudo-element, not a border (1px the Rust geometry never budgeted) and
+   not an inset shadow (it would follow the row's radius and read as a card). */
 .shell[data-qs="true"] .row {
-  height: 46px;
+  height: var(--qs-row-h);
   padding: 0 16px;
 }
 .shell[data-qs="true"] .row .ico {
-  width: 18px;
-  height: 18px;
+  width: var(--qs-ic);
+  height: var(--qs-ic);
 }
 .shell[data-qs="true"] .row.qs-file-first::before {
   content: "";
@@ -776,7 +785,7 @@
 
 .foot {
   flex: none;
-  height: 34px;
+  height: var(--foot-h);
   display: flex;
   align-items: center;
   gap: var(--sp-4);

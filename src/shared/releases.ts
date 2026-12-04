@@ -72,6 +72,15 @@ export const RELEASES: Release[] = [
           es: "Cuando la lista reciente se acorta, el cursor vuelve a la primera fila y Enter ya no queda sin efecto",
         },
       },
+      {
+        kind: "improve",
+        text: {
+          zh: "四套皮肤各用自己的行高、字号与圆角，不再共用一套骨架",
+          en: "Each of the four styles now has its own row height, type size and corner radius instead of sharing one skeleton",
+          ja: "4 つのスタイルがそれぞれ独自の行高・文字サイズ・角丸を使い、共通の骨格を共有しなくなりました",
+          es: "Cada uno de los cuatro estilos usa su propia altura de fila, tamaño de letra y radio, en lugar de compartir un esqueleto",
+        },
+      },
     ],
   },
   {
