@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.4.8",
+    date: "2026-12-04",
+    title: {
+      zh: "打开所在目录后能跟着跳转，快速切换关闭时从属项变灰",
+      en: "Jump back to the folder opened from a result, and grey out Quick Switch's dependants when it is off",
+      ja: "結果から開いたフォルダーへ戻れるようにし、クイックスイッチがオフのときは従属項目をグレー表示にします",
+      es: "Vuelve a la carpeta abierta desde un resultado y atenúa los dependientes del cambio rápido cuando está desactivado",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "从结果打开所在目录后回到对话框，现在会跟着跳转到那个目录",
+          en: "Coming back to a dialog after opening a folder from a result now jumps to that folder",
+          ja: "結果からフォルダーを開いてダイアログに戻ると、そのフォルダーへ移動するようになりました",
+          es: "Volver a un diálogo tras abrir una carpeta desde un resultado ahora salta a esa carpeta",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换关闭时，下面四项变灰不可点，重新打开即恢复原设置",
+          en: "With Quick Switch off, the four rows below are greyed out and inert; turning it back on restores the previous settings",
+          ja: "クイックスイッチがオフのとき、下の 4 項目はグレー表示で操作できません。オンに戻すと以前の設定がそのまま戻ります",
+          es: "Con el cambio rápido desactivado, las cuatro filas de abajo quedan atenuadas e inactivas; al reactivarlo vuelven los ajustes anteriores",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.7",
     date: "2026-12-04",
     title: {
