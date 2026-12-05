@@ -1450,19 +1450,16 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 continue;
             }
 
-            // Z-order: the box belongs above the dialog exactly while the
-            // dialog owns the foreground, and nothing else has to happen —
-            // when anything else comes forward both sink together.
+            // Z-order: keep the box on the dialog's level, directly above it.
             //
-            // `keep_above` is a state change, not an action: it toggles the
-            // topmost bit once per focus change and returns false otherwise, so
-            // calling it on every tick costs two cheap queries and no paint.
-            // The 1.3.14 version bounced through the topmost band every 150 ms
-            // instead, which repainted the box six times a second (the flicker)
-            // without ever actually leaving it above the dialog.
+            // `keep_above` is a state check, not an action: it reads the window
+            // currently sitting above the box and re-places the box only when a
+            // *visible* window has been wedged in between (or when the topmost
+            // bit is still set from an older build/session). Cost per tick is a
+            // couple of cheap queries and no paint.
             if let Ok(qs) = win.hwnd() {
                 if crate::win::keep_above(qs.0 as isize, h) {
-                    crate::debug_log::qs_log("follower: z-order follows focus");
+                    crate::debug_log::qs_log("follower: z-order re-attached above dialog");
                 }
             }
 

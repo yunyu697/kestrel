@@ -313,16 +313,16 @@ fn show_quick_switch_at(app: &AppHandle, state: &Arc<AppState>, hwnd: isize, tak
     let _ = win.show();
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
-    // Z-order: the box must stay visible above the dialog while the dialog is
-    // the window the user is typing into, and must not linger over anything
-    // else afterwards.
+    // Z-order: the box must live on the dialog's level — visible right above it,
+    // and covered together with it when the user switches elsewhere.
     //
-    // The bit is therefore driven by the foreground window, not set once and
-    // forgotten: `keep_above` puts the box in the topmost band when the dialog
-    // has the foreground and takes it out again when it does not, so a single
-    // call already covers both halves. Issuing `set_topmost(false)` first —
-    // which the previous version did — just added a second SetWindowPos on a
-    // translucent window and was the beginning of the repaint storm.
+    // This used to be expressed as "topmost while the dialog has the foreground".
+    // That leaves two holes: clicking into the box itself hands *us* the
+    // foreground and dropped the bit, and clearing the bit parks a window at the
+    // top of the normal band, i.e. above the app the user just switched to. The
+    // box then hung in the air with the dialog underneath someone else's window.
+    // `keep_above` now pins the box directly above the anchor instead and never
+    // uses the topmost band for Quick Switch.
     if let Ok(h) = win.hwnd() {
         crate::win::keep_above(h.0 as isize, hwnd);
     }
@@ -363,8 +363,8 @@ pub fn retarget_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize
     };
     let scale = launcher_scale(state);
     crate::win::monitor::position_for_dialog(win.clone(), hwnd, rows, scale, &style);
-    // Retargeting to a dialog that is about to take the foreground: the bit is
-    // decided from the foreground state alone, so no explicit clear here.
+    // Re-pin the box on the new dialog's level right away; the follower tick
+    // keeps checking it.
     if let Ok(h) = win.hwnd() {
         crate::win::keep_above(h.0 as isize, hwnd);
     }

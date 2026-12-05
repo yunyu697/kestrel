@@ -591,9 +591,10 @@ pub fn raise_no_activate(hwnd: HWND) {
 ///
 /// Idempotent by construction: the current bit is read from the window, so a
 /// call that asks for the state the window is already in issues nothing at all.
-/// This is the single writer for `WS_EX_TOPMOST` — `ui::set_topmost`,
-/// `keep_above` and the "dialog closed" path all come through here, which is
-/// what keeps the bit from being cached in a second place and drifting.
+/// This is the single writer for `WS_EX_TOPMOST` — `ui::set_topmost`, and the
+/// "dialog closed" path all come through here, which is what keeps the bit from
+/// being cached in a second place and drifting. `keep_above` uses it only to
+/// clear the bit: Quick Switch never lives in the topmost band.
 ///
 /// Returns whether the bit actually changed.
 pub fn set_topmost(child: HWND, on: bool) -> bool {
@@ -602,11 +603,8 @@ pub fn set_topmost(child: HWND, on: bool) -> bool {
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOACTIVATE: u32 = 0x0010;
-    const GWL_EXSTYLE: i32 = -20;
-    const WS_EX_TOPMOST: isize = 0x8;
 
-    let is_topmost = unsafe { GetWindowLongW(child, GWL_EXSTYLE) } & WS_EX_TOPMOST != 0;
-    if on == is_topmost {
+    if on == is_topmost(child) {
         return false;
     }
     unsafe {
@@ -623,6 +621,14 @@ pub fn set_topmost(child: HWND, on: bool) -> bool {
     true
 }
 
+/// Is the window in the topmost band? Read from the window, never cached.
+pub fn is_topmost(hwnd: HWND) -> bool {
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_TOPMOST: isize = 0x8;
+    let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) };
+    ex & WS_EX_TOPMOST != 0
+}
+
 /// Drop the topmost band, unconditionally and without a round trip to the UI
 /// thread. Kept for the paths that just closed a dialog and do not care
 /// whether the bit was set.
@@ -630,21 +636,105 @@ pub fn clear_topmost(hwnd: HWND) {
     set_topmost(hwnd, false);
 }
 
-/// Keep `child` above `anchor` exactly while `anchor` owns the foreground.
+/// Keep `child` on the same z-order level as `anchor`, sitting directly above it.
 ///
-/// This is a *state*, not a repeated action. The 1.3.14 version bounced the
-/// window through `HWND_TOPMOST` and straight back to `HWND_NOTOPMOST` every
-/// 150 ms, on the theory that coming out of the topmost band lands the box one
-/// slot above the foreground dialog. Measured on 1.3.14 (one session, 14978 log
-/// lines): 311 bounces, 255 of them 60-200 ms apart, up to 7 per second — and
-/// at the end of it the box was *not* above the dialog, because Windows keeps
-/// the foreground window at the top of its band. The bounces bought no order at
-/// all and repainted a translucent layered window six times a second: that is
-/// the flicker. Toggling the bit on focus change costs one call per change and
-/// actually holds.
+/// The Quick Switch box is a top-level window glued to a dialog we do not own,
+/// so "same level" has to be maintained by hand. Two things must hold:
 ///
-/// Returns whether the bit changed.
+/// 1. the box lives in the dialog's band — the plain band for a plain dialog;
+/// 2. the box sits directly above the dialog, with nothing but invisible helpers
+///    in between.
+///
+/// (2) is a *local* relation, and that is what makes it stable: if the user
+/// activates another app, that app rises above the pair and the box is still the
+/// next window above its dialog. The pair stays glued while being covered
+/// together. What used to break it is the band: leaving the topmost band with
+/// `HWND_NOTOPMOST` parks the window at the *top* of the normal band, i.e. above
+/// the very app the user just switched to, so the box hung in the air with its
+/// dialog (and that app) stacked underneath it — measured: after the switch the
+/// box is still above an untouched window. That is the "QS and the dialog are
+/// not on the same level, another window shows up between them" report.
+///
+/// Direction is easy to get backwards: `SetWindowPos`'s `hWndInsertAfter` names
+/// the window that ends up *above* the moved one (measured: passing the dialog
+/// drops the box behind it), so "put the box above the dialog" means passing the
+/// window currently above the *dialog*.
+///
+/// Idempotent by construction: the current order is read first, so a tick that
+/// finds the pair already glued issues no `SetWindowPos` at all. That matters —
+/// this is a translucent layered window and every placement repaints it, which
+/// is exactly the 1.3.14 storm.
+///
+/// Returns whether the z-order changed at all.
 pub fn keep_above(child: HWND, anchor: HWND) -> bool {
-    let wants_topmost = unsafe { GetForegroundWindow() } == anchor;
-    set_topmost(child, wants_topmost)
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_NOOWNERZORDER: u32 = 0x0200;
+    const HWND_TOPMOST: HWND = -1;
+
+    // The box takes the dialog's band, never one of its own: an Explorer dialog is
+    // a plain window, so the box is plain too, and it only joins the topmost band
+    // if the dialog it is glued to is already there.
+    let anchor_topmost = is_topmost(anchor);
+    let changed = set_topmost(child, anchor_topmost);
+
+    if sits_right_above(child, anchor) {
+        return changed;
+    }
+    // Insert below whatever sits above the anchor. Two band edges need care: with
+    // no neighbour at all the anchor is the highest window of its band, so the box
+    // goes on top of that band (or of the topmost band, if the dialog is there);
+    // and a topmost neighbour must not be used for a plain dialog, because
+    // inserting below it would drag the box into the topmost band and the next
+    // tick would drag it back out — a 150 ms fight.
+    let above = unsafe { GetWindow(anchor, GW_HWNDPREV) };
+    let after = if anchor_topmost || (above != 0 && !is_topmost(above)) {
+        if above != 0 {
+            above
+        } else {
+            HWND_TOPMOST
+        }
+    } else {
+        0 // HWND_TOP — top of the non-topmost band, just under the topmost one
+    };
+    unsafe {
+        SetWindowPos(
+            child,
+            after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+        );
+    }
+    true
+}
+
+/// `GW_HWNDPREV` — the window immediately *above* the given one in z-order.
+const GW_HWNDPREV: u32 = 3;
+
+/// Is the first *visible* window above `anchor` the `child`?
+///
+/// Invisible helper windows (IME, tooltip owners, the dialog's own hidden
+/// siblings) are routinely parked in the gap, so a plain neighbour comparison
+/// would report a broken order that the user cannot see and re-place the box on
+/// every tick. Walking a bounded number of slots and skipping hidden windows
+/// measures what is actually on screen.
+fn sits_right_above(child: HWND, anchor: HWND) -> bool {
+    let mut cur = anchor;
+    for _ in 0..12 {
+        cur = unsafe { GetWindow(cur, GW_HWNDPREV) };
+        if cur == 0 {
+            return false;
+        }
+        if cur == child {
+            return true;
+        }
+        if unsafe { IsWindowVisible(cur) } != 0 {
+            return false;
+        }
+    }
+    false
 }
