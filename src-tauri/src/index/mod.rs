@@ -275,63 +275,33 @@ impl Index {
         }
         let mut store = self.store.write();
         let Store { entries, by_path } = &mut *store;
-        let mut removed = 0usize;
-        let mut map_dirty = false;
-        let mut trees: Vec<&str> = Vec::new();
-
+        // Exact hits and whole trees are both resolved to entry slots first, so
+        // the store is compacted once and the path map is patched in place.
+        let mut trees: Vec<(&str, String)> = Vec::new();
+        let mut doomed: Vec<usize> = Vec::new();
         for p in paths {
             match by_path.get(*p) {
                 // A directory notification describes its whole subtree.
-                Some(&idx) if entries[idx].is_dir => trees.push(*p),
-                Some(&idx) => {
-                    // Exact hit: swap-remove keeps this O(1) instead of a pass
-                    // over every entry.
-                    let last = entries.len() - 1;
-                    entries.swap_remove(idx);
-                    by_path.remove(*p);
-                    if idx != last {
-                        let moved = entries[idx].path.clone();
-                        by_path.insert(moved, idx);
-                    }
-                    removed += 1;
-                    map_dirty = true;
+                Some(&idx) if entries[idx].is_dir => {
+                    trees.push((*p, format!("{}\\", p.trim_end_matches('\\'))));
                 }
+                // Exact hit: one slot, no scan.
+                Some(&idx) => doomed.push(idx),
                 // Unknown path: nothing indexed, nothing under it.
                 None => {}
             }
         }
-
         if !trees.is_empty() {
-            let prefixes: Vec<String> = trees
-                .iter()
-                .map(|p| format!("{}\\", p.trim_end_matches('\\')))
-                .collect();
-            let mut keep = Vec::with_capacity(entries.len());
-            let mut victims = 0usize;
-            for e in entries.drain(..) {
-                let hit = trees
+            for (i, e) in entries.iter().enumerate() {
+                if trees
                     .iter()
-                    .zip(prefixes.iter())
-                    .any(|(t, pre)| &*e.path == *t || e.path.starts_with(pre.as_str()));
-                if hit {
-                    victims += 1;
-                } else {
-                    keep.push(e);
+                    .any(|(root, pre)| &*e.path == *root || e.path.starts_with(pre.as_str()))
+                {
+                    doomed.push(i);
                 }
             }
-            *entries = keep;
-            removed += victims;
-            map_dirty |= victims > 0;
         }
-
-        if map_dirty {
-            by_path.clear();
-            by_path.reserve(entries.len());
-            for (i, e) in entries.iter().enumerate() {
-                by_path.insert(e.path.clone(), i);
-            }
-        }
-        removed
+        drop_slots(entries, by_path, doomed)
     }
 
     /// Swap a directory's whole subtree for a fresh walk of it, in one write
@@ -342,21 +312,19 @@ impl Index {
         let mut store = self.store.write();
         let Store { entries, by_path } = &mut *store;
         let prefix = format!("{}\\", root.trim_end_matches('\\'));
-        let mut keep = Vec::with_capacity(entries.len() + fresh.len());
-        let mut removed = 0usize;
-        for e in entries.drain(..) {
+        let mut doomed: Vec<usize> = Vec::new();
+        for (i, e) in entries.iter().enumerate() {
             if &*e.path == root || e.path.starts_with(&prefix) {
-                removed += 1;
-            } else {
-                keep.push(e);
+                doomed.push(i);
             }
         }
-        keep.extend(fresh);
-        *entries = keep;
-        by_path.clear();
-        by_path.reserve(entries.len());
-        for (i, e) in entries.iter().enumerate() {
-            by_path.insert(e.path.clone(), i);
+        let removed = drop_slots(entries, by_path, doomed);
+        entries.reserve(fresh.len());
+        for e in fresh {
+            let path = e.path.clone();
+            entries.push(e);
+            let idx = entries.len() - 1;
+            by_path.insert(path, idx);
         }
         removed
     }
@@ -367,6 +335,36 @@ impl Index {
         store.by_path.clear();
         self.ready.store(false, Ordering::Relaxed);
     }
+}
+
+/// Remove the given entry slots and keep `by_path` truthful **without
+/// rebuilding it**.
+///
+/// A swap-remove moves at most one entry per removed slot, so only that entry's
+/// index has to be rewritten. The previous code drained the whole vector and
+/// re-hashed every path in the store after each change: on a 2.29-million-entry
+/// index one directory event cost seconds of CPU, and the watcher fires dozens
+/// per minute — measured as 85% of a core while the app sat idle.
+fn drop_slots(
+    entries: &mut Vec<Entry>,
+    by_path: &mut HashMap<Arc<str>, usize>,
+    mut slots: Vec<usize>,
+) -> usize {
+    slots.sort_unstable();
+    slots.dedup();
+    let removed = slots.len();
+    for &i in slots.iter().rev() {
+        let last = entries.len() - 1;
+        if i > last {
+            continue;
+        }
+        let victim = entries.swap_remove(i);
+        by_path.remove(&*victim.path);
+        if i != last {
+            by_path.insert(entries[i].path.clone(), i);
+        }
+    }
+    removed
 }
 
 /// The index file is compressed: the raw MessagePack payload was over 500 MB
@@ -926,6 +924,70 @@ mod tests {
         assert!(index.knows(&fresh.to_string_lossy()));
         assert!(!index.knows(&gone.to_string_lossy()));
         assert!(index.knows(&sibling.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every slot in `by_path` must point at the entry that owns that path.
+    ///
+    /// The map is maintained incrementally now (a swap-remove moves one entry
+    /// per removed slot). If those moves leave a stale index behind, lookups
+    /// return the wrong entry, `mtime_of` reads a stranger's timestamp and the
+    /// watcher walks the wrong trees — a silent corruption the old
+    /// rebuild-from-scratch version could not produce, so it is checked here.
+    #[test]
+    fn the_path_map_points_at_the_right_slot_after_each_change() {
+        let dir = temp("map-invariant");
+        std::fs::create_dir_all(&dir).expect("dir");
+        let index = Index::new();
+        for i in 0..24 {
+            let p = dir.join(format!("f{i}.txt"));
+            std::fs::write(&p, b"x").expect("file");
+            index.upsert(entry(&p.to_string_lossy()));
+        }
+        let tree = dir.join("tree");
+        std::fs::create_dir_all(&tree).expect("tree");
+        for i in 0..6 {
+            let p = tree.join(format!("t{i}.txt"));
+            std::fs::write(&p, b"x").expect("file");
+            index.upsert(entry(&p.to_string_lossy()));
+        }
+        index.upsert(entry(&tree.to_string_lossy()));
+
+        let check = |label: &str| {
+            let store = index.store.read();
+            assert_eq!(
+                store.entries.len(),
+                store.by_path.len(),
+                "{label}: map and vector disagree"
+            );
+            for (i, e) in store.entries.iter().enumerate() {
+                let got = store.by_path.get(&*e.path).copied();
+                assert_eq!(got, Some(i), "{label}: {} points at {got:?}", e.path);
+            }
+            drop(store);
+        };
+        check("after upserts");
+
+        // Swap the tree for two fresh entries: more slots removed than added.
+        let fresh = tree.join("new.txt");
+        std::fs::write(&fresh, b"x").expect("file");
+        index.replace_subtree(
+            &tree.to_string_lossy(),
+            vec![
+                entry(&tree.to_string_lossy()),
+                entry(&fresh.to_string_lossy()),
+            ],
+        );
+        check("after subtree swap");
+
+        // Remove a mixed batch: exact hits inside and outside the tree.
+        index.remove_paths(&[
+            dir.join("f3.txt").to_string_lossy().to_string(),
+            dir.join("f17.txt").to_string_lossy().to_string(),
+            tree.to_string_lossy().to_string(),
+        ]);
+        check("after batch removal");
+        assert_eq!(index.count(), 24 - 2, "two files and the tree are gone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

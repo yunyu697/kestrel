@@ -1307,7 +1307,12 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // the box steps aside while the question is up and returns after.
         let mut stepped_aside_for_modal = false;
         loop {
-            std::thread::sleep(Duration::from_millis(16));
+            // A bound dialog is being followed: 16 ms is what makes a drag look
+            // attached. With no binding the loop only waits for one to appear
+            // (the attach path shows the box itself), and 62 wakeups a second
+            // were a permanent tax on a laptop for nothing.
+            let bound = state.dialog.lock().is_some();
+            std::thread::sleep(Duration::from_millis(if bound { 16 } else { 120 }));
             let Some(win) = crate::ui::launcher(&app) else {
                 continue;
             };

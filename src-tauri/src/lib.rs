@@ -113,10 +113,11 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None,
         ))
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
+        // Only the plugins this app actually calls are registered: every extra
+        // one is another IPC handler set built before the window exists, and
+        // three of them (clipboard, opener, process) were never invoked from
+        // either side — the clipboard, shell and relaunch paths are native.
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             debug_log::qs_log("setup: begin");
             let handle = app.handle().clone();

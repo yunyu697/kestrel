@@ -344,7 +344,7 @@ fn apply_batch(
             // twice the cost of saving the whole index. Skipping a repeat walk
             // only delays freshness by the debounce; the next stale event and
             // the daily walk both put the tree back.
-            if heavy_walk_recent(&s) {
+            if walk_blocked(&s) || !walk_budget_ok() {
                 SKIPPED_WALKS.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -354,12 +354,12 @@ fn apply_batch(
                     let walk_ms = started_walk.elapsed().as_millis() as i64;
                     WALKED_DIRS.fetch_add(1, Ordering::Relaxed);
                     WALKED_ENTRIES.fetch_add(entries.len() as i64, Ordering::Relaxed);
-                    // Only heavy trees are remembered; a normal folder is
-                    // always walked, so a file dropped into Downloads shows up
-                    // at once.
-                    if entries.len() >= HEAVY_SUBTREE {
-                        heavy_walk_remember(&s);
-                    }
+                    WALK_BUDGET_SPENT.fetch_add(walk_ms, Ordering::Relaxed);
+                    // Any walk is remembered now, not only a heavy one: a
+                    // directory's mtime changes on every child create/delete, so
+                    // a build or a browser profile re-triggers its own walk on
+                    // every batch and returns the same tree 400 ms later.
+                    walk_done(&s, entries.len());
                     // Which directory can cost half a second per entry is not
                     // guessable from a count, so name the expensive ones.
                     if walk_ms >= 250 {
@@ -451,28 +451,81 @@ fn take_apply_stats() -> (i64, i64, i64, i64, i64) {
 }
 
 /// At or above this many entries a subtree counts as heavy, and repeated walks
-/// of it are debounced. Below it, walking is cheap enough to always do.
+/// of it are debounced for longer. Below it, a re-walk is cheap but still not
+/// free, so it is debounced briefly too.
 const HEAVY_SUBTREE: usize = 2_000;
 const HEAVY_WALK_DEBOUNCE_MS: i64 = 120_000;
 
-/// Heavy subtrees and when they were last walked.
-static HEAVY_WALKS: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+/// Minimum interval between two walks of the same ordinary directory.
+///
+/// A directory's mtime changes on every child create/delete, so a build tree or
+/// a browser profile re-triggers a walk on every batch; 400 ms later it returns
+/// the same tree. A file dropped into Downloads still shows up on the next
+/// event, at most this many seconds later.
+const WALK_DEBOUNCE_MS: i64 = 15_000;
 
-fn heavy_walk_recent(path: &str) -> bool {
-    let now = now_ms();
-    let mut list = HEAVY_WALKS.lock();
-    list.retain(|(_, t)| now.saturating_sub(*t) < HEAVY_WALK_DEBOUNCE_MS);
-    list.iter().any(|(p, _)| p == path)
+/// Ceiling on subtree-walk time per minute.
+///
+/// One pathological folder (a VM image directory, a sync client rewriting its
+/// state) must not be able to spend the whole day re-walking itself. Past this
+/// budget a directory event still updates the entry it names, but trees wait for
+/// the next minute — the daily walk is the backstop.
+const WALK_BUDGET_MS: i64 = 2_000;
+
+struct WalkRecord {
+    path: String,
+    at: i64,
+    heavy: bool,
 }
 
-fn heavy_walk_remember(path: &str) {
+/// Subtrees walked recently, and whether they were heavy.
+static WALKS: Mutex<Vec<WalkRecord>> = Mutex::new(Vec::new());
+
+static WALK_BUDGET_START: AtomicI64 = AtomicI64::new(0);
+static WALK_BUDGET_SPENT: AtomicI64 = AtomicI64::new(0);
+
+fn walk_blocked(path: &str) -> bool {
     let now = now_ms();
-    let mut list = HEAVY_WALKS.lock();
-    if let Some(slot) = list.iter_mut().find(|(p, _)| p == path) {
-        slot.1 = now;
+    let mut list = WALKS.lock();
+    list.retain(|r| {
+        now.saturating_sub(r.at)
+            < if r.heavy {
+                HEAVY_WALK_DEBOUNCE_MS
+            } else {
+                WALK_DEBOUNCE_MS
+            }
+    });
+    list.iter().any(|r| r.path == path)
+}
+
+fn walk_done(path: &str, entries: usize) {
+    let now = now_ms();
+    let heavy = entries >= HEAVY_SUBTREE;
+    let mut list = WALKS.lock();
+    if let Some(slot) = list.iter_mut().find(|r| r.path == path) {
+        slot.at = now;
+        slot.heavy = heavy;
     } else {
-        list.push((path.to_string(), now));
+        list.push(WalkRecord {
+            path: path.to_string(),
+            at: now,
+            heavy,
+        });
     }
+}
+
+/// Roll the one-minute window and report whether a walk still fits in it.
+fn walk_budget_ok() -> bool {
+    let now = now_ms();
+    let start = WALK_BUDGET_START.load(Ordering::Relaxed);
+    if now.saturating_sub(start) >= 60_000
+        && WALK_BUDGET_START
+            .compare_exchange(start, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    {
+        WALK_BUDGET_SPENT.store(0, Ordering::Relaxed);
+    }
+    WALK_BUDGET_SPENT.load(Ordering::Relaxed) < WALK_BUDGET_MS
 }
 
 fn now_ms() -> i64 {

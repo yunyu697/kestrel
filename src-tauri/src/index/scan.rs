@@ -156,6 +156,27 @@ pub(crate) fn path_is_excluded(path: &str, excludes: &[String]) -> bool {
     Excludes::new(excludes).matches(path)
 }
 
+/// Whether the entry is a reparse point (junction, mount point, symlink).
+///
+/// `read_dir` reports a junction as a directory, so a walk that only checks
+/// `is_symlink()` descends into it. `C:\Documents and Settings` points at
+/// `C:\Users`, which lets the walker re-enter the profile under a second name and
+/// keep going until the entry cap: on this machine that is a scan which never
+/// finishes and an index of 2.29 million paths, most of them duplicates. Windows
+/// Search skips these too.
+#[cfg(windows)]
+fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    /// `FILE_ATTRIBUTE_REPARSE_POINT`
+    const ATTR: u32 = 0x400;
+    meta.file_attributes() & ATTR != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// How many walked items to skip between two progress reports.
 ///
 /// Every report takes the sink lock and writes the shared counter, so it must
@@ -269,6 +290,11 @@ where
                             return false;
                         }
                         let meta = entry.metadata().ok();
+                        // A junction is a directory here; descending into it can
+                        // re-enter the same tree under another name.
+                        if meta.as_ref().map(is_reparse_point).unwrap_or(false) {
+                            return false;
+                        }
                         if let Some(e) = make_entry_with(&p, meta) {
                             batch.push(e);
                         }

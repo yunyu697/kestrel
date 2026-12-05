@@ -669,7 +669,7 @@ pub fn default_excludes() -> Vec<String> {
 
 /// Generation of [`EXCLUDE_PRESETS`], bumped whenever the built-in list
 /// changes so an existing profile can be migrated exactly once.
-pub const DEFAULT_EXCLUDES_VERSION: u32 = 4;
+pub const DEFAULT_EXCLUDES_VERSION: u32 = 5;
 
 /// The 49 presets of generation 3 (1.3.11), the last release that kept them in
 /// the same flat list as user folders.
@@ -814,10 +814,35 @@ pub fn migrate_excludes(dirs: &mut Vec<String>, off: &mut Vec<String>, version: 
     let presets = default_excludes();
     let normalize = |s: &str| s.trim().trim_end_matches('\\').to_lowercase();
 
-    let adopt_old_default = *version < 3
-        && (same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V2)
-            || same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V1)
-            || same_exclude_set(dirs, &LEGACY_DEFAULT_EXCLUDES));
+    // Generation 4 already stores presets (in `off`) and customs (in `dirs`)
+    // separately. Running the flat-list split below on such a profile would read
+    // every preset as "missing from the list, therefore removed on purpose" and
+    // switch the whole catalogue off — a profile that excluded nothing.
+    if *version == 4 {
+        // The one state this generation can be in and must not keep: no custom
+        // folder at all, with every preset of the previous generation switched
+        // off. That is what a profile that arrived with an empty list looks like
+        // after the split, and left alone it is the worst possible setting —
+        // AppData alone is 60% of a real index and the watcher never rests.
+        let nothing_excluded = dirs.is_empty()
+            && PREV_EXCLUDE_PRESETS_V3
+                .iter()
+                .all(|p| off.iter().any(|o| normalize(o) == normalize(p)));
+        if nothing_excluded {
+            off.clear();
+        }
+        *version = DEFAULT_EXCLUDES_VERSION;
+        return nothing_excluded;
+    }
+
+    // A profile whose list is empty never configured exclusions at all: there is
+    // no "removed on purpose" to replay, and reading the empty list as "all 49
+    // presets were deleted" produced exactly the state repaired above.
+    let adopt_old_default = dirs.is_empty()
+        || (*version < 3
+            && (same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V2)
+                || same_exclude_set(dirs, &PREV_DEFAULT_EXCLUDES_V1)
+                || same_exclude_set(dirs, &LEGACY_DEFAULT_EXCLUDES)));
 
     let mut customs: Vec<String> = Vec::new();
     let mut switched_off: Vec<String> = Vec::new();
@@ -1144,6 +1169,70 @@ mod exclude_migration_tests {
         let appdata = view.iter().find(|p| p.value == "AppData").unwrap();
         assert!(!appdata.enabled);
         assert_eq!(view.iter().filter(|p| !p.enabled).count(), 1);
+    }
+
+    /// The state a profile reached on this machine: no custom folder, and every
+    /// generation-3 preset switched off. Read literally that is "exclude
+    /// nothing", which put 2.29 million paths in the index, 1 GB in memory and
+    /// an idle core at 85%. It is the fingerprint of an empty list that the
+    /// split read as 49 deliberate removals, so generation 5 repairs it.
+    #[test]
+    fn an_all_off_profile_with_no_customs_is_repaired() {
+        let mut dirs: Vec<String> = Vec::new();
+        let mut off = to_vec(&PREV_EXCLUDE_PRESETS_V3);
+        let mut version = 4;
+        assert!(
+            migrate_excludes(&mut dirs, &mut off, &mut version),
+            "the repair has to ask for a reconcile"
+        );
+        assert!(off.is_empty(), "every preset comes back on");
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        assert_eq!(settings.effective_excludes(), default_excludes());
+    }
+
+    /// The same generation, but with one preset off on purpose: that profile is
+    /// already in the split layout and must not be touched. Running the flat-list
+    /// split on it would switch all 49 off at once.
+    #[test]
+    fn a_generation_4_profile_with_a_real_choice_keeps_it() {
+        let mut dirs = vec!["D:\\Games".to_string()];
+        let mut off = vec!["AppData".to_string()];
+        let mut version = 4;
+        assert!(!migrate_excludes(&mut dirs, &mut off, &mut version));
+        assert_eq!(off, vec!["AppData".to_string()]);
+        assert_eq!(dirs, vec!["D:\\Games".to_string()]);
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        let effective = settings.effective_excludes();
+        assert!(!effective.iter().any(|s| s.eq_ignore_ascii_case("AppData")));
+        assert!(effective.iter().any(|s| s == "%TEMP%"));
+        assert!(effective.iter().any(|s| s == "D:\\Games"));
+    }
+
+    /// No list at all in an old profile is "never configured", not "removed
+    /// everything": the old split made it the worst setting available.
+    #[test]
+    fn an_empty_legacy_list_adopts_the_defaults() {
+        let mut dirs: Vec<String> = Vec::new();
+        let mut off: Vec<String> = Vec::new();
+        let mut version = 3;
+        assert!(migrate_excludes(&mut dirs, &mut off, &mut version));
+        assert!(off.is_empty(), "nothing may arrive switched off");
+        let settings = Settings {
+            exclude_dirs: dirs,
+            exclude_presets_off: off,
+            ..Settings::default()
+        };
+        assert_eq!(settings.effective_excludes(), default_excludes());
     }
 }
 

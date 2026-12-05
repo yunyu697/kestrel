@@ -2,7 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capabilities for Kestrel windows",
-  "windows": ["launcher", "settings"],
+  "windows": [
+    "launcher",
+    "settings"
+  ],
   "permissions": [
     "core:default",
     "core:window:default",
@@ -44,21 +47,10 @@
     "autostart:allow-enable",
     "autostart:allow-disable",
     "autostart:allow-is-enabled",
-    "clipboard-manager:default",
-    "clipboard-manager:allow-read-text",
-    "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-read-image",
-    "clipboard-manager:allow-write-image",
-    "opener:default",
-    "opener:allow-open-url",
-    "opener:allow-open-path",
     "dialog:default",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
-    "dialog:allow-confirm",
-    "process:default",
-    "process:allow-restart",
-    "process:allow-exit"
+    "dialog:allow-confirm"
   ]
 }
