@@ -9,34 +9,42 @@
   },
   "design": {
     "file": "docs/design/style-preview.html",
-    "sha256": "5FC0CB77383F0A527462FBBF6EFE5C7F01F27A9F654D02B2DF9E191C75A9FDF4",
-    "commit": "f03e437",
+    "sha256": "68935B0C13AE61D72625B44EB3FDA9BFF75A7C0CDBBF52792A518E3DE2C5745E",
+    "commit": "1d3ad01",
     "viewport": {
       "width": 560,
       "height": "per skin (content)"
     },
     "state": "light / 空查询 / 3 条 recents / 第 1 行选中"
   },
-  "valueSource": "设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline）",
+  "valueSource": "kit 节点实测：design/render-audit/kit-geometry.json（行高、行圆角、目录行字号、图标框直接取自 .sketch / .fig 节点属性）；设计稿渲染基线 design/render-audit/design-baseline.json 只用于门禁比对",
   "componentSource": "官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\\DesignSystem\\tools\\parity\\kits.json",
   "kitGeometry": {
     "tool": "design/tools/kit-geometry.mjs",
     "json": "design/render-audit/kit-geometry.json",
     "report": "design/render-audit/KIT-VS-CONTRACT.md",
-    "method": "直接从 vendor 文件读节点几何（Sketch 页 JSON；Figma .fig 的 kiwi 树），只认完全相等的令牌为 kit-confirmed",
+    "method": "直接从 vendor 文件读节点几何与字号/圆角（Sketch 页 JSON；Figma .fig 的 kiwi 树），只认完全相等的令牌为 kit-confirmed",
     "confirmed": [
       "fluent.--qs-row-h",
+      "fluent.--qs-head-h",
+      "fluent.--qs-dir-fs",
       "fluent.--qs-row-r",
       "apple.--qs-row-h",
       "apple.--qs-ic",
+      "apple.--qs-dir-fs",
       "apple.--qs-row-r",
       "material.--qs-row-h",
+      "material.--qs-head-h",
+      "material.--qs-dir-fs",
       "material.--qs-row-r",
       "ant.--qs-row-h",
+      "ant.--qs-head-h",
+      "ant.--qs-ic",
+      "ant.--qs-dir-fs",
       "ant.--qs-row-r"
     ],
     "compared": 17,
-    "confirmedCount": 9
+    "confirmedCount": 17
   },
   "tolerance": {
     "length": 2,
@@ -106,6 +114,8 @@
         "source": "design/render-audit/kit-geometry.json",
         "confirmedTokens": [
           "--qs-row-h",
+          "--qs-head-h",
+          "--qs-dir-fs",
           "--qs-row-r"
         ],
         "measured": {
@@ -117,15 +127,15 @@
           },
           "--qs-head-h": {
             "kitValue": 32,
-            "delta": -4,
+            "delta": 0,
             "node": "SearchBox Medium",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-dir-fs": {
             "kitValue": 14,
-            "delta": -1.5,
+            "delta": 0,
             "node": "NavNode 'Nav content' 文本 14",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-row-r": {
             "kitValue": 4,
@@ -136,11 +146,11 @@
         }
       },
       "tokens": {
-        "--qs-head-h": 28,
+        "--qs-head-h": 32,
         "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 16,
-        "--qs-dir-fs": 12.5,
+        "--qs-dir-fs": 14,
         "--qs-group-fs": 10.5,
         "--qs-foot-fs": 10.5,
         "--qs-list-pad": 0,
@@ -280,6 +290,7 @@
         "confirmedTokens": [
           "--qs-row-h",
           "--qs-ic",
+          "--qs-dir-fs",
           "--qs-row-r"
         ],
         "measured": {
@@ -297,9 +308,9 @@
           },
           "--qs-dir-fs": {
             "kitValue": 15,
-            "delta": -2,
+            "delta": 0,
             "node": "Items/Level 0 行标签 15 SF Pro Regular",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-row-r": {
             "kitValue": 8,
@@ -310,11 +321,11 @@
         }
       },
       "tokens": {
-        "--qs-head-h": 26,
+        "--qs-head-h": 24,
         "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 18,
-        "--qs-dir-fs": 13,
+        "--qs-dir-fs": 15,
         "--qs-group-fs": 11,
         "--qs-foot-fs": 11,
         "--qs-list-pad": 6,
@@ -459,6 +470,8 @@
         "source": "design/render-audit/kit-geometry.json",
         "confirmedTokens": [
           "--qs-row-h",
+          "--qs-head-h",
+          "--qs-dir-fs",
           "--qs-row-r"
         ],
         "measured": {
@@ -470,15 +483,15 @@
           },
           "--qs-head-h": {
             "kitValue": 56,
-            "delta": -26,
+            "delta": 0,
             "node": "Text field outlined 高度",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-dir-fs": {
             "kitValue": 16,
-            "delta": -3,
+            "delta": 0,
             "node": "List item Headline 16",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-row-r": {
             "kitValue": 100,
@@ -489,11 +502,11 @@
         }
       },
       "tokens": {
-        "--qs-head-h": 30,
+        "--qs-head-h": 56,
         "--qs-row-h": 56,
         "--foot-h": 34,
         "--qs-ic": 20,
-        "--qs-dir-fs": 13,
+        "--qs-dir-fs": 16,
         "--qs-group-fs": 10.5,
         "--qs-foot-fs": 10.5,
         "--qs-list-pad": 8,
@@ -629,6 +642,9 @@
         "source": "design/render-audit/kit-geometry.json",
         "confirmedTokens": [
           "--qs-row-h",
+          "--qs-head-h",
+          "--qs-ic",
+          "--qs-dir-fs",
           "--qs-row-r"
         ],
         "measured": {
@@ -640,21 +656,21 @@
           },
           "--qs-head-h": {
             "kitValue": 32,
-            "delta": -6,
+            "delta": 0,
             "node": "Input Medium 高度",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-ic": {
             "kitValue": 16,
-            "delta": -1,
+            "delta": 0,
             "node": "图标框",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-dir-fs": {
             "kitValue": 14,
-            "delta": -2,
+            "delta": 0,
             "node": "图文列表行标题 14 PingFang",
-            "verdict": "custom"
+            "verdict": "kit-confirmed"
           },
           "--qs-row-r": {
             "kitValue": 0,
@@ -665,11 +681,11 @@
         }
       },
       "tokens": {
-        "--qs-head-h": 26,
+        "--qs-head-h": 32,
         "--qs-row-h": 40,
         "--foot-h": 30,
-        "--qs-ic": 15,
-        "--qs-dir-fs": 12,
+        "--qs-ic": 16,
+        "--qs-dir-fs": 14,
         "--qs-group-fs": 10,
         "--qs-foot-fs": 10.5,
         "--qs-list-pad": 0,

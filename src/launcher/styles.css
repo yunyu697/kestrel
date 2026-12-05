@@ -25,8 +25,8 @@
      `docs/design/style-preview.html`; Rust mirrors the same five values in
      `qs_metrics()` and `scripts/test-qs-geo.mjs` fails the build if they drift. */
   --qs-row-h: 40px;
-  --qs-head-h: 28px;
-  --qs-dir-fs: 12.5px;
+  --qs-head-h: 32px;
+  --qs-dir-fs: 14px;
   --qs-ic: 16px;
   --foot-h: 32px;
   --qs-list-pad: 0px;
@@ -77,8 +77,8 @@
 [data-style="apple"] {
   /* Apple HIG lane of docs/design/style-preview.html. Mirrored in Rust. */
   --qs-row-h: 40px;
-  --qs-head-h: 26px;
-  --qs-dir-fs: 13px;
+  --qs-head-h: 24px;
+  --qs-dir-fs: 15px;
   --qs-ic: 18px;
   --foot-h: 32px;
   --qs-list-pad: 6px;
@@ -145,8 +145,8 @@
 [data-style="material"] {
   /* Material 3 lane of docs/design/style-preview.html. Mirrored in Rust. */
   --qs-row-h: 56px;
-  --qs-head-h: 30px;
-  --qs-dir-fs: 13px;
+  --qs-head-h: 56px;
+  --qs-dir-fs: 16px;
   --qs-ic: 20px;
   --foot-h: 34px;
   --qs-list-pad: 8px;
@@ -217,9 +217,9 @@
   /* Ant Design lane of docs/design/style-preview.html. Mirrored in Rust;
      32 + the 10px top margin is the 42px the geometry budgets for the bar. */
   --qs-row-h: 40px;
-  --qs-head-h: 26px;
-  --qs-dir-fs: 12px;
-  --qs-ic: 15px;
+  --qs-head-h: 32px;
+  --qs-dir-fs: 14px;
+  --qs-ic: 16px;
   --foot-h: 30px;
   --qs-list-pad: 0px;
   --qs-group-fs: 10px;

@@ -60,6 +60,7 @@
 | K-49 | P2 | 合同 `standard` 仍写 DPP 1.6.5（035b26d），而 design-system 已发 1.7.0（8159c28）：新增 `tools/parity/fig/fig.mjs` 与 `.fig` 两层容器取值口径，引用旧版属规范过期 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`design-contract.json` 的 `standard` 升 1.7.0 / 824c611，`DESIGN-CONTRACT.md` 依据标准行同步；kit 几何脚本按 1.7.0 口径自检节点数（M3 87,523、Fluent 45,790 与官方基线一致），M3 行高对照改用基准档 density 0（56）而非相邻档 48 |
 | K-50 | P2 | 行高/行圆角仍是项目自有尺寸，kit 实测差额 4~10px 长期挂在 D-01 的 `custom` 里；用户裁决「向 kit 靠」后需同时改设计稿、四皮肤 CSS 与 Rust 几何 | fixed | 1.4.9 | 主干 | — | 已修（主干）：行高改 fluent 40 / apple 40 / material 56 / ant 40，行圆角改 4 / 8 / 100 / 0；`docs/design/style-preview.html`、`src/launcher/styles.css`、`src-tauri/src/win/monitor.rs` 同轮更新，重跑 `design:baseline` 与门禁 **64/64**、`test:qsgeo` 通过、`cargo test --lib` 159 passed；八组令牌升 `kit-confirmed` |
 | K-51 | P3 | 字号与圆角此前只有「设计稿实测」，kit 侧没量过：Sketch 文本样式、`.fig` 变量别名链都没解析，D-01 无法说明差额来源 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`kit-geometry.mjs` 增加文本字号探针（Sketch `MSAttributedStringFontAttribute.attributes.size`、`.fig` `fontSize`）与圆角探针（`fixedRadius` / 点圆角 / `cornerRadius`），量到 8 组字号（apple 行 15 / 组头 13、fluent 14、M3 headline 16、ant 14）与 4 组圆角；合同对照扩到 17 组，剩余 custom 为字段高与行标签字号，差额写回 D-01 | 字号未改，等用户裁决 |
+| K-52 | P2 | 组头高与行标签字号仍与 kit 差 1~26px（fluent 28/32、material 30/56、ant 26/32；字号 12.5/13/13/12 对 14/15/16/14），`kit-confirmed` 只到 9/17 | fixed | 1.4.9 | 主干 | — | 已修（主干，用户批准）：组头/路径行高改 32/24/56/32、行标签字号 14/15/16/14、ant 图标 16；设计稿 `.qhead2/.qloc/.dn/.dico`、CSS 令牌、Rust `QsMetrics` 同轮更新，`design:baseline` + `contract-tables` 重生成，门禁 64/64，17 组映射全部 `kit-confirmed`；apple 24 无 kit 同形节点，仍挂 D-01 | 组头/底栏字号仍未映射，见 D-01 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -168,6 +169,7 @@
 
 ## 变更记录
 
+- 2026-12-05 · 向 kit 靠（第二轮，用户批准）：组头高 32/24/56/32、行标签字号 14/15/16/14、ant 图标 16，设计稿 + CSS + Rust 同轮改完，门禁 64/64，17 组映射全部 `kit-confirmed` · K-52、D-01
 - 2026-12-05 · D-04 定案：保留底栏常驻目录、不加路径行，窗口高与 Rust `QsMetrics` 不动，偏离单回填批准人与日期 · D-04
 - 2026-12-05 · DPP 收口：建 `design/` 合同四件套与渲染门禁，`npm run design:verify` 进 CI，`status.mjs` 升 active；首跑 43/64 的偏差按四组令牌改掉后 **64/64**；`.fig` 改用 zstd 解块取到组件证据 · K-43、K-44、K-45、K-46、K-47
 - 2026-12-05 · kit 节点几何：`design/tools/kit-geometry.mjs` 直读四个 vendor 文件量出 12 节点 / 9 组对照，apple `--qs-ic`、ant `--qs-row-h` 升 `kit-confirmed`，D-01 原因列改写为实测差额 · K-47、K-48

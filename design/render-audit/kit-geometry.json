@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T01:55:04.634Z",
+  "generatedAt": "2026-12-05T02:10:28.313Z",
   "toolkit": "design/tools/kit-geometry.mjs",
   "standard": {
     "name": "DPP-1.0",
@@ -374,20 +374,20 @@
     {
       "skin": "fluent",
       "token": "--qs-head-h",
-      "ours": 28,
+      "ours": 32,
       "kitValue": 32,
-      "delta": -4,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "SearchBox",
       "why": "SearchBox Medium"
     },
     {
       "skin": "fluent",
       "token": "--qs-dir-fs",
-      "ours": 12.5,
+      "ours": 14,
       "kitValue": 14,
-      "delta": -1.5,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "NavNode - medium",
       "why": "NavNode 'Nav content' 文本 14"
     },
@@ -424,10 +424,10 @@
     {
       "skin": "apple",
       "token": "--qs-dir-fs",
-      "ours": 13,
+      "ours": 15,
       "kitValue": 15,
-      "delta": -2,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
       "why": "Items/Level 0 行标签 15 SF Pro Regular"
     },
@@ -454,20 +454,20 @@
     {
       "skin": "material",
       "token": "--qs-head-h",
-      "ours": 30,
+      "ours": 56,
       "kitValue": 56,
-      "delta": -26,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "Style=outlined, State=enabled, Text configurations=placeholder-text, Leading icon=false, Trailing icon=True",
       "why": "Text field outlined 高度"
     },
     {
       "skin": "material",
       "token": "--qs-dir-fs",
-      "ours": 13,
+      "ours": 16,
       "kitValue": 16,
-      "delta": -3,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "List item/List Item: 0 Density",
       "why": "List item Headline 16"
     },
@@ -494,30 +494,30 @@
     {
       "skin": "ant",
       "token": "--qs-head-h",
-      "ours": 26,
+      "ours": 32,
       "kitValue": 32,
-      "delta": -6,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "DataEntry/Input/Light/Medium-Input",
       "why": "Input Medium 高度"
     },
     {
       "skin": "ant",
       "token": "--qs-ic",
-      "ours": 15,
+      "ours": 16,
       "kitValue": 16,
-      "delta": -1,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "编组 9 → indent-outlined",
       "why": "图标框"
     },
     {
       "skin": "ant",
       "token": "--qs-dir-fs",
-      "ours": 12,
+      "ours": 14,
       "kitValue": 14,
-      "delta": -2,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "数据展示/List列表/亮色/图文列表-一行",
       "why": "图文列表行标题 14 PingFang"
     },
@@ -534,18 +534,26 @@
   ],
   "summary": {
     "compared": 17,
-    "confirmed": 9,
+    "confirmed": 17,
     "confirmedTokens": [
       "fluent:--qs-row-h",
+      "fluent:--qs-head-h",
+      "fluent:--qs-dir-fs",
       "fluent:--qs-row-r",
       "apple:--qs-row-h",
       "apple:--qs-ic",
+      "apple:--qs-dir-fs",
       "apple:--qs-row-r",
       "material:--qs-row-h",
+      "material:--qs-head-h",
+      "material:--qs-dir-fs",
       "material:--qs-row-r",
       "ant:--qs-row-h",
+      "ant:--qs-head-h",
+      "ant:--qs-ic",
+      "ant:--qs-dir-fs",
       "ant:--qs-row-r"
     ],
-    "custom": 8
+    "custom": 0
   }
 }

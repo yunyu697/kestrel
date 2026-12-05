@@ -5,30 +5,29 @@
 
 ## 当前基线状态
 
-- 定稿设计稿：`docs/design/style-preview.html`（commit `f03e437`，SHA256 `5FC0CB77…A9FDF4`），皮肤靠 `html[data-style]` 切换。
+- 定稿设计稿：`docs/design/style-preview.html`（commit `1d3ad01`，SHA256 `68935B0C…745E`），皮肤靠 `html[data-style]` 切换。
 - 合同：`design/design-contract.json` + `design/DESIGN-CONTRACT.md`（已建立，取值见合同）。
 - 门禁：`node e2e/design-audit.mjs`，当前 **64/64 通过、0 未达标、0 读不到**，退出码 0。
 - 官方 kit 缓存：**4/4 就绪**（`kits.py verify`），版本以 `D:\DesignSystem\tools\parity\kits.json` 为准。
   组件名证据见 `design/render-audit/kit-evidence.json`（Sketch 读页面/组件组；Figma `.fig` 解 zip 取
   `canvas.fig` 后按 fig-kiwi v101 分块、zstd 解压扫描节点名）。
-- **行高与行圆角已改为 kit 基准档**（2026-12-05，用户裁决「向 kit 靠」）：fluent 40 / apple 40 /
-  material 56 / ant 40，行圆角 4 / 8 / 100 / 0；设计稿、CSS 令牌、Rust `QsMetrics` 同轮改完，
-  门禁仍 64/64。这八组令牌在 `KIT-VS-CONTRACT.md` 记 `kit-confirmed`。
-- 其余数值仍取自设计稿渲染实测（`design-baseline.json`）；kit 侧 `design/tools/kit-geometry.mjs`
-  同时读节点几何、文本字号（Sketch `MSAttributedStringFontAttribute` / `.fig` `fontSize`）
-  与圆角（`fixedRadius` / `cornerRadius`），产出 `kit-geometry.json` 与逐项对比表
-  `KIT-VS-CONTRACT.md`（12 节点 / 8 组字号 / 4 组圆角 / 17 组令牌对照）。
-  完全相等的 9 组记 `kit-confirmed`（行高四皮肤、行圆角四皮肤、apple `--qs-ic`），其余仍 `custom`。
-  剩余 custom 集中在输入区高与行标签字号，是 D-01 保留的根因（见下表）。
+- **行高、行圆角、组头高、行标签字号、图标框全部对齐 kit**（2026-12-05，用户裁决「向 kit 靠」「啃」后第二轮）：
+  行高 40/40/56/40、行圆角 4/8/100/0、组头/路径行高 32/24/56/32、行标签字号 14/15/16/14、ant 图标 16；
+  设计稿、CSS 令牌、Rust `QsMetrics` 同轮改完，门禁仍 64/64。`KIT-VS-CONTRACT.md` 的 17 组映射全部
+  `kit-confirmed`（Δ=0）。
+- apple `--qs-head-h: 24` 是唯一没有 kit 节点对应的令牌：HIG kit 没有与「组头/路径行」同形的节点，
+  24 取自 HIG 控件高度档 Rg（36/28/24/20/16），按 DPP §7.2 仍记 `custom`，见 D-01。
+- 组头与底栏字号（`--qs-group-fs` / `--qs-foot-fs`）仍未映射到 kit 文本样式：HIG 组头 13 Bold、
+  菜单 13 Medium、M3 overline 12、Ant 菜单 14，都不是「组头」这一类的唯一对应物，需先定映射再改。
 
 ## 偏离条目
 
 | 编号 | 日期 | 元素 | 合同值 | 实现值 | 原因 | 批准 |
 | --- | --- | --- | --- | --- | --- | --- |
-| D-01 | 2026-12-05 | 四套皮肤 · 输入区高 / 行标签字号 / 面板与组头底栏字号（`--qs-head-h` / `--qs-dir-fs` / `--qs-group-fs` / `--qs-foot-fs` / `--radius-qs`） | 28/26/30/26；12.5/13/13/12；组头 10.5/11/10.5/10；底栏 10.5/11/10.5/10.5；圆角 8/14/20/8（见 `DESIGN-CONTRACT.md`） | 与合同一致（CSS 令牌分皮肤取值） | 行高与行圆角已按用户裁决改为 kit 基准档并升 `kit-confirmed`；剩余差额：字段高 fluent 28 vs 32、apple 26 vs HIG Rg 24（现 26 不在 36/28/24/20/16 任一档）、material 30 vs 56、ant 26 vs 32；行标签字号 12.5/13/13/12 vs 14/15/16/14。按 DPP §7.2 不从相邻档位类推；改字号需用户批准后同轮改设计稿 + 四皮肤 + 门禁 | 已批 · 用户 · 2026-12-05 |
+| D-01 | 2026-12-05 | apple · 组头/路径行高（`--qs-head-h`）+ 四皮肤组头/底栏字号（`--qs-group-fs` / `--qs-foot-fs`） | 组头高 24（HIG Rg 档）；组头 10.5/11/10.5/10；底栏 10.5/11/10.5/10.5（见 `DESIGN-CONTRACT.md`） | 与合同一致（CSS 令牌分皮肤取值） | 其余三类皮肤组头高已落到 kit 节点（fluent SearchBox 32、material Text field 56、ant Input 32）并升 `kit-confirmed`；apple 24 在 HIG kit 里无同形节点，只能取规范档位 Rg，故不参与 17 组对照、仍记 `custom`。组头/底栏字号尚未映射到 kit 文本样式（HIG 组头 13 Bold vs 菜单 13 Medium、M3 overline 12、Ant 菜单 14 各指不同层级），需先定映射再改 | 已批 · 用户 · 2026-12-05 |
 | D-02 | 2026-12-05 | 四套皮肤 · 选中行底色 | 7% / 10% / 13% / 7%（Fluent `accent 7%`、HIG `text 10%`、M3 `accent 13%`、Ant `accent 7%`） | 同合同值（`color-mix` 由主色/文字色混出） | 官方 kit 无「列表选中底色」令牌，只能按设计稿混比实现；Ant 原为 18%，本轮改为 7% 对齐设计稿 | 已批 · 用户 · 2026-12-05 |
 | D-03 | 2026-12-05 | 快速切换卡片圆角 | 8 / 14 / 20 / 8（`--radius-qs`） | 同合同值（`QS_RADII`，Rust 侧按 `cornerRadius/18` 缩放） | 弹窗是独立表面，与主窗口圆角不同源；kit 的窗口圆角不能直接套 | 已批 · 用户 · 2026-12-05 |
-| D-04 | 2026-12-05 | 当前目录的呈现位置 | 设计稿在搜索栏下渲染路径行 `.qloc`（高 26/26/28/26） | 应用空查询态不渲染路径行，当前目录显示在底栏 `.foot` | 产品既有决定（底栏常驻目录）；加路径行会让窗口高 +26~28px，需同步 Rust `QsMetrics` 与几何。裁决：保留底栏，不加路径行 | 已批 · 用户 · 2026-12-05 |
+| D-04 | 2026-12-05 | 当前目录的呈现位置 | 设计稿在搜索栏下渲染路径行 `.qloc`（高 32/24/56/32） | 应用空查询态不渲染路径行，当前目录显示在底栏 `.foot` | 产品既有决定（底栏常驻目录）；加路径行会让窗口高 +24~56px，需同步 Rust `QsMetrics` 与几何。裁决：保留底栏，不加路径行 | 已批 · 用户 · 2026-12-05 |
 
 ## 变更记录
 
@@ -40,6 +39,8 @@
 | 2026-12-05 | kit 节点几何 | D-01 | 新增 `design/tools/kit-geometry.mjs`，量出 12 节点 / 9 组对照；apple `--qs-ic` 与 ant `--qs-row-h` 升 `kit-confirmed`，D-01 原因列改写为实测差额 |
 | 2026-12-05 | 向 kit 靠 | D-01 | 行高改 40/40/56/40、行圆角改 4/8/100/0；设计稿 + CSS + Rust `QsMetrics` 同轮更新，门禁 64/64；八组令牌升 `kit-confirmed`，D-01 收窄到字段高与字号 |
 | 2026-12-05 | 啃字号/圆角 | D-01 | `kit-geometry.mjs` 增加文本字号与圆角探针（8 组字号 / 4 组圆角），合同对照扩到 17 组；字号差额登记进 D-01，未改任何字号 |
+| 2026-12-05 | 向 kit 靠（第二轮，用户批准） | D-01 | 组头高改 32/24/56/32、行标签字号改 14/15/16/14、ant 图标 16；设计稿 + CSS + Rust `QsMetrics` 同轮改完，门禁 64/64，17 组映射全部 `kit-confirmed`；D-01 收窄到 apple 24 与组头/底栏字号 |
+| 2026-12-05 | 向 kit 靠（第二轮） | D-04 | 设计稿路径行高随 `--qs-head-h` 变为 32/24/56/32；应用仍不渲染路径行，底栏方案不变 |
 
 ## 已知不在本文范围的事项
 
