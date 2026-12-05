@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-05T01:23:57.779Z",
+  "generatedAt": "2026-12-05T01:55:04.634Z",
   "toolkit": "design/tools/kit-geometry.mjs",
   "standard": {
     "name": "DPP-1.0",
-    "repoVersion": "1.7.0",
-    "commit": "824c611"
+    "repoVersion": "1.8.0",
+    "commit": "ba0dcd9"
   },
   "kits": [
     {
@@ -244,14 +244,130 @@
       "status": "ok"
     }
   ],
+  "typography": [
+    {
+      "kit": "hig",
+      "id": "rowLabel",
+      "what": "侧栏行标签（Level 0 选中）",
+      "status": "ok",
+      "node": "Title",
+      "size": 15,
+      "family": "SFPro-Regular",
+      "weight": ""
+    },
+    {
+      "kit": "hig",
+      "id": "groupHeader",
+      "what": "侧栏组头",
+      "status": "ok",
+      "node": "Title",
+      "size": 13,
+      "family": "SFPro-Bold",
+      "weight": ""
+    },
+    {
+      "kit": "hig",
+      "id": "menuLabel",
+      "what": "菜单项标签",
+      "status": "ok",
+      "node": "Submenu",
+      "size": 13,
+      "family": "SFPro-Medium",
+      "weight": ""
+    },
+    {
+      "kit": "hig",
+      "id": "searchValue",
+      "what": "搜索框文本（XL）",
+      "status": "ok",
+      "node": "Value",
+      "size": 13,
+      "family": "SFPro-Medium",
+      "weight": ""
+    },
+    {
+      "kit": "fluent",
+      "id": "navLabel",
+      "what": "导航项标签",
+      "status": "ok",
+      "node": "Nav content",
+      "size": 14,
+      "family": "Segoe UI",
+      "weight": ""
+    },
+    {
+      "kit": "material",
+      "id": "listHeadline",
+      "what": "列表行标题",
+      "status": "ok",
+      "node": "Headline",
+      "size": 16,
+      "family": "Google Sans Text",
+      "weight": ""
+    },
+    {
+      "kit": "ant",
+      "id": "listTitle",
+      "what": "列表行标题",
+      "status": "ok",
+      "node": "Ant Design Title 1",
+      "size": 14,
+      "family": "PingFangSC-Medium",
+      "weight": ""
+    },
+    {
+      "kit": "ant",
+      "id": "menuLabel",
+      "what": "横向菜单项标签",
+      "status": "ok",
+      "node": "Hover备份",
+      "size": 14,
+      "family": "PingFangSC-Regular",
+      "weight": ""
+    }
+  ],
+  "radii": [
+    {
+      "kit": "hig",
+      "id": "rowBackground",
+      "what": "选中行底",
+      "status": "ok",
+      "node": "Background",
+      "value": 8
+    },
+    {
+      "kit": "fluent",
+      "id": "navButton",
+      "what": "导航项按钮底",
+      "status": "ok",
+      "node": "Button",
+      "value": 4
+    },
+    {
+      "kit": "material",
+      "id": "navItem",
+      "what": "导航项（56 高）",
+      "status": "ok",
+      "node": "Selected=True, State=Enabled, Show icon=True",
+      "value": 100
+    },
+    {
+      "kit": "ant",
+      "id": "listRow",
+      "what": "列表行（无圆角）",
+      "status": "no-radius",
+      "node": "数据展示/List列表/亮色/图文列表-一行",
+      "value": null
+    }
+  ],
   "comparison": [
     {
       "skin": "fluent",
       "token": "--qs-row-h",
-      "ours": 44,
+      "ours": 40,
       "kitValue": 40,
-      "delta": 4,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "NavNode - medium",
       "why": "NavNode - medium（托盘导航项）"
     },
@@ -266,12 +382,32 @@
       "why": "SearchBox Medium"
     },
     {
+      "skin": "fluent",
+      "token": "--qs-dir-fs",
+      "ours": 12.5,
+      "kitValue": 14,
+      "delta": -1.5,
+      "verdict": "custom",
+      "kitNode": "NavNode - medium",
+      "why": "NavNode 'Nav content' 文本 14"
+    },
+    {
+      "skin": "fluent",
+      "token": "--qs-row-r",
+      "ours": 4,
+      "kitValue": 4,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "NavNode - medium",
+      "why": "NavNode Button 246×40 r=4"
+    },
+    {
       "skin": "apple",
       "token": "--qs-row-h",
-      "ours": 48,
+      "ours": 40,
       "kitValue": 40,
-      "delta": 8,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
       "why": "Sidebar Large 行高"
     },
@@ -286,12 +422,32 @@
       "why": "图标框"
     },
     {
+      "skin": "apple",
+      "token": "--qs-dir-fs",
+      "ours": 13,
+      "kitValue": 15,
+      "delta": -2,
+      "verdict": "custom",
+      "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
+      "why": "Items/Level 0 行标签 15 SF Pro Regular"
+    },
+    {
+      "skin": "apple",
+      "token": "--qs-row-r",
+      "ours": 8,
+      "kitValue": 8,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
+      "why": "Items/Level 0 选中行 Background r=8"
+    },
+    {
       "skin": "material",
       "token": "--qs-row-h",
-      "ours": 46,
+      "ours": 56,
       "kitValue": 56,
-      "delta": -10,
-      "verdict": "custom",
+      "delta": 0,
+      "verdict": "kit-confirmed",
       "kitNode": "List item/List Item: 0 Density",
       "why": "List item 基准档（density 0）"
     },
@@ -304,6 +460,26 @@
       "verdict": "custom",
       "kitNode": "Style=outlined, State=enabled, Text configurations=placeholder-text, Leading icon=false, Trailing icon=True",
       "why": "Text field outlined 高度"
+    },
+    {
+      "skin": "material",
+      "token": "--qs-dir-fs",
+      "ours": 13,
+      "kitValue": 16,
+      "delta": -3,
+      "verdict": "custom",
+      "kitNode": "List item/List Item: 0 Density",
+      "why": "List item Headline 16"
+    },
+    {
+      "skin": "material",
+      "token": "--qs-row-r",
+      "ours": 100,
+      "kitValue": 100,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "List item/List Item: 0 Density",
+      "why": "Building Blocks/Nav item 274×56 r=100（同为 56 高）"
     },
     {
       "skin": "ant",
@@ -334,15 +510,42 @@
       "verdict": "custom",
       "kitNode": "编组 9 → indent-outlined",
       "why": "图标框"
+    },
+    {
+      "skin": "ant",
+      "token": "--qs-dir-fs",
+      "ours": 12,
+      "kitValue": 14,
+      "delta": -2,
+      "verdict": "custom",
+      "kitNode": "数据展示/List列表/亮色/图文列表-一行",
+      "why": "图文列表行标题 14 PingFang"
+    },
+    {
+      "skin": "ant",
+      "token": "--qs-row-r",
+      "ours": 0,
+      "kitValue": 0,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "数据展示/List列表/亮色/图文列表-一行",
+      "why": "图文列表行无圆角（仅底边）"
     }
   ],
   "summary": {
-    "compared": 9,
-    "confirmed": 2,
+    "compared": 17,
+    "confirmed": 9,
     "confirmedTokens": [
+      "fluent:--qs-row-h",
+      "fluent:--qs-row-r",
+      "apple:--qs-row-h",
       "apple:--qs-ic",
-      "ant:--qs-row-h"
+      "apple:--qs-row-r",
+      "material:--qs-row-h",
+      "material:--qs-row-r",
+      "ant:--qs-row-h",
+      "ant:--qs-row-r"
     ],
-    "custom": 7
+    "custom": 8
   }
 }

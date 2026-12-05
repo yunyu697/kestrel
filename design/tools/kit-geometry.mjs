@@ -101,6 +101,7 @@ function normalizeSketch(layer, page) {
     h: round(layer.frame?.height),
     page,
     children: (layer.layers || []).map((c) => normalizeSketch(c, page)),
+    _src: layer,
   };
 }
 
@@ -136,6 +137,7 @@ function figRoots(zip) {
     children: [],
     _key: key(n.guid),
     _parent: n.parentIndex && n.parentIndex.guid ? key(n.parentIndex.guid) : "",
+    _src: n,
   }));
   for (const n of all) byKey.set(n._key, n);
   for (const n of all) {
@@ -186,6 +188,99 @@ function findDesc(node, pred) {
     if (!hit && pred(n)) hit = n;
   });
   return hit;
+}
+
+/* --------------------------------------------------- text styles & radius */
+
+const typography = [];
+const radii = [];
+
+/** Font size of a text layer: Sketch `MSAttributedStringFontAttribute`, Figma `fontSize`. */
+function fontOf(n) {
+  const s = n && n._src;
+  if (!s) return null;
+  if (typeof s.fontSize === "number" && s.fontSize > 0) {
+    return { size: round(s.fontSize), family: s.fontName ? s.fontName.family || "" : "", weight: "" };
+  }
+  const runs = (s.attributedString && s.attributedString.attributes) || [];
+  for (const run of runs) {
+    const fd = run.attributes && run.attributes.MSAttributedStringFontAttribute;
+    if (fd && fd.attributes && fd.attributes.size) {
+      return { size: round(fd.attributes.size), family: fd.attributes.name || "", weight: "" };
+    }
+  }
+  return null;
+}
+
+/** Corner radius of a shape: Sketch `fixedRadius` / point corners, Figma `cornerRadius`. */
+function radiusOf(n) {
+  const s = n && n._src;
+  if (!s) return null;
+  if (typeof s.cornerRadius === "number" && s.cornerRadius > 0) return round(s.cornerRadius);
+  if (typeof s.fixedRadius === "number" && s.fixedRadius > 0) return round(s.fixedRadius);
+  for (const pt of s.points || []) {
+    const c = pt.cornerRadius;
+    if (typeof c === "number" && c > 0) return round(c);
+    if (c && typeof c === "object" && typeof c.radius === "number" && c.radius > 0) return round(c.radius);
+  }
+  return null;
+}
+
+/** Same lookup rules as measureSketch/measureFig, but returns the node itself. */
+function pickNode(kit, roots, spec) {
+  if (kit.kind === "sketch") {
+    const scope = spec.scope
+      ? findIn(roots, (n) => spec.page.test(n.page) && spec.scope.test(n.name))
+      : null;
+    if (spec.scope && !scope) return null;
+    return scope
+      ? findDesc(scope, (n) => spec.match.test(n.name))
+      : findIn(roots, (n) => spec.page.test(n.page) && spec.match.test(n.name));
+  }
+  const nodes = findAllIn(roots, (n) => spec.types.includes(n.type) && spec.match.test(n.name));
+  return (spec.prefer ? nodes.find((n) => spec.prefer.test(n.name)) : null) || nodes[0] || null;
+}
+
+function measureTypography(kit, roots, spec) {
+  const node = pickNode(kit, roots, spec);
+  if (!node) {
+    typography.push({ kit: kit.id, id: spec.id, what: spec.what, status: "not-found" });
+    return;
+  }
+  const textNode = spec.text
+    ? findDesc(node, (n) => spec.text.test(n.name) && fontOf(n))
+    : fontOf(node)
+      ? node
+      : findDesc(node, (n) => fontOf(n));
+  const font = textNode ? fontOf(textNode) : null;
+  typography.push({
+    kit: kit.id,
+    id: spec.id,
+    what: spec.what,
+    status: font ? "ok" : "no-text",
+    node: textNode ? textNode.name : node.name,
+    size: font ? font.size : null,
+    family: font ? font.family : "",
+    weight: font ? font.weight : "",
+  });
+}
+
+function measureRadius(kit, roots, spec) {
+  const node = pickNode(kit, roots, spec);
+  if (!node) {
+    radii.push({ kit: kit.id, id: spec.id, what: spec.what, status: "not-found" });
+    return;
+  }
+  const target = spec.layer ? findDesc(node, (n) => spec.layer.test(n.name)) : node;
+  const value = target ? radiusOf(target) : null;
+  radii.push({
+    kit: kit.id,
+    id: spec.id,
+    what: spec.what,
+    status: value == null ? "no-radius" : "ok",
+    node: target ? target.name : node.name,
+    value,
+  });
 }
 
 /* --------------------------------------------------------------- measuring */
@@ -358,6 +453,93 @@ const FIG_SPECS = {
   ],
 };
 
+const TEXT_SPECS = {
+  hig: [
+    {
+      id: "rowLabel",
+      page: /Sidebars/,
+      match: /Items\/Level 0 - Selected$/,
+      what: "侧栏行标签（Level 0 选中）",
+    },
+    {
+      id: "groupHeader",
+      page: /Sidebars/,
+      match: /Sidebars\/Dark\/Large\/Header$/,
+      what: "侧栏组头",
+    },
+    {
+      id: "menuLabel",
+      page: /Menus/,
+      match: /Menu with Selection\/Items - Submenu\/1 - Idle$/,
+      text: /^Submenu$/,
+      what: "菜单项标签",
+    },
+    {
+      id: "searchValue",
+      page: /Search Fields/,
+      match: /\/5 XL\/Value \+ Disabled$/,
+      what: "搜索框文本（XL）",
+    },
+  ],
+  ant: [
+    {
+      id: "listTitle",
+      page: /组件分类-亮色/,
+      match: /图文列表-一行$/,
+      what: "列表行标题",
+    },
+    {
+      id: "menuLabel",
+      page: /组件分类-亮色/,
+      scope: /Menu导航菜单/,
+      match: /^Hover备份$/,
+      what: "横向菜单项标签",
+    },
+  ],
+};
+
+const RADIUS_SPECS = {
+  hig: [
+    {
+      id: "rowBackground",
+      page: /Sidebars/,
+      match: /Items\/Level 0 - Selected$/,
+      layer: /^Background$/,
+      what: "选中行底",
+    },
+  ],
+  fluent: [
+    {
+      id: "navButton",
+      types: ["FRAME"],
+      match: /^NavNode - medium$/,
+      layer: /^Button$/,
+      what: "导航项按钮底",
+    },
+  ],
+  material: [
+    {
+      id: "navItem",
+      types: ["SYMBOL"],
+      match: /^Selected=True, State=Enabled, Show icon=True$/,
+      what: "导航项（56 高）",
+    },
+  ],
+  ant: [
+    {
+      id: "listRow",
+      page: /组件分类-亮色/,
+      match: /图文列表-一行$/,
+      what: "列表行（无圆角）",
+    },
+  ],
+};
+
+const FIG_TEXT_SPECS = {
+  fluent: [{ id: "navLabel", types: ["TEXT"], match: /^Nav content$/, what: "导航项标签" }],
+  material: [{ id: "listHeadline", types: ["TEXT"], match: /^Headline$/, what: "列表行标题" }],
+};
+
 /* --------------------------------------------------------------------- main */
 
 const contract = JSON.parse(
@@ -379,6 +561,10 @@ for (const kit of KITS) {
     if (kit.kind === "sketch") measureSketch(kit, roots, spec);
     else measureFig(kit, roots, spec);
   }
+  for (const spec of [...(TEXT_SPECS[kit.id] || []), ...(FIG_TEXT_SPECS[kit.id] || [])]) {
+    measureTypography(kit, roots, spec);
+  }
+  for (const spec of RADIUS_SPECS[kit.id] || []) measureRadius(kit, roots, spec);
   const nodes = roots.reduce((a, p) => a + countNodes(p.nodes), 0);
   const expected = DPP_BASELINE_NODES[kit.id];
   kitMeta.push({
@@ -400,21 +586,50 @@ const SKIN_KIT = { fluent: "fluent", apple: "hig", material: "material", ant: "a
 
 /** token → the kit measurement it should be compared against. */
 const MAPPING = {
-  fluent: { "--qs-row-h": "navItem", "--qs-head-h": "searchField" },
-  apple: { "--qs-row-h": "sidebarRow", "--qs-ic": "sidebarIcon" },
-  material: { "--qs-row-h": "listItem", "--qs-head-h": "textField" },
-  ant: { "--qs-row-h": "menuItem", "--qs-head-h": "input", "--qs-ic": "menuIcon" },
+  fluent: {
+    "--qs-row-h": "navItem",
+    "--qs-head-h": "searchField",
+    "--qs-dir-fs": "navItem",
+    "--qs-row-r": "navItem",
+  },
+  apple: {
+    "--qs-row-h": "sidebarRow",
+    "--qs-ic": "sidebarIcon",
+    "--qs-dir-fs": "sidebarRow",
+    "--qs-row-r": "sidebarRow",
+  },
+  material: {
+    "--qs-row-h": "listItem",
+    "--qs-head-h": "textField",
+    "--qs-dir-fs": "listItem",
+    "--qs-row-r": "listItem",
+  },
+  ant: {
+    "--qs-row-h": "menuItem",
+    "--qs-head-h": "input",
+    "--qs-ic": "menuIcon",
+    "--qs-dir-fs": "listItem",
+    "--qs-row-r": "listItem",
+  },
 };
 
 /** kit values we compare per token, chosen from the measured family. */
 const COMPARE_VALUE = {
   "fluent.--qs-row-h": { value: 40, why: "NavNode - medium（托盘导航项）" },
   "fluent.--qs-head-h": { value: 32, why: "SearchBox Medium" },
+  "fluent.--qs-dir-fs": { value: 14, why: "NavNode 'Nav content' 文本 14" },
+  "fluent.--qs-row-r": { value: 4, why: "NavNode Button 246×40 r=4" },
   "apple.--qs-row-h": { value: 40, why: "Sidebar Large 行高" },
+  "apple.--qs-dir-fs": { value: 15, why: "Items/Level 0 行标签 15 SF Pro Regular" },
+  "apple.--qs-row-r": { value: 8, why: "Items/Level 0 选中行 Background r=8" },
   "material.--qs-row-h": { value: 56, why: "List item 基准档（density 0）" },
   "material.--qs-head-h": { value: 56, why: "Text field outlined 高度" },
+  "material.--qs-dir-fs": { value: 16, why: "List item Headline 16" },
+  "material.--qs-row-r": { value: 100, why: "Building Blocks/Nav item 274×56 r=100（同为 56 高）" },
   "ant.--qs-row-h": { value: 40, why: "菜单项 48x40 的高度" },
   "ant.--qs-head-h": { value: 32, why: "Input Medium 高度" },
+  "ant.--qs-dir-fs": { value: 14, why: "图文列表行标题 14 PingFang" },
+  "ant.--qs-row-r": { value: 0, why: "图文列表行无圆角（仅底边）" },
 };
 
 const byId = new Map(components.map((c) => [`${c.kit}.${c.id}`, c]));
@@ -452,6 +667,8 @@ const payload = {
   standard: contract.standard,
   kits: kitMeta,
   components,
+  typography,
+  radii,
   comparison,
   summary: {
     compared: comparison.length,
@@ -506,6 +723,24 @@ const lines = [
       } | ${c.icon ? `${c.icon.w}×${c.icon.h}` : "—"} | ${c.note || ""} |`,
   ),
   "",
+  "## Text styles",
+  "",
+  "| kit | probe | what | layer | size | font |",
+  "| --- | --- | --- | --- | --- | --- |",
+  ...typography.map(
+    (t) =>
+      `| ${t.kit} | ${t.id} | ${t.what} | ${t.status === "ok" ? t.node : `_${t.status}_`} | ${cell(t.size)} | ${t.family || "—"} |`,
+  ),
+  "",
+  "## Corner radius",
+  "",
+  "| kit | probe | what | layer | radius |",
+  "| --- | --- | --- | --- | --- |",
+  ...radii.map(
+    (r) =>
+      `| ${r.kit} | ${r.id} | ${r.what} | ${r.status === "ok" ? r.node : `_${r.status}_`} | ${r.status === "ok" ? r.value : "—"} |`,
+  ),
+  "",
   "## Contract tokens",
   "",
   "| skin | token | contract | kit | Δ | verdict | kit node / basis |",
@@ -519,10 +754,9 @@ const lines = [
   "",
   "## How to read this",
   "",
-  "- A `custom` verdict does **not** mean wrong. Kestrel's quick-switch tray is its own component;",
-  "  where its row is a few px off the kit's list/nav item, that gap is a project decision and must be",
-  "  registered as a deviation rather than silently re-pixeled (re-pixeling would break the design-sheet",
-  "  parity and the 64/64 gate).",
+  "- A `custom` verdict does **not** mean wrong. The four row heights and row radii were adopted from the",
+  "  kit base variants on 2026-12-05 (user decision) and now read `kit-confirmed`; what remains custom is",
+  "  the field height and the row label size, whose deltas are registered in D-01 until the user decides.",
   "- Kit values that are ranges (density / size variants) are compared against the **base** variant only",
   "  and the variant is named in the table; DPP §7.2 forbids inferring a value from an adjacent component.",
   "- M3 `List item` is compared at density 0 (56); swapping in the -2 density (48) to get a smaller delta",

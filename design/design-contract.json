@@ -4,13 +4,13 @@
   "scope": "快速切换（Quick Switch）面板",
   "standard": {
     "name": "DPP-1.0",
-    "repoVersion": "1.7.0",
-    "commit": "824c611"
+    "repoVersion": "1.8.0",
+    "commit": "ba0dcd9"
   },
   "design": {
     "file": "docs/design/style-preview.html",
-    "sha256": "238AA6D9B0DFAB36C874A70FBCDF2E12BE439F786D05040EDF97D8C544BAAD43",
-    "commit": "6935992",
+    "sha256": "5FC0CB77383F0A527462FBBF6EFE5C7F01F27A9F654D02B2DF9E191C75A9FDF4",
+    "commit": "f03e437",
     "viewport": {
       "width": 560,
       "height": "per skin (content)"
@@ -25,9 +25,18 @@
     "report": "design/render-audit/KIT-VS-CONTRACT.md",
     "method": "直接从 vendor 文件读节点几何（Sketch 页 JSON；Figma .fig 的 kiwi 树），只认完全相等的令牌为 kit-confirmed",
     "confirmed": [
+      "fluent.--qs-row-h",
+      "fluent.--qs-row-r",
+      "apple.--qs-row-h",
       "apple.--qs-ic",
-      "ant.--qs-row-h"
-    ]
+      "apple.--qs-row-r",
+      "material.--qs-row-h",
+      "material.--qs-row-r",
+      "ant.--qs-row-h",
+      "ant.--qs-row-r"
+    ],
+    "compared": 17,
+    "confirmedCount": 9
   },
   "tolerance": {
     "length": 2,
@@ -95,15 +104,40 @@
       },
       "kitGeometry": {
         "source": "design/render-audit/kit-geometry.json",
-        "confirmedTokens": [],
+        "confirmedTokens": [
+          "--qs-row-h",
+          "--qs-row-r"
+        ],
         "measured": {
-          "--qs-row-h": { "kitValue": 40, "delta": 4, "node": "NavNode - medium", "verdict": "custom" },
-          "--qs-head-h": { "kitValue": 32, "delta": -4, "node": "SearchBox (Medium)", "verdict": "custom" }
+          "--qs-row-h": {
+            "kitValue": 40,
+            "delta": 0,
+            "node": "NavNode - medium（托盘导航项）",
+            "verdict": "kit-confirmed"
+          },
+          "--qs-head-h": {
+            "kitValue": 32,
+            "delta": -4,
+            "node": "SearchBox Medium",
+            "verdict": "custom"
+          },
+          "--qs-dir-fs": {
+            "kitValue": 14,
+            "delta": -1.5,
+            "node": "NavNode 'Nav content' 文本 14",
+            "verdict": "custom"
+          },
+          "--qs-row-r": {
+            "kitValue": 4,
+            "delta": 0,
+            "node": "NavNode Button 246×40 r=4",
+            "verdict": "kit-confirmed"
+          }
         }
       },
       "tokens": {
         "--qs-head-h": 28,
-        "--qs-row-h": 44,
+        "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 16,
         "--qs-dir-fs": 12.5,
@@ -111,7 +145,7 @@
         "--qs-foot-fs": 10.5,
         "--qs-list-pad": 0,
         "--radius-qs": 8,
-        "--qs-row-r": 0
+        "--qs-row-r": 4
       },
       "elements": {
         "box": {
@@ -220,7 +254,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "行高、行圆角与图标框已按 kit 节点实测记 kit-confirmed；输入区高与字号仍为 custom，差额见 design/render-audit/KIT-VS-CONTRACT.md，不得对外称已对齐官方规范"
     },
     "apple": {
       "skinName": "HIG",
@@ -243,15 +277,41 @@
       },
       "kitGeometry": {
         "source": "design/render-audit/kit-geometry.json",
-        "confirmedTokens": ["--qs-ic"],
+        "confirmedTokens": [
+          "--qs-row-h",
+          "--qs-ic",
+          "--qs-row-r"
+        ],
         "measured": {
-          "--qs-row-h": { "kitValue": 40, "delta": 8, "node": "Sidebars/Dark/Large/L1+/Leading/Image（Large 40 / Medium 32 / Small 24）", "verdict": "custom" },
-          "--qs-ic": { "kitValue": 18, "delta": 0, "node": "Sidebars/Dark/Large/L1+/Leading/Image → Icon 18x18", "verdict": "kit-confirmed" }
+          "--qs-row-h": {
+            "kitValue": 40,
+            "delta": 0,
+            "node": "Sidebar Large 行高",
+            "verdict": "kit-confirmed"
+          },
+          "--qs-ic": {
+            "kitValue": 18,
+            "delta": 0,
+            "node": "图标框",
+            "verdict": "kit-confirmed"
+          },
+          "--qs-dir-fs": {
+            "kitValue": 15,
+            "delta": -2,
+            "node": "Items/Level 0 行标签 15 SF Pro Regular",
+            "verdict": "custom"
+          },
+          "--qs-row-r": {
+            "kitValue": 8,
+            "delta": 0,
+            "node": "Items/Level 0 选中行 Background r=8",
+            "verdict": "kit-confirmed"
+          }
         }
       },
       "tokens": {
         "--qs-head-h": 26,
-        "--qs-row-h": 48,
+        "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 18,
         "--qs-dir-fs": 13,
@@ -368,7 +428,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "行高、行圆角与图标框已按 kit 节点实测记 kit-confirmed；输入区高与字号仍为 custom，差额见 design/render-audit/KIT-VS-CONTRACT.md，不得对外称已对齐官方规范"
     },
     "material": {
       "skinName": "M3",
@@ -397,15 +457,40 @@
       },
       "kitGeometry": {
         "source": "design/render-audit/kit-geometry.json",
-        "confirmedTokens": [],
+        "confirmedTokens": [
+          "--qs-row-h",
+          "--qs-row-r"
+        ],
         "measured": {
-          "--qs-row-h": { "kitValue": 56, "delta": -10, "node": "List item/List Item: 0 Density（基准档 56；-2 48、-4 40）", "verdict": "custom" },
-          "--qs-head-h": { "kitValue": 56, "delta": -26, "node": "Text field / outlined", "verdict": "custom" }
+          "--qs-row-h": {
+            "kitValue": 56,
+            "delta": 0,
+            "node": "List item 基准档（density 0）",
+            "verdict": "kit-confirmed"
+          },
+          "--qs-head-h": {
+            "kitValue": 56,
+            "delta": -26,
+            "node": "Text field outlined 高度",
+            "verdict": "custom"
+          },
+          "--qs-dir-fs": {
+            "kitValue": 16,
+            "delta": -3,
+            "node": "List item Headline 16",
+            "verdict": "custom"
+          },
+          "--qs-row-r": {
+            "kitValue": 100,
+            "delta": 0,
+            "node": "Building Blocks/Nav item 274×56 r=100（同为 56 高）",
+            "verdict": "kit-confirmed"
+          }
         }
       },
       "tokens": {
         "--qs-head-h": 30,
-        "--qs-row-h": 46,
+        "--qs-row-h": 56,
         "--foot-h": 34,
         "--qs-ic": 20,
         "--qs-dir-fs": 13,
@@ -413,7 +498,7 @@
         "--qs-foot-fs": 10.5,
         "--qs-list-pad": 8,
         "--radius-qs": 20,
-        "--qs-row-r": 999
+        "--qs-row-r": 100
       },
       "elements": {
         "box": {
@@ -522,7 +607,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "行高、行圆角与图标框已按 kit 节点实测记 kit-confirmed；输入区高与字号仍为 custom，差额见 design/render-audit/KIT-VS-CONTRACT.md，不得对外称已对齐官方规范"
     },
     "ant": {
       "skinName": "Ant Design",
@@ -542,11 +627,41 @@
       },
       "kitGeometry": {
         "source": "design/render-audit/kit-geometry.json",
-        "confirmedTokens": ["--qs-row-h"],
+        "confirmedTokens": [
+          "--qs-row-h",
+          "--qs-row-r"
+        ],
         "measured": {
-          "--qs-row-h": { "kitValue": 40, "delta": 0, "node": "Menu导航菜单 → 编组 9（48x40 + 底边 1）", "verdict": "kit-confirmed" },
-          "--qs-head-h": { "kitValue": 32, "delta": -6, "node": "DataEntry/Input/Light/Medium-Input", "verdict": "custom" },
-          "--qs-ic": { "kitValue": 16, "delta": -1, "node": "Menu导航菜单 → 编组 9 → indent-outlined 16x16", "verdict": "custom" }
+          "--qs-row-h": {
+            "kitValue": 40,
+            "delta": 0,
+            "node": "菜单项 48x40 的高度",
+            "verdict": "kit-confirmed"
+          },
+          "--qs-head-h": {
+            "kitValue": 32,
+            "delta": -6,
+            "node": "Input Medium 高度",
+            "verdict": "custom"
+          },
+          "--qs-ic": {
+            "kitValue": 16,
+            "delta": -1,
+            "node": "图标框",
+            "verdict": "custom"
+          },
+          "--qs-dir-fs": {
+            "kitValue": 14,
+            "delta": -2,
+            "node": "图文列表行标题 14 PingFang",
+            "verdict": "custom"
+          },
+          "--qs-row-r": {
+            "kitValue": 0,
+            "delta": 0,
+            "node": "图文列表行无圆角（仅底边）",
+            "verdict": "kit-confirmed"
+          }
         }
       },
       "tokens": {
@@ -668,7 +783,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "行高、行圆角与图标框已按 kit 节点实测记 kit-confirmed；输入区高与字号仍为 custom，差额见 design/render-audit/KIT-VS-CONTRACT.md，不得对外称已对齐官方规范"
     }
   },
   "gradePolicy": "按 DPP §7.2：只有 pending-baseline 与 custom 两档，不设「kit 名称可得即算官方值」的中间档（依据 design-system tools/hig-metrics/README.md，2026-12-05）"

@@ -58,6 +58,8 @@
 | K-48 | P3 | 面板行高/字段高与官方 kit 节点几何存在系统性差额（行高差 4~10px、字段高差 4~26px），此前只有「kit 名在盘」而无逐项实测，D-01 的 `custom` 因此缺证据 | fixed | 1.4.9 | 主干 | — | 已修（主干）：9 组令牌对照落 `design/render-audit/KIT-VS-CONTRACT.md`；仅完全相等的 apple `--qs-ic` 18（Sidebar Large 图标框）与 ant `--qs-row-h` 40（菜单项 48×40）记 `kit-confirmed`，其余按 D-01 记 `custom` 并写明差额与 kit 节点名。`.fig` 解码按 DPP 1.7.0 口径自检（M3 87,523 / Fluent 45,790 节点与官方基线一致）。不改像素（会同时破坏设计稿对齐与 64/64 门禁）；门禁复跑 64/64 |
 
 | K-49 | P2 | 合同 `standard` 仍写 DPP 1.6.5（035b26d），而 design-system 已发 1.7.0（8159c28）：新增 `tools/parity/fig/fig.mjs` 与 `.fig` 两层容器取值口径，引用旧版属规范过期 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`design-contract.json` 的 `standard` 升 1.7.0 / 824c611，`DESIGN-CONTRACT.md` 依据标准行同步；kit 几何脚本按 1.7.0 口径自检节点数（M3 87,523、Fluent 45,790 与官方基线一致），M3 行高对照改用基准档 density 0（56）而非相邻档 48 |
+| K-50 | P2 | 行高/行圆角仍是项目自有尺寸，kit 实测差额 4~10px 长期挂在 D-01 的 `custom` 里；用户裁决「向 kit 靠」后需同时改设计稿、四皮肤 CSS 与 Rust 几何 | fixed | 1.4.9 | 主干 | — | 已修（主干）：行高改 fluent 40 / apple 40 / material 56 / ant 40，行圆角改 4 / 8 / 100 / 0；`docs/design/style-preview.html`、`src/launcher/styles.css`、`src-tauri/src/win/monitor.rs` 同轮更新，重跑 `design:baseline` 与门禁 **64/64**、`test:qsgeo` 通过、`cargo test --lib` 159 passed；八组令牌升 `kit-confirmed` |
+| K-51 | P3 | 字号与圆角此前只有「设计稿实测」，kit 侧没量过：Sketch 文本样式、`.fig` 变量别名链都没解析，D-01 无法说明差额来源 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`kit-geometry.mjs` 增加文本字号探针（Sketch `MSAttributedStringFontAttribute.attributes.size`、`.fig` `fontSize`）与圆角探针（`fixedRadius` / 点圆角 / `cornerRadius`），量到 8 组字号（apple 行 15 / 组头 13、fluent 14、M3 headline 16、ant 14）与 4 组圆角；合同对照扩到 17 组，剩余 custom 为字段高与行标签字号，差额写回 D-01 | 字号未改，等用户裁决 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -170,6 +172,9 @@
 - 2026-12-05 · DPP 收口：建 `design/` 合同四件套与渲染门禁，`npm run design:verify` 进 CI，`status.mjs` 升 active；首跑 43/64 的偏差按四组令牌改掉后 **64/64**；`.fig` 改用 zstd 解块取到组件证据 · K-43、K-44、K-45、K-46、K-47
 - 2026-12-05 · kit 节点几何：`design/tools/kit-geometry.mjs` 直读四个 vendor 文件量出 12 节点 / 9 组对照，apple `--qs-ic`、ant `--qs-row-h` 升 `kit-confirmed`，D-01 原因列改写为实测差额 · K-47、K-48
 - 2026-12-05 · 规范版本追平：合同 `standard` 由 DPP 1.6.5 升 1.7.0（824c611），采用官方 `.fig` 取值口径并按官方基线自检节点数；M3 行高对照改基准档 56 · K-49
+- 2026-12-05 · 向 kit 靠：四皮肤行高 40/40/56/40、行圆角 4/8/100/0，设计稿 + CSS + Rust 同轮改完，门禁 64/64、qsgeo 与 Rust 测试通过，八组令牌升 `kit-confirmed` · K-50
+- 2026-12-05 · 啃字号/圆角：kit 提取器增加文本字号与圆角探针（8 组字号 / 4 组圆角），合同对照 17 组，剩余差额写回 D-01；字号未改 · K-51
+- 2026-12-05 · DPP 1.8.0（ba0dcd9，新增 `platform=native-canvas`）追平，与 Kestrel 无关但合同版本同轮核对 · K-49
 - 2026-12-05 · 更正 K-41 记录：Ant 选中底设计稿实测为 `accent 7%`（原记 18% 系误读），已按 7% 实现 · K-41、K-44
 - 2026-12-05 · kit 迁移：Mac 上 fluent2 / m3 / ant 三套经飞书云空间中转落到本机 `D:\DesignKits`，`kits.py verify` 由 1/4 升至 4/4，sha256 与清单一致 · K-42
 - 2026-12-05 · 1.4.9 发版：快速切换第四批（组头移出滚动容器、Tab 补全）并入前三批（裸名字筛子文件夹、行预算、输入法守卫、长列表跟随高亮）· K-24、K-25、K-26、K-27、K-28、K-29、K-30、K-31、K-32、K-33、K-34、K-35、K-36

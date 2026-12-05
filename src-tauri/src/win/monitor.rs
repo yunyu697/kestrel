@@ -1051,14 +1051,14 @@ pub fn qs_metrics(style: &str) -> QsMetrics {
             bar: 58.0,
             hairline: 0.0,
             header: 26.0,
-            row: 48.0,
+            row: 40.0,
             foot: 32.0,
         },
         "material" => QsMetrics {
             bar: 52.0,
             hairline: 0.0,
             header: 30.0,
-            row: 46.0,
+            row: 56.0,
             foot: 34.0,
         },
         "ant" => QsMetrics {
@@ -1072,7 +1072,7 @@ pub fn qs_metrics(style: &str) -> QsMetrics {
             bar: 48.0,
             hairline: 1.0,
             header: 28.0,
-            row: 44.0,
+            row: 40.0,
             foot: 32.0,
         },
     }
