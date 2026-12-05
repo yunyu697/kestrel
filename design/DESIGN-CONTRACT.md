@@ -5,7 +5,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 依据标准 | DPP-1.0，design-system 仓库 1.6.5（035b26d） |
+| 依据标准 | DPP-1.0，design-system 仓库 1.7.0（824c611；含 `tools/parity/fig/fig.mjs` 的 `.fig` 取值口径） |
 | 设计稿 | `docs/design/style-preview.html`，commit `6935992`，SHA256 `238AA6D9B0DFAB36C874A70FBCDF2E12BE439F786D05040EDF97D8C544BAAD43` |
 | 对比状态 | light / 空查询 / 3 条 recents / 第 1 行选中 |
 | 数值来源 | 设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline） |
@@ -39,15 +39,16 @@
 | fluent | `--qs-row-h` | 44 | 40 | +4 | custom | NavNode - medium（small 32） |
 | fluent | `--qs-head-h` | 28 | 32 | −4 | custom | SearchBox（24/32/40 三档） |
 | apple | `--qs-row-h` | 48 | 40 | +8 | custom | Sidebar 行高 Large 40 / Medium 32 / Small 24 |
-| material | `--qs-row-h` | 46 | 48 | −2 | custom | List item −2 密度（0 → 56、−4 → 40） |
+| material | `--qs-row-h` | 46 | 56 | −10 | custom | List item 基准档 density 0（−2 → 48、−4 → 40，按 §7.2 不拿相邻档顶替） |
 | material | `--qs-head-h` | 30 | 56 | −26 | custom | Text field / outlined |
 | ant | `--qs-head-h` | 26 | 32 | −6 | custom | Input Medium |
 | ant | `--qs-ic` | 15 | 16 | −1 | custom | 编组 9 → indent-outlined 16×16 |
 
 结论：快速切换面板的行高/字段高是项目自有尺寸，只有图标框（apple）与行高（ant）落在官方节点上。
 按 DPP §7.2 不得从相邻组件类推，也不因此改像素——改像素会同时打破设计稿对齐与 64/64 门禁；
-差额统一登记为 D-01 的 `custom` 依据。完整节点清单（含尺寸变体与文件 sha256）见
-`design/render-audit/KIT-VS-CONTRACT.md`。
+差额统一登记为 D-01 的 `custom` 依据。`.fig` 解码另与 DPP 1.7.0 公布的基线对齐：
+M3 `nodeChanges` 87,523、Fluent 45,790，两者一致（脚本内置该校验，量级不对会告警）。
+完整节点清单（含尺寸变体与文件 sha256）见 `design/render-audit/KIT-VS-CONTRACT.md`。
 
 ## Fluent 2（`data-style="fluent"`）
 

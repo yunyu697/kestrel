@@ -4,8 +4,8 @@
   "scope": "快速切换（Quick Switch）面板",
   "standard": {
     "name": "DPP-1.0",
-    "repoVersion": "1.6.5",
-    "commit": "035b26d"
+    "repoVersion": "1.7.0",
+    "commit": "824c611"
   },
   "design": {
     "file": "docs/design/style-preview.html",
@@ -399,7 +399,7 @@
         "source": "design/render-audit/kit-geometry.json",
         "confirmedTokens": [],
         "measured": {
-          "--qs-row-h": { "kitValue": 48, "delta": -2, "node": "List item/List Item: -2 Density（0 → 56 / -4 → 40）", "verdict": "custom" },
+          "--qs-row-h": { "kitValue": 56, "delta": -10, "node": "List item/List Item: 0 Density（基准档 56；-2 48、-4 40）", "verdict": "custom" },
           "--qs-head-h": { "kitValue": 56, "delta": -26, "node": "Text field / outlined", "verdict": "custom" }
         }
       },

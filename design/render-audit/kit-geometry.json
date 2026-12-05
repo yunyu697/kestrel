@@ -1,6 +1,11 @@
 {
-  "generatedAt": "2026-12-05T01:18:48.724Z",
+  "generatedAt": "2026-12-05T01:23:57.779Z",
   "toolkit": "design/tools/kit-geometry.mjs",
+  "standard": {
+    "name": "DPP-1.0",
+    "repoVersion": "1.7.0",
+    "commit": "824c611"
+  },
   "kits": [
     {
       "id": "hig",
@@ -10,7 +15,11 @@
       "bytes": 115181873,
       "sha256": "f5aa2f4f319eae66b5eab0bbc0faacb10ce16656457cff528f9810d57ff1354d",
       "pages": 38,
-      "nodes": 18135
+      "nodes": 18135,
+      "crossCheck": {
+        "expected": null,
+        "verdict": "n/a"
+      }
     },
     {
       "id": "fluent",
@@ -20,7 +29,11 @@
       "bytes": 59946658,
       "sha256": "698412b1ce32e211e2304b00874fa5219bfbf6b918599f4b510c8fb77a413e1a",
       "pages": 1,
-      "nodes": 45790
+      "nodes": 45790,
+      "crossCheck": {
+        "expected": 45790,
+        "verdict": "pass"
+      }
     },
     {
       "id": "material",
@@ -30,7 +43,11 @@
       "bytes": 57363826,
       "sha256": "f846ebb4a7fb184bec44d7eea9ba65ea31506a790ddb6bf0866e61511ebd55d9",
       "pages": 1,
-      "nodes": 87523
+      "nodes": 87523,
+      "crossCheck": {
+        "expected": 87523,
+        "verdict": "pass"
+      }
     },
     {
       "id": "ant",
@@ -40,7 +57,11 @@
       "bytes": 29074721,
       "sha256": "744ba4c2bf712542cae020c9756303a2293bb6535e17c3b97aaad506b5ea0e3f",
       "pages": 6,
-      "nodes": 42368
+      "nodes": 42368,
+      "crossCheck": {
+        "expected": null,
+        "verdict": "n/a"
+      }
     }
   ],
   "components": [
@@ -138,18 +159,18 @@
     {
       "kit": "material",
       "id": "listItem",
-      "node": "List item/List Item: -2 Density",
+      "node": "List item/List Item: 0 Density",
       "page": "(fig)",
       "type": "INSTANCE",
       "w": 200,
-      "h": 48,
+      "h": 56,
       "variants": [
         "200x40",
         "200x48",
         "200x56"
       ],
       "icon": null,
-      "note": "密度档 0 → 56、-4 → 40",
+      "note": "基准 density 0 → 56；-2 → 48、-4 → 40。按 §7.2 只与基准档比，不拿相邻档顶替",
       "status": "ok"
     },
     {
@@ -268,11 +289,11 @@
       "skin": "material",
       "token": "--qs-row-h",
       "ours": 46,
-      "kitValue": 48,
-      "delta": -2,
+      "kitValue": 56,
+      "delta": -10,
       "verdict": "custom",
-      "kitNode": "List item/List Item: -2 Density",
-      "why": "List item -2 密度（最接近的一档）"
+      "kitNode": "List item/List Item: 0 Density",
+      "why": "List item 基准档（density 0）"
     },
     {
       "skin": "material",

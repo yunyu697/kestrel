@@ -13,6 +13,11 @@
  * dependency of the app: install it on demand with `npm i --no-save kiwi-schema`.
  * Everything else (zip, zstd, deflate, sha256) uses Node builtins.
  *
+ * The official tool for the same job is design-system `tools/parity/fig/fig.mjs`
+ * (DPP 1.7.0); this script exists because Kestrel's measurement set spans Sketch
+ * and .fig and needs to emit a contract-shaped comparison. Node counts are
+ * cross-checked against the DPP 1.7.0 baseline so a decode regression fails loudly.
+ *
  * Kit files are large and machine-local, so they are never committed; only the
  * measurements land in design/render-audit/.
  */
@@ -36,6 +41,9 @@ const KITS = [
   { id: "material", file: "m3/material3-design-kit.fig", kind: "fig" },
   { id: "ant", file: "ant/ant-design-resources.sketch", kind: "sketch" },
 ];
+
+/** nodeCounts published in design-system tools/parity/fig/README.md (DPP 1.7.0). */
+const DPP_BASELINE_NODES = { material: 87523, fluent: 45790 };
 
 /* ---------------------------------------------------------------- containers */
 
@@ -111,9 +119,11 @@ function figRoots(zip) {
   }
   const kiwi = require("kiwi-schema");
   const schema = kiwi.decodeBinarySchema(new Uint8Array(zlib.inflateRawSync(blocks[0])));
-  const msg = kiwi
-    .compileSchema(schema)
-    .decodeMessage(new Uint8Array(zlib.zstdDecompressSync(blocks[1])));
+  const data =
+    blocks[1].slice(0, 4).toString("hex") === "28b52ffd"
+      ? zlib.zstdDecompressSync(blocks[1])
+      : zlib.inflateRawSync(blocks[1]);
+  const msg = kiwi.compileSchema(schema).decodeMessage(new Uint8Array(data));
   const changes = msg.nodeChanges || [];
   const key = (g) => (g ? `${g.sessionID}:${g.localID}` : "");
   const byKey = new Map();
@@ -145,6 +155,12 @@ function walk(nodes, fn, depth = 0) {
     if (fn(n, depth) === false) continue;
     walk(n.children, fn, depth + 1);
   }
+}
+
+function countNodes(nodes) {
+  let n = 0;
+  walk(nodes, () => void n++);
+  return n;
 }
 
 function findIn(roots, pred) {
@@ -180,7 +196,9 @@ function record(kit, entry) {
 }
 
 function measureSketch(kit, roots, spec) {
-  const scope = spec.scope ? findIn(roots, (n) => spec.page.test(n.page) && spec.scope.test(n.name)) : null;
+  const scope = spec.scope
+    ? findIn(roots, (n) => spec.page.test(n.page) && spec.scope.test(n.name))
+    : null;
   if (spec.scope && !scope) {
     record(kit, { id: spec.id, node: spec.label, status: "scope-not-found" });
     return;
@@ -312,7 +330,7 @@ const FIG_SPECS = {
       types: ["INSTANCE"],
       match: /^SearchBox$/,
       preferSize: 32,
-      label: "SearchBox",
+      label: "SearchBox（Medium 32）",
       note: "三档实例 24 / 32 / 40",
     },
   ],
@@ -321,9 +339,9 @@ const FIG_SPECS = {
       id: "listItem",
       types: ["INSTANCE", "SYMBOL"],
       match: /List item\/List Item: -?\d+ Density/,
-      preferSize: 48,
-      label: "List item / List Item: -2 Density（48）",
-      note: "密度档 0 → 56、-4 → 40",
+      preferSize: 56,
+      label: "List item / List Item: 0 Density（基准档 56）",
+      note: "基准 density 0 → 56；-2 → 48、-4 → 40。按 §7.2 只与基准档比，不拿相邻档顶替",
     },
     {
       id: "navSegment",
@@ -361,20 +379,20 @@ for (const kit of KITS) {
     if (kit.kind === "sketch") measureSketch(kit, roots, spec);
     else measureFig(kit, roots, spec);
   }
+  const nodes = roots.reduce((a, p) => a + countNodes(p.nodes), 0);
+  const expected = DPP_BASELINE_NODES[kit.id];
   kitMeta.push({
     ...kit,
     status: "ok",
     bytes: buf.length,
     sha256: crypto.createHash("sha256").update(buf).digest("hex"),
     pages: roots.length,
-    nodes: roots.reduce((a, p) => a + countNodes(p.nodes), 0),
+    nodes,
+    crossCheck:
+      expected == null
+        ? { expected: null, verdict: "n/a" }
+        : { expected, verdict: nodes === expected ? "pass" : "fail" },
   });
-}
-
-function countNodes(nodes) {
-  let n = 0;
-  walk(nodes, () => void n++);
-  return n;
 }
 
 /** skin id → kit id (the tray's apple skin is measured against the HIG kit). */
@@ -393,7 +411,7 @@ const COMPARE_VALUE = {
   "fluent.--qs-row-h": { value: 40, why: "NavNode - medium（托盘导航项）" },
   "fluent.--qs-head-h": { value: 32, why: "SearchBox Medium" },
   "apple.--qs-row-h": { value: 40, why: "Sidebar Large 行高" },
-  "material.--qs-row-h": { value: 48, why: "List item -2 密度（最接近的一档）" },
+  "material.--qs-row-h": { value: 56, why: "List item 基准档（density 0）" },
   "material.--qs-head-h": { value: 56, why: "Text field outlined 高度" },
   "ant.--qs-row-h": { value: 40, why: "菜单项 48x40 的高度" },
   "ant.--qs-head-h": { value: 32, why: "Input Medium 高度" },
@@ -406,7 +424,9 @@ for (const [skin, tokens] of Object.entries(contract.skins)) {
   for (const [token, target] of Object.entries(MAPPING[skin] || {})) {
     const ours = tokens.tokens[token];
     const isIcon = target === "sidebarIcon" || target === "menuIcon";
-    const owner = isIcon ? byId.get(`${kit}.${target === "sidebarIcon" ? "sidebarRow" : "menuItem"}`) : byId.get(`${kit}.${target}`);
+    const owner = isIcon
+      ? byId.get(`${kit}.${target === "sidebarIcon" ? "sidebarRow" : "menuItem"}`)
+      : byId.get(`${kit}.${target}`);
     const icon = owner?.icon || null;
     const cmp = COMPARE_VALUE[`${skin}.${token}`];
     const kitValue = isIcon ? icon?.w ?? null : cmp?.value ?? null;
@@ -429,6 +449,7 @@ const confirmed = comparison.filter((c) => c.verdict === "kit-confirmed");
 const payload = {
   generatedAt: new Date().toISOString(),
   toolkit: "design/tools/kit-geometry.mjs",
+  standard: contract.standard,
   kits: kitMeta,
   components,
   comparison,
@@ -451,9 +472,11 @@ const lines = [
   "",
   "> Generated by `design/tools/kit-geometry.mjs` — do not edit by hand.",
   `> Generated at ${payload.generatedAt}`,
+  `> Standard: DPP-1.0 v${contract.standard.repoVersion} (${contract.standard.commit})`,
   "",
   "Kit values are read from the vendor files themselves (Sketch page JSON, Figma `.fig` kiwi tree).",
   "Only an exact match may be called `kit-confirmed`; everything else stays `custom` per DPP §7.2.",
+  "`.fig` decoding is cross-checked against the node counts published in `design-system/tools/parity/fig/README.md`.",
   "",
   "## Summary",
   "",
@@ -463,11 +486,13 @@ const lines = [
   "",
   "## Kits",
   "",
-  "| kit | file | status | bytes | sha256 |",
-  "| --- | --- | --- | --- | --- |",
+  "| kit | file | status | bytes | sha256 | nodeChanges | DPP baseline |",
+  "| --- | --- | --- | --- | --- | --- | --- |",
   ...kitMeta.map(
     (k) =>
-      `| ${k.id} | ${k.file} | ${k.status} | ${k.bytes ?? "—"} | ${k.sha256 ? `${k.sha256.slice(0, 12)}…` : "—"} |`,
+      `| ${k.id} | ${k.file} | ${k.status} | ${k.bytes ?? "—"} | ${k.sha256 ? `${k.sha256.slice(0, 12)}…` : "—"} | ${k.nodes ?? "—"} | ${
+        k.crossCheck ? `${cell(k.crossCheck.expected)} ${k.crossCheck.verdict}` : "—"
+      } |`,
   ),
   "",
   "## Measured nodes",
@@ -495,11 +520,13 @@ const lines = [
   "## How to read this",
   "",
   "- A `custom` verdict does **not** mean wrong. Kestrel's quick-switch tray is its own component;",
-  "  where its row is 4–8px taller than the kit's list/nav item, that gap is a project decision and",
-  "  must be registered as a deviation rather than silently re-pixeled (re-pixeling would break the",
-  "  design-sheet parity and the 64/64 gate).",
-  "- Kit values that are ranges (density / size variants) are compared against the nearest variant and",
-  "  the variant is named in the table; DPP §7.2 forbids inferring a value from an adjacent component.",
+  "  where its row is a few px off the kit's list/nav item, that gap is a project decision and must be",
+  "  registered as a deviation rather than silently re-pixeled (re-pixeling would break the design-sheet",
+  "  parity and the 64/64 gate).",
+  "- Kit values that are ranges (density / size variants) are compared against the **base** variant only",
+  "  and the variant is named in the table; DPP §7.2 forbids inferring a value from an adjacent component.",
+  "- M3 `List item` is compared at density 0 (56); swapping in the -2 density (48) to get a smaller delta",
+  "  would be exactly the kind of adjacent-node inference §7.2 rules out.",
   "",
 ];
 
@@ -508,6 +535,10 @@ console.log(
   `OK kit geometry: ${components.filter((c) => c.status === "ok").length}/${components.length} nodes measured, ` +
     `${payload.summary.confirmed}/${payload.summary.compared} tokens kit-confirmed`,
 );
+for (const k of kitMeta) {
+  if (k.crossCheck && k.crossCheck.verdict === "fail") {
+    console.log(`   WARN ${k.id}: nodeChanges ${k.nodes} != DPP baseline ${k.crossCheck.expected}`);
+  }
+}
 console.log(`   ${path.relative(REPO, OUT_JSON)}`);
 console.log(`   ${path.relative(REPO, OUT_MD)}`);
-
