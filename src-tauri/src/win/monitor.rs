@@ -1126,40 +1126,75 @@ pub fn compute_qs_geometry(
     // footer always fits, so the last row is never clipped.
     let row_px = row_h * scale;
     let chrome_px = chrome * scale;
+    let (x, y, w, h) = place_box(
+        (rect.left, rect.top, rect.right, rect.bottom),
+        wa,
+        width,
+        h_full,
+        h_min,
+        gap,
+        row_px,
+        chrome_px,
+    );
+    Some((x, y, w as u32, h as u32))
+}
+
+/// Where the box goes for one dialog rectangle, in screen pixels.
+///
+/// Split out of `compute_qs_geometry` so the edge policy can be checked without
+/// a desktop: the arithmetic here decides whether the box is glued under the
+/// dialog, flipped above it, or (as a last resort) overlapping it, and every
+/// branch has to stay inside the work area.
+///
+/// Preference order:
+///  1. below the dialog, full height
+///  2. below, shrunk to whole rows (down to one visible row)
+///  3. above the dialog, full height
+///  4. above, shrunk to whole rows (still glued to the dialog)
+///  5. only then overlap the dialog, aligned to the work-area top.
+#[allow(clippy::too_many_arguments)]
+fn place_box(
+    dlg: (i32, i32, i32, i32),
+    wa: (i32, i32, i32, i32),
+    width: i32,
+    h_full: i32,
+    h_min: i32,
+    gap: i32,
+    row_px: f64,
+    chrome_px: f64,
+) -> (i32, i32, i32, i32) {
+    let (dlg_l, dlg_t, dlg_r, dlg_b) = dlg;
+    let dlg_w = dlg_r - dlg_l;
+    // Shrinking to the exact remaining space left the footer bar sliced in
+    // half. Quantise to whole result rows instead: bar + hairline + n rows +
+    // footer always fits, so the last row is never clipped.
     let snap_rows = |avail: i32| -> i32 {
         let n = ((avail as f64 - chrome_px) / row_px).floor().max(1.0);
         (chrome_px + row_px * n) as i32
     };
-    // Bottom-center anchor.
-    let mut x = rect.left + (dlg_w - width) / 2;
+    // Bottom-center anchor, kept inside the work area on both sides.
+    let mut x = dlg_l + (dlg_w - width) / 2;
     x = x.clamp(wa.0, (wa.2 - width).max(wa.0));
 
-    // Edge policy (in order of preference):
-    //  1. below the dialog, full height
-    //  2. below, shrunk to whole rows (down to one visible row)
-    //  3. above the dialog, full height
-    //  4. above, shrunk to whole rows (still glued to the dialog)
-    //  5. only then overlap the dialog, aligned to the work-area top.
-    let y_below = rect.bottom + gap;
+    let y_below = dlg_b + gap;
     let space_below = wa.3 - y_below;
     if space_below >= h_full {
-        return Some((x, y_below, width as u32, h_full as u32));
+        return (x, y_below, width, h_full);
     }
     if space_below >= h_min {
         let h = snap_rows(space_below).min(space_below).max(h_min);
-        return Some((x, y_below, width as u32, h as u32));
+        return (x, y_below, width, h);
     }
-    let space_above = rect.top - gap - wa.1;
+    let space_above = dlg_t - gap - wa.1;
     if space_above >= h_full {
-        let y = rect.top - gap - h_full;
-        return Some((x, y, width as u32, h_full as u32));
+        return (x, dlg_t - gap - h_full, width, h_full);
     }
     if space_above >= h_min {
         let h = snap_rows(space_above).min(space_above).max(h_min);
-        return Some((x, rect.top - gap - h, width as u32, h as u32));
+        return (x, dlg_t - gap - h, width, h);
     }
     // Overlap the dialog, flush with the top of the work area.
-    Some((x, wa.1, width as u32, h_full as u32))
+    (x, wa.1, width, h_full)
 }
 
 /// Apply a computed geometry unconditionally (session start / re-attach).
@@ -1267,6 +1302,10 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // Set when the box is pulled off screen because the dialog was
         // minimised, so it can be restored together with the dialog.
         let mut hidden_for_iconic = false;
+        // Set when a modal child of the dialog (a confirmation, a rename
+        // prompt, the shell's "folder already exists" question) disabled it, so
+        // the box steps aside while the question is up and returns after.
+        let mut stepped_aside_for_modal = false;
         loop {
             std::thread::sleep(Duration::from_millis(16));
             let Some(win) = crate::ui::launcher(&app) else {
@@ -1295,6 +1334,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 last_h = Some(h);
                 hidden_since = None;
                 hidden_for_iconic = false;
+                stepped_aside_for_modal = false;
                 last = (0, 0, 0, 0);
                 last_rect = RECT {
                     left: 0,
@@ -1350,6 +1390,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             // not appear when it should" case.
             if !exists {
                 state.forget_qs_dialog(h);
+                stepped_aside_for_modal = false;
                 if hand_over_dialog(&app, &state, h).is_some() {
                     hidden_since = None;
                     hidden_for_iconic = false;
@@ -1385,6 +1426,45 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 if crate::ui::launcher_visible(&state) {
                     hidden_for_iconic = true;
                     crate::ui::hide_launcher(&app);
+                }
+                continue;
+            }
+
+            // Blocked by a modal of its own: a confirmation, a rename prompt,
+            // the shell's "folder already exists" question. Windows disables
+            // the owner for as long as that modal is up, and a disabled dialog
+            // takes nothing the box writes — leaving the box on screen
+            // promising "pick a folder" while the dialog ignores it. Step
+            // aside, keep the binding, come back once it is answered.
+            //
+            // Only a box that was actually on screen is remembered, so a box
+            // the user had already dismissed is not resurrected here.
+            if unsafe { IsWindowEnabled(h) } == 0 {
+                hidden_since = None;
+                if crate::ui::launcher_visible(&state) {
+                    crate::debug_log::qs_log(&format!(
+                        "follower: dialog {h:#x} disabled by a modal -> hide"
+                    ));
+                    stepped_aside_for_modal = true;
+                    crate::ui::hide_launcher(&app);
+                }
+                continue;
+            }
+            if stepped_aside_for_modal {
+                stepped_aside_for_modal = false;
+                last = (0, 0, 0, 0);
+                last_rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                last_rows = u32::MAX;
+                // Back under the dialog without taking the caret: the user was
+                // answering the dialog, not our box.
+                if !state.is_qs_dismissed(h) {
+                    crate::debug_log::qs_log("follower: modal closed -> box back");
+                    crate::ui::resume_quick_switch(&app, &state);
                 }
                 continue;
             }
@@ -1462,6 +1542,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     crate::debug_log::qs_log("follower: z-order re-attached above dialog");
                 }
             }
+            let qs_hwnd = win.hwnd().ok().map(|q| q.0 as isize);
 
             // Follow the dialog: only touch the window when something
             // actually changed (repeated set_size / set_position cause
@@ -1491,11 +1572,22 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             };
             if (x, y, w, hh) != last {
                 crate::debug_log::qs_log(&format!("follower: apply geom ({x},{y},{w},{hh})"));
-                if w != last.2 || hh != last.3 {
-                    let _ = win.set_size(tauri::PhysicalSize::new(w, hh));
-                }
-                if x != last.0 || y != last.1 {
-                    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                // One synchronous call, not `win.set_size` + `win.set_position`:
+                // tao posts both with `SWP_ASYNCWINDOWPOS`, so on a busy webview
+                // thread every drag frame queued another move and the box trailed
+                // the dialog. Fall back to the window setters if the raw call is
+                // refused (e.g. the window is already being destroyed).
+                let applied = match qs_hwnd {
+                    Some(q) => crate::win::set_bounds(q, x, y, w, hh),
+                    None => false,
+                };
+                if !applied {
+                    if w != last.2 || hh != last.3 {
+                        let _ = win.set_size(tauri::PhysicalSize::new(w, hh));
+                    }
+                    if x != last.0 || y != last.1 {
+                        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+                    }
                 }
                 last = (x, y, w, hh);
             }
@@ -1509,7 +1601,8 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
 mod tests {
     use super::{
         attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
-        record_follows_dialog, return_follows_shell, AttachAction, FgSource, AUTO_JUMP_ACTION,
+        place_box, record_follows_dialog, return_follows_shell, AttachAction, FgSource,
+        AUTO_JUMP_ACTION,
     };
     use crate::state::ExplorerRecord;
 
@@ -1665,5 +1758,82 @@ mod tests {
         assert!(!late_gen_is_current(A, a));
         assert!(late_gen_is_current(A, a2));
         assert!(late_gen_is_current(B, _b));
+    }
+
+    // ---- Edge placement (QS box vs. dialog and screen edges) ----
+    //
+    // Material metrics at 100%: chrome = bar 52 + hairline 0 + header 56 +
+    // foot 34 + 6 gap = 148, row = 56. Four rows = 372, one row = 204.
+    const CHROME: f64 = 148.0;
+    const ROW: f64 = 56.0;
+    const H_FULL: i32 = 372;
+    const H_MIN: i32 = 204;
+    const GAP: i32 = 6;
+    const WA: (i32, i32, i32, i32) = (0, 0, 1920, 1040);
+
+    fn place(
+        dlg: (i32, i32, i32, i32),
+        wa: (i32, i32, i32, i32),
+        width: i32,
+    ) -> (i32, i32, i32, i32) {
+        place_box(dlg, wa, width, H_FULL, H_MIN, GAP, ROW, CHROME)
+    }
+
+    #[test]
+    fn room_below_keeps_the_box_glued_under_the_dialog() {
+        let (x, y, w, h) = place((100, 100, 900, 500), WA, 600);
+        assert_eq!((y, w, h), (506, 600, H_FULL));
+        // Bottom-center, and never wider than the dialog.
+        assert_eq!(x, 100 + (800 - 600) / 2);
+    }
+
+    #[test]
+    fn tight_below_shrinks_by_whole_rows_only() {
+        // Only 334 px below the dialog: three rows fit, not the full four.
+        let (_, y, _, h) = place((100, 100, 900, 700), WA, 600);
+        assert_eq!(y, 706, "still glued under the dialog");
+        assert_eq!(h, (CHROME + 3.0 * ROW) as i32);
+        assert!(h <= WA.3 - y, "never spills past the work area");
+        assert_eq!((h - CHROME as i32) % ROW as i32, 0, "whole rows only");
+    }
+
+    #[test]
+    fn at_the_bottom_edge_the_box_flips_above_the_dialog() {
+        let (_, y, _, h) = place((100, 800, 900, 1040), WA, 600);
+        assert_eq!(h, H_FULL);
+        assert_eq!(y, 800 - GAP - H_FULL, "mirror of the gap below");
+        assert!(y >= WA.1);
+    }
+
+    #[test]
+    fn a_one_row_box_still_fits_at_the_edge() {
+        // 230 px below: less than the full box, more than one row.
+        let (_, y, _, h) = place((100, 100, 900, 804), WA, 600);
+        assert_eq!(y, 810);
+        assert_eq!(h, (CHROME + ROW) as i32);
+        assert!(y + h <= WA.3);
+    }
+
+    #[test]
+    fn with_no_room_on_either_side_it_overlaps_flush_with_the_top() {
+        // Work area barely taller than the dialog: h_full is clamped by the
+        // caller to the work-area height, and the box sits at its top.
+        let wa = (0, 0, 1920, 300);
+        let (_, y, _, h) = place_box((100, 0, 900, 300), wa, 600, 300, H_MIN, GAP, ROW, CHROME);
+        assert_eq!((y, h), (wa.1, 300));
+        assert_eq!(y + h, wa.3);
+    }
+
+    #[test]
+    fn a_dialog_near_the_right_edge_keeps_the_box_on_screen() {
+        let (x, _, w, _) = place((1500, 100, 1900, 500), WA, 600);
+        assert_eq!(x, 1920 - 600, "clamped to the work-area right edge");
+        assert_eq!(x + w, 1920);
+    }
+
+    #[test]
+    fn a_box_wider_than_the_work_area_starts_at_its_left_edge() {
+        let (x, _, w, _) = place((0, 100, 100, 500), (0, 0, 500, 1040), 500);
+        assert_eq!((x, w), (0, 500));
     }
 }

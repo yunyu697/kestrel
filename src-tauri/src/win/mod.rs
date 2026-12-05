@@ -709,6 +709,35 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
     true
 }
 
+/// Move and resize a window from another thread, *synchronously*.
+///
+/// `tao` sends every move with `SWP_ASYNCWINDOWPOS`, which queues the request on
+/// the window's own thread: while the dialog is being dragged the box then
+/// trails by however many frames the webview thread is behind, because each tick
+/// adds another queued position instead of applying it. Verified in
+/// `tao-0.38.0/src/platform_impl/windows/window.rs::set_outer_position`. The same
+/// call without the async flag is applied before it returns, so the box moves on
+/// the tick that measured the dialog.
+///
+/// Position and size go in one call: they are read from the same dialog rect, and
+/// splitting them is what let a resized box sit at the old position for a frame.
+pub fn set_bounds(hwnd: HWND, x: i32, y: i32, w: u32, h: u32) -> bool {
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    let ok = unsafe {
+        SetWindowPos(
+            hwnd,
+            0,
+            x,
+            y,
+            w as i32,
+            h as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+    ok != 0
+}
+
 /// Which handle to pass as `hWndInsertAfter` when re-placing the box, given the
 /// anchor's band and the window currently sitting above the anchor.
 ///

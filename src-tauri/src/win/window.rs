@@ -1233,6 +1233,15 @@ pub fn dialog_closing(hwnd: HWND) -> bool {
     unsafe { IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 }
 }
 
+/// True when a modal child has disabled the dialog, so it cannot take input.
+///
+/// Opening a confirmation, a rename prompt or the shell's "folder already
+/// exists" question disables the owner for as long as it is up. Writes sent to
+/// a disabled dialog are dropped, so the box must not pretend they will land.
+pub fn dialog_blocked(hwnd: HWND) -> bool {
+    unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 }
+}
+
 /// True when `fg` is the dialog itself or one of its own child windows.
 ///
 /// Accepting *any* window of the dialog's process was too loose: when the user

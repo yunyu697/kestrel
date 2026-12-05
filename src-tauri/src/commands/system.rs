@@ -187,6 +187,15 @@ pub async fn quick_switch_apply(
         return Ok(shell::open_path(&path));
     };
     if std::path::Path::new(&path).is_dir() {
+        if window::dialog_blocked(dialog) {
+            // A modal child owns the dialog right now (a confirmation, a rename
+            // prompt): it is disabled, so the folder would be written into a
+            // window that drops it. Report the miss instead of pretending.
+            crate::debug_log::qs_log(&format!(
+                "apply: dialog {dialog:#x} is blocked by a modal, not writing"
+            ));
+            return Ok(false);
+        }
         if apply_path_to_dialog(&state, dialog, &path) {
             return Ok(true);
         }

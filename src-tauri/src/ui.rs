@@ -408,7 +408,11 @@ pub fn close_launcher(app: &AppHandle, state: &Arc<AppState>) {
 }
 
 /// Put the box back under the dialog that is still bound, if any.
-fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>) {
+///
+/// `pub(crate)`: the follower also uses it to bring the box back after a modal
+/// child of the dialog closed, which needs the same no-focus-grab behaviour as
+/// the launcher round trip.
+pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>) {
     let Some(dialog) = *state.dialog.lock() else {
         return;
     };
