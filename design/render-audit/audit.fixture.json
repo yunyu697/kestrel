@@ -1,0 +1,1561 @@
+{
+  "project": "kestrel",
+  "state": "active",
+  "design": {
+    "dir": "docs/design",
+    "viewport": [
+      560,
+      330
+    ],
+    "files": {
+      "fluent": "style-preview.html",
+      "apple": "style-preview.html",
+      "material": "style-preview.html",
+      "ant": "style-preview.html"
+    }
+  },
+  "app": {
+    "dist": "dist",
+    "viewport": [
+      560,
+      330
+    ],
+    "url": "index.html"
+  },
+  "raw": {
+    "design": {
+      "fluent": {
+        "__root": {
+          "w": 560,
+          "h": 266
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 266,
+          "radius": "8px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 48,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 14px 0px 16px",
+          "gap": "10px",
+          "border": "1px"
+        },
+        "group": {
+          "x": 1,
+          "y": 81,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 1,
+          "y": 113,
+          "w": 558,
+          "h": 40,
+          "radius": "4px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 16px",
+          "gap": "10px",
+          "border": null
+        },
+        "selected": {
+          "x": 1,
+          "y": 113,
+          "w": 558,
+          "h": 40,
+          "radius": "4px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 16px",
+          "gap": "10px",
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 233,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "13px",
+          "border": null
+        },
+        "icon": {
+          "x": 17,
+          "y": 125,
+          "w": 16,
+          "h": 16,
+          "radius": "0px",
+          "font": "12px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 43,
+          "y": 116,
+          "w": 460.2,
+          "h": 19,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "apple": {
+        "__root": {
+          "w": 560,
+          "h": 260
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 260,
+          "radius": "14px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 58,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 18px",
+          "gap": "12px",
+          "border": null
+        },
+        "group": {
+          "x": 1,
+          "y": 83,
+          "w": 558,
+          "h": 24,
+          "radius": "0px",
+          "font": "11px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 20px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 7,
+          "y": 107,
+          "w": 546,
+          "h": 40,
+          "radius": "8px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 14px",
+          "gap": "11px",
+          "border": null
+        },
+        "selected": {
+          "x": 7,
+          "y": 107,
+          "w": 546,
+          "h": 40,
+          "radius": "8px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 14px",
+          "gap": "11px",
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 227,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "11px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 20px",
+          "gap": "14px",
+          "border": null
+        },
+        "icon": {
+          "x": 21,
+          "y": 118,
+          "w": 18,
+          "h": 18,
+          "radius": "0px",
+          "font": "13px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 50,
+          "y": 110,
+          "w": 446.5,
+          "h": 19,
+          "radius": "0px",
+          "font": "15px",
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "material": {
+        "__root": {
+          "w": 560,
+          "h": 368
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 368,
+          "radius": "20px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "bar": {
+          "x": 10,
+          "y": 10,
+          "w": 540,
+          "h": 44,
+          "radius": "999px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "color(srgb 0.921569 0.922236 0.923905 / 0.94)",
+          "pad": "0px 16px",
+          "gap": "11px",
+          "border": null
+        },
+        "group": {
+          "x": 0,
+          "y": 110,
+          "w": 560,
+          "h": 56,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 22px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 8,
+          "y": 166,
+          "w": 544,
+          "h": 56,
+          "radius": "100px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.13)",
+          "pad": "0px 14px",
+          "gap": "12px",
+          "border": null
+        },
+        "selected": {
+          "x": 8,
+          "y": 166,
+          "w": 544,
+          "h": 56,
+          "radius": "100px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.13)",
+          "pad": "0px 14px",
+          "gap": "12px",
+          "border": null
+        },
+        "foot": {
+          "x": 0,
+          "y": 334,
+          "w": 560,
+          "h": 34,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 22px",
+          "gap": "14px",
+          "border": null
+        },
+        "icon": {
+          "x": 22,
+          "y": 184,
+          "w": 20,
+          "h": 20,
+          "radius": "50%",
+          "font": "11px",
+          "weight": "400",
+          "bg": "color(srgb 0.927517 0.928134 0.929676 / 0.89)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 54,
+          "y": 176.5,
+          "w": 442.5,
+          "h": 20,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "ant": {
+        "__root": {
+          "w": 560,
+          "h": 268
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 268,
+          "radius": "8px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 13,
+          "y": 11,
+          "w": 534,
+          "h": 32,
+          "radius": "6px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px 11px",
+          "gap": "8px",
+          "border": "1px"
+        },
+        "group": {
+          "x": 1,
+          "y": 85,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10px",
+          "weight": "600",
+          "bg": "color(srgb 0.963137 0.963451 0.964235)",
+          "pad": "0px 14px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "row": {
+          "x": 1,
+          "y": 117,
+          "w": 558,
+          "h": 40,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 14px",
+          "gap": "10px",
+          "border": "1px"
+        },
+        "selected": {
+          "x": 1,
+          "y": 117,
+          "w": 558,
+          "h": 40,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "400",
+          "bg": "rgba(59, 107, 232, 0.07)",
+          "pad": "0px 14px",
+          "gap": "10px",
+          "border": "1px"
+        },
+        "foot": {
+          "x": 1,
+          "y": 237,
+          "w": 558,
+          "h": 30,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "color(srgb 0.972074 0.972311 0.972906 / 0.99)",
+          "pad": "0px 14px",
+          "gap": "13px",
+          "border": null
+        },
+        "icon": {
+          "x": 15,
+          "y": 128.5,
+          "w": 16,
+          "h": 16,
+          "radius": "0px",
+          "font": "11px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 41,
+          "y": 119.5,
+          "w": 464.2,
+          "h": 19,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "500",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      }
+    },
+    "app": {
+      "fluent": {
+        "__root": {
+          "w": 560,
+          "h": 266
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 266,
+          "radius": "8px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 1 1 1 / 0.991)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 48,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "group": {
+          "x": 1,
+          "y": 50,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 1,
+          "y": 82,
+          "w": 558,
+          "h": 40,
+          "radius": "4px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.07)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "selected": {
+          "x": 1,
+          "y": 82,
+          "w": 558,
+          "h": 40,
+          "radius": "4px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.07)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 233,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "16px",
+          "border": null
+        },
+        "icon": {
+          "x": 17,
+          "y": 94,
+          "w": 16,
+          "h": 16,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 45,
+          "y": 84,
+          "w": 75.2,
+          "h": 19,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "apple": {
+        "__root": {
+          "w": 560,
+          "h": 260
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 260,
+          "radius": "14px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 1 1 1 / 0.991)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 1,
+          "y": 1,
+          "w": 558,
+          "h": 58,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 18px",
+          "gap": "12px",
+          "border": null
+        },
+        "group": {
+          "x": 1,
+          "y": 59,
+          "w": 558,
+          "h": 24,
+          "radius": "0px",
+          "font": "11px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 7,
+          "y": 83,
+          "w": 546,
+          "h": 40,
+          "radius": "8px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "selected": {
+          "x": 7,
+          "y": 83,
+          "w": 546,
+          "h": 40,
+          "radius": "8px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.1)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "foot": {
+          "x": 1,
+          "y": 227,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "11px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "16px",
+          "border": null
+        },
+        "icon": {
+          "x": 23,
+          "y": 94,
+          "w": 18,
+          "h": 18,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 53,
+          "y": 84.5,
+          "w": 75.2,
+          "h": 20,
+          "radius": "0px",
+          "font": "15px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "material": {
+        "__root": {
+          "w": 560,
+          "h": 368
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 368,
+          "radius": "20px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 1 1 1 / 0.991)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "bar": {
+          "x": 10,
+          "y": 8,
+          "w": 540,
+          "h": 44,
+          "radius": "999px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.08)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "group": {
+          "x": 0,
+          "y": 52,
+          "w": 560,
+          "h": 56,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": null
+        },
+        "row": {
+          "x": 8,
+          "y": 108,
+          "w": 544,
+          "h": 56,
+          "radius": "100px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.13)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "selected": {
+          "x": 8,
+          "y": 108,
+          "w": 544,
+          "h": 56,
+          "radius": "100px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.13)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": null
+        },
+        "foot": {
+          "x": 0,
+          "y": 334,
+          "w": 560,
+          "h": 34,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "16px",
+          "border": null
+        },
+        "icon": {
+          "x": 29,
+          "y": 126,
+          "w": 20,
+          "h": 20,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 66,
+          "y": 117,
+          "w": 75.2,
+          "h": 21,
+          "radius": "0px",
+          "font": "16px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      },
+      "ant": {
+        "__root": {
+          "w": 560,
+          "h": 268
+        },
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 560,
+          "h": 268,
+          "radius": "8px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 1 1 1 / 0.991)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "bar": {
+          "x": 13,
+          "y": 11,
+          "w": 534,
+          "h": 32,
+          "radius": "6px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgb(255, 255, 255)",
+          "pad": "0px 10px",
+          "gap": "12px",
+          "border": "1px"
+        },
+        "group": {
+          "x": 1,
+          "y": 44,
+          "w": 558,
+          "h": 32,
+          "radius": "0px",
+          "font": "10px",
+          "weight": "600",
+          "bg": "color(srgb 0.0784314 0.0862745 0.105882 / 0.04)",
+          "pad": "0px 16px",
+          "gap": "normal",
+          "border": "1px"
+        },
+        "row": {
+          "x": 1,
+          "y": 76,
+          "w": 558,
+          "h": 40,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.07)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": "1px"
+        },
+        "selected": {
+          "x": 1,
+          "y": 76,
+          "w": 558,
+          "h": 40,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "color(srgb 0.231373 0.419608 0.909804 / 0.07)",
+          "pad": "0px 16px",
+          "gap": "12px",
+          "border": "1px"
+        },
+        "foot": {
+          "x": 1,
+          "y": 237,
+          "w": 558,
+          "h": 30,
+          "radius": "0px",
+          "font": "10.5px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px 16px",
+          "gap": "16px",
+          "border": null
+        },
+        "icon": {
+          "x": 17,
+          "y": 87.5,
+          "w": 16,
+          "h": 16,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "400",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        },
+        "name": {
+          "x": 45,
+          "y": 77.5,
+          "w": 75.2,
+          "h": 19,
+          "radius": "0px",
+          "font": "14px",
+          "weight": "600",
+          "bg": "rgba(0, 0, 0, 0)",
+          "pad": "0px",
+          "gap": "normal",
+          "border": null
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "skin": "fluent",
+      "el": "box",
+      "field": "w",
+      "design": 560,
+      "app": 560,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "box",
+      "field": "h",
+      "design": 266,
+      "app": 266,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "bar",
+      "field": "h",
+      "design": 48,
+      "app": 48,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "group",
+      "field": "h",
+      "design": 32,
+      "app": 32,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "row",
+      "field": "h",
+      "design": 40,
+      "app": 40,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "row",
+      "field": "x",
+      "design": 1,
+      "app": 1,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "row",
+      "field": "w",
+      "design": 558,
+      "app": 558,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "foot",
+      "field": "h",
+      "design": 32,
+      "app": 32,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "icon",
+      "field": "w",
+      "design": 16,
+      "app": 16,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "icon",
+      "field": "h",
+      "design": 16,
+      "app": 16,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "name",
+      "field": "font",
+      "design": 14,
+      "app": 14,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "group",
+      "field": "font",
+      "design": 10.5,
+      "app": 10.5,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "foot",
+      "field": "font",
+      "design": 10.5,
+      "app": 10.5,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "box",
+      "field": "radius",
+      "design": 8,
+      "app": 8,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "row",
+      "field": "radius",
+      "design": 4,
+      "app": 4,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "fluent",
+      "el": "selected",
+      "field": "bg",
+      "design": "rgb(241,245,253)",
+      "app": "rgb(241,245,253)",
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "box",
+      "field": "w",
+      "design": 560,
+      "app": 560,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "box",
+      "field": "h",
+      "design": 260,
+      "app": 260,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "bar",
+      "field": "h",
+      "design": 58,
+      "app": 58,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "group",
+      "field": "h",
+      "design": 24,
+      "app": 24,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "row",
+      "field": "h",
+      "design": 40,
+      "app": 40,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "row",
+      "field": "x",
+      "design": 7,
+      "app": 7,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "row",
+      "field": "w",
+      "design": 546,
+      "app": 546,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "foot",
+      "field": "h",
+      "design": 32,
+      "app": 32,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "icon",
+      "field": "w",
+      "design": 18,
+      "app": 18,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "icon",
+      "field": "h",
+      "design": 18,
+      "app": 18,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "name",
+      "field": "font",
+      "design": 15,
+      "app": 15,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "group",
+      "field": "font",
+      "design": 11,
+      "app": 11,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "foot",
+      "field": "font",
+      "design": 11,
+      "app": 11,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "box",
+      "field": "radius",
+      "design": 14,
+      "app": 14,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "row",
+      "field": "radius",
+      "design": 8,
+      "app": 8,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "apple",
+      "el": "selected",
+      "field": "bg",
+      "design": "rgb(232,232,232)",
+      "app": "rgb(232,232,232)",
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "box",
+      "field": "w",
+      "design": 560,
+      "app": 560,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "box",
+      "field": "h",
+      "design": 368,
+      "app": 368,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "bar",
+      "field": "h",
+      "design": 44,
+      "app": 44,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "group",
+      "field": "h",
+      "design": 56,
+      "app": 56,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "row",
+      "field": "h",
+      "design": 56,
+      "app": 56,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "row",
+      "field": "x",
+      "design": 8,
+      "app": 8,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "row",
+      "field": "w",
+      "design": 544,
+      "app": 544,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "foot",
+      "field": "h",
+      "design": 34,
+      "app": 34,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "icon",
+      "field": "w",
+      "design": 20,
+      "app": 20,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "icon",
+      "field": "h",
+      "design": 20,
+      "app": 20,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "name",
+      "field": "font",
+      "design": 16,
+      "app": 16,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "group",
+      "field": "font",
+      "design": 10.5,
+      "app": 10.5,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "foot",
+      "field": "font",
+      "design": 10.5,
+      "app": 10.5,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "box",
+      "field": "radius",
+      "design": 20,
+      "app": 20,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "row",
+      "field": "radius",
+      "design": 100,
+      "app": 100,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "material",
+      "el": "selected",
+      "field": "bg",
+      "design": "rgb(230,236,252)",
+      "app": "rgb(230,236,252)",
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "box",
+      "field": "w",
+      "design": 560,
+      "app": 560,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "box",
+      "field": "h",
+      "design": 268,
+      "app": 268,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "bar",
+      "field": "h",
+      "design": 32,
+      "app": 32,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "group",
+      "field": "h",
+      "design": 32,
+      "app": 32,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "row",
+      "field": "h",
+      "design": 40,
+      "app": 40,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "row",
+      "field": "x",
+      "design": 1,
+      "app": 1,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "row",
+      "field": "w",
+      "design": 558,
+      "app": 558,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "foot",
+      "field": "h",
+      "design": 30,
+      "app": 30,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "icon",
+      "field": "w",
+      "design": 16,
+      "app": 16,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "icon",
+      "field": "h",
+      "design": 16,
+      "app": 16,
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "name",
+      "field": "font",
+      "design": 14,
+      "app": 14,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "group",
+      "field": "font",
+      "design": 10,
+      "app": 10,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "foot",
+      "field": "font",
+      "design": 10.5,
+      "app": 10.5,
+      "diff": 0,
+      "tol": 0.1,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "box",
+      "field": "radius",
+      "design": 8,
+      "app": 8,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "row",
+      "field": "radius",
+      "design": 0,
+      "app": 0,
+      "diff": 0,
+      "tol": 0.5,
+      "ok": true
+    },
+    {
+      "skin": "ant",
+      "el": "selected",
+      "field": "bg",
+      "design": "rgb(241,245,253)",
+      "app": "rgb(241,245,253)",
+      "diff": 0,
+      "tol": 2,
+      "ok": true
+    }
+  ],
+  "problems": [],
+  "summary": {
+    "passed": 64,
+    "total": 64,
+    "failed": 0,
+    "ok": true
+  },
+  "generatedAt": "2026-12-05T05:09:17.245Z"
+}

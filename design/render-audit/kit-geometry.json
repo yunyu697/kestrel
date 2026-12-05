@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T02:10:28.313Z",
+  "generatedAt": "2026-12-05T05:05:38.774Z",
   "toolkit": "design/tools/kit-geometry.mjs",
   "standard": {
     "name": "DPP-1.0",
@@ -157,6 +157,23 @@
       "status": "ok"
     },
     {
+      "kit": "fluent",
+      "id": "sectionHeader",
+      "node": "Section header",
+      "page": "(fig)",
+      "type": "SYMBOL",
+      "w": 240,
+      "h": 32,
+      "variants": [
+        "240x32",
+        "332x32",
+        "372x32"
+      ],
+      "icon": null,
+      "note": "组头同形节点：SYMBOL 240×32 + 332/372 宽 INSTANCE，文本 12/16",
+      "status": "ok"
+    },
+    {
       "kit": "material",
       "id": "listItem",
       "node": "List item/List Item: 0 Density",
@@ -201,6 +218,21 @@
       ],
       "icon": null,
       "note": "",
+      "status": "ok"
+    },
+    {
+      "kit": "material",
+      "id": "sectionHeader",
+      "node": "Building Blocks / Section header",
+      "page": "(fig)",
+      "type": "SYMBOL",
+      "w": 616,
+      "h": 56,
+      "variants": [
+        "616x56"
+      ],
+      "icon": null,
+      "note": "组头同形节点：SYMBOL 616×56 r=100，INSTANCE 336×56，文本 12/16",
       "status": "ok"
     },
     {
@@ -378,8 +410,8 @@
       "kitValue": 32,
       "delta": 0,
       "verdict": "kit-confirmed",
-      "kitNode": "SearchBox",
-      "why": "SearchBox Medium"
+      "kitNode": "Section header",
+      "why": "Section header 240×32（组头同形节点）"
     },
     {
       "skin": "fluent",
@@ -458,8 +490,8 @@
       "kitValue": 56,
       "delta": 0,
       "verdict": "kit-confirmed",
-      "kitNode": "Style=outlined, State=enabled, Text configurations=placeholder-text, Leading icon=false, Trailing icon=True",
-      "why": "Text field outlined 高度"
+      "kitNode": "Building Blocks / Section header",
+      "why": "Building Blocks / Section header 616×56（组头同形节点）"
     },
     {
       "skin": "material",
@@ -493,16 +525,6 @@
     },
     {
       "skin": "ant",
-      "token": "--qs-head-h",
-      "ours": 32,
-      "kitValue": 32,
-      "delta": 0,
-      "verdict": "kit-confirmed",
-      "kitNode": "DataEntry/Input/Light/Medium-Input",
-      "why": "Input Medium 高度"
-    },
-    {
-      "skin": "ant",
       "token": "--qs-ic",
       "ours": 16,
       "kitValue": 16,
@@ -533,8 +555,8 @@
     }
   ],
   "summary": {
-    "compared": 17,
-    "confirmed": 17,
+    "compared": 16,
+    "confirmed": 16,
     "confirmedTokens": [
       "fluent:--qs-row-h",
       "fluent:--qs-head-h",
@@ -549,7 +571,6 @@
       "material:--qs-dir-fs",
       "material:--qs-row-r",
       "ant:--qs-row-h",
-      "ant:--qs-head-h",
       "ant:--qs-ic",
       "ant:--qs-dir-fs",
       "ant:--qs-row-r"

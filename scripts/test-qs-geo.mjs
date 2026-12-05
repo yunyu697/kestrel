@@ -20,7 +20,14 @@ const theme = read("../src/shared/theme.ts");
 const monitor = read("../src-tauri/src/win/monitor.rs");
 
 const SKINS = ["fluent", "apple", "material", "ant"];
-const TOKENS = ["--qs-row-h", "--qs-head-h", "--qs-dir-fs", "--qs-ic", "--foot-h"];
+const TOKENS = [
+  "--qs-row-h",
+  "--qs-head-h",
+  "--qs-input-h",
+  "--qs-dir-fs",
+  "--qs-ic",
+  "--foot-h",
+];
 
 const block = (src, selector) => {
   const i = src.indexOf(selector);
@@ -48,12 +55,18 @@ const rows = new Set(SKINS.map((s) => css[s]["--qs-row-h"]));
 assert.ok(rows.size > 1, `四套皮肤的 Quick Switch 行高相同（${[...rows]}），等于抹平皮肤`);
 
 // ---- 2. bar height and top margin, per skin ----
+// The bar's own height is the skin's `--qs-input-h`; the budget Rust needs is
+// that height plus the top margin (material and Ant float the field).
 const bar = {};
 for (const skin of SKINS) {
   const own = block(styles, `[data-style="${skin}"] .shell[data-qs="true"] .bar {`);
-  const h = px(own, "height");
   const margin = /margin\s*:\s*([\d.]+)px/.exec(own);
-  bar[skin] = h + (margin ? Number(margin[1]) : 0);
+  assert.match(
+    own,
+    /height:\s*var\(--qs-input-h\)/,
+    `${skin} 的 Quick Switch 搜索栏没有走 --qs-input-h 令牌`,
+  );
+  bar[skin] = css[skin]["--qs-input-h"] + (margin ? Number(margin[1]) : 0);
 }
 
 // Apple and Material hide the divider under the bar; Fluent and Ant draw it.
@@ -110,6 +123,11 @@ for (const [selector, text] of Object.entries(shared)) {
     `${selector} 的 height 写死在共用层：${height[1].trim()}`,
   );
 }
+assert.match(
+  launcher,
+  /\n\.bar \{[^}]*height:\s*var\(--qs-input-h, 58px\)/s,
+  "共用层 .bar 的高度必须回落到 --qs-input-h，而不是写死像素",
+);
 assert.match(
   block(launcher, ".qs-dir .n {"),
   /font-size:\s*var\(--qs-dir-fs\)/,

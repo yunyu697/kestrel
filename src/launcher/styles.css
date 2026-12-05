@@ -26,6 +26,7 @@
      `qs_metrics()` and `scripts/test-qs-geo.mjs` fails the build if they drift. */
   --qs-row-h: 40px;
   --qs-head-h: 32px;
+  --qs-input-h: 48px;
   --qs-dir-fs: 14px;
   --qs-ic: 16px;
   --foot-h: 32px;
@@ -39,7 +40,7 @@
 }
 /* 48 = the Quick Switch bar in the design draft; the launcher keeps 58. */
 [data-style="fluent"] .shell[data-qs="true"] .bar {
-  height: 48px;
+  height: var(--qs-input-h);
 }
 [data-style="fluent"] .shell .bar input {
   font-size: var(--fs-search);
@@ -78,6 +79,7 @@
   /* Apple HIG lane of docs/design/style-preview.html. Mirrored in Rust. */
   --qs-row-h: 40px;
   --qs-head-h: 24px;
+  --qs-input-h: 58px;
   --qs-dir-fs: 15px;
   --qs-ic: 18px;
   --foot-h: 32px;
@@ -91,7 +93,7 @@
   padding: 0 20px;
 }
 [data-style="apple"] .shell[data-qs="true"] .bar {
-  height: 58px;
+  height: var(--qs-input-h);
   padding: 0 18px;
 }
 [data-style="apple"] .bar input {
@@ -146,6 +148,7 @@
   /* Material 3 lane of docs/design/style-preview.html. Mirrored in Rust. */
   --qs-row-h: 56px;
   --qs-head-h: 56px;
+  --qs-input-h: 44px;
   --qs-dir-fs: 16px;
   --qs-ic: 20px;
   --foot-h: 34px;
@@ -162,7 +165,7 @@
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 [data-style="material"] .shell[data-qs="true"] .bar {
-  height: 44px;
+  height: var(--qs-input-h);
   margin: 8px 10px 0;
   padding: 0 16px;
   border-radius: 999px;
@@ -218,6 +221,7 @@
      32 + the 10px top margin is the 42px the geometry budgets for the bar. */
   --qs-row-h: 40px;
   --qs-head-h: 32px;
+  --qs-input-h: 32px;
   --qs-dir-fs: 14px;
   --qs-ic: 16px;
   --foot-h: 30px;
@@ -235,7 +239,7 @@
   background: var(--bg);
 }
 [data-style="ant"] .shell[data-qs="true"] .bar {
-  height: 32px;
+  height: var(--qs-input-h);
   margin: 10px 12px 0;
   padding: 0 10px;
   border: 1px solid var(--border-strong);

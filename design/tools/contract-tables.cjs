@@ -24,6 +24,7 @@ const ELEMENTS = [
 
 const TOKENS = [
   "--qs-head-h",
+  "--qs-input-h",
   "--qs-row-h",
   "--foot-h",
   "--qs-ic",

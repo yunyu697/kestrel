@@ -53,7 +53,9 @@
   align-items: center;
   gap: var(--sp-3);
   padding: 0 var(--sp-4);
-  height: 58px;
+  /* 58 = the launcher field; each skin's Quick Switch bar overrides it via
+     `--qs-input-h` so the shared layer carries no density number (DPP §7.1). */
+  height: var(--qs-input-h, 58px);
   flex: none;
   position: relative;
 }

@@ -4,8 +4,8 @@
   "scope": "快速切换（Quick Switch）面板",
   "standard": {
     "name": "DPP-1.0",
-    "repoVersion": "1.8.0",
-    "commit": "ba0dcd9"
+    "repoVersion": "1.9.1",
+    "commit": "da463df"
   },
   "design": {
     "file": "docs/design/style-preview.html",
@@ -17,7 +17,7 @@
     },
     "state": "light / 空查询 / 3 条 recents / 第 1 行选中"
   },
-  "valueSource": "kit 节点实测：design/render-audit/kit-geometry.json（行高、行圆角、目录行字号、图标框直接取自 .sketch / .fig 节点属性）；设计稿渲染基线 design/render-audit/design-baseline.json 只用于门禁比对",
+  "valueSource": "kit 节点实测：design/render-audit/kit-geometry.json（行高、行圆角、目录行字号、图标框、组头高直接取自 .sketch / .fig 节点属性）；`--qs-input-h` 取自设计稿 docs/design/style-preview.html 的搜索栏实测（kit 无同形的复合输入行节点）；设计稿渲染基线 design/render-audit/design-baseline.json 只用于门禁比对",
   "componentSource": "官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\\DesignSystem\\tools\\parity\\kits.json",
   "kitGeometry": {
     "tool": "design/tools/kit-geometry.mjs",
@@ -38,13 +38,16 @@
       "material.--qs-dir-fs",
       "material.--qs-row-r",
       "ant.--qs-row-h",
-      "ant.--qs-head-h",
       "ant.--qs-ic",
       "ant.--qs-dir-fs",
       "ant.--qs-row-r"
     ],
-    "compared": 17,
-    "confirmedCount": 17
+    "compared": 16,
+    "confirmedCount": 16,
+    "custom": [
+      "apple.--qs-head-h（HIG Rg 档 24，无同形组头节点）",
+      "ant.--qs-head-h（kit 的 32 节点是 Input Medium，不是组头，不得借用）"
+    ]
   },
   "tolerance": {
     "length": 2,
@@ -128,7 +131,7 @@
           "--qs-head-h": {
             "kitValue": 32,
             "delta": 0,
-            "node": "SearchBox Medium",
+            "node": "Section header 240×32（组头同形节点）",
             "verdict": "kit-confirmed"
           },
           "--qs-dir-fs": {
@@ -147,6 +150,7 @@
       },
       "tokens": {
         "--qs-head-h": 32,
+        "--qs-input-h": 48,
         "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 16,
@@ -322,6 +326,7 @@
       },
       "tokens": {
         "--qs-head-h": 24,
+        "--qs-input-h": 58,
         "--qs-row-h": 40,
         "--foot-h": 32,
         "--qs-ic": 18,
@@ -484,7 +489,7 @@
           "--qs-head-h": {
             "kitValue": 56,
             "delta": 0,
-            "node": "Text field outlined 高度",
+            "node": "Building Blocks / Section header 616×56（组头同形节点）",
             "verdict": "kit-confirmed"
           },
           "--qs-dir-fs": {
@@ -503,6 +508,7 @@
       },
       "tokens": {
         "--qs-head-h": 56,
+        "--qs-input-h": 44,
         "--qs-row-h": 56,
         "--foot-h": 34,
         "--qs-ic": 20,
@@ -642,7 +648,6 @@
         "source": "design/render-audit/kit-geometry.json",
         "confirmedTokens": [
           "--qs-row-h",
-          "--qs-head-h",
           "--qs-ic",
           "--qs-dir-fs",
           "--qs-row-r"
@@ -652,12 +657,6 @@
             "kitValue": 40,
             "delta": 0,
             "node": "菜单项 48x40 的高度",
-            "verdict": "kit-confirmed"
-          },
-          "--qs-head-h": {
-            "kitValue": 32,
-            "delta": 0,
-            "node": "Input Medium 高度",
             "verdict": "kit-confirmed"
           },
           "--qs-ic": {
@@ -682,6 +681,7 @@
       },
       "tokens": {
         "--qs-head-h": 32,
+        "--qs-input-h": 32,
         "--qs-row-h": 40,
         "--foot-h": 30,
         "--qs-ic": 16,

@@ -9,6 +9,10 @@
 // Usage:
 //   node e2e/design-audit.mjs            # judge, write audit.json/audit.md
 //   node e2e/design-audit.mjs --baseline # dump design values only
+//   node e2e/design-audit.mjs --fixture  # force the committed settings snapshot
+//                                        # (exercises the CI branch on a dev box;
+//                                        #  writes audit.fixture.* so it cannot
+//                                        #  overwrite the real-profile run)
 //
 // Exit: 0 pass, 1 any mismatch, 2 config/browser/element failure.
 
@@ -27,6 +31,7 @@ const SKINS = ["fluent", "apple", "material", "ant"];
 const HTTP_PORT = 5347;
 const CDP_PORT = 9377;
 const BASELINE_ONLY = process.argv.includes("--baseline");
+const FORCE_FIXTURE = process.argv.includes("--fixture");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -148,13 +153,18 @@ const measureExpr = (rootSel, sel) => `
 
 // Real settings on a dev box keep the audit honest about the user's own toggles;
 // on CI there is no app profile, so fall back to the committed default snapshot.
+// `--fixture` skips the profile on purpose so the CI branch is exercised here too.
 const settingsPath = path.join(process.env.APPDATA ?? "", "com.kestrel.launcher", "settings.json");
 const fallbackSettingsPath = new URL("./fixtures/settings.ci.json", import.meta.url);
 let baseSettings;
-try {
-  baseSettings = JSON.parse(await readFile(settingsPath, "utf8"));
-} catch {
+if (FORCE_FIXTURE) {
   baseSettings = JSON.parse(await readFile(fallbackSettingsPath, "utf8"));
+} else {
+  try {
+    baseSettings = JSON.parse(await readFile(settingsPath, "utf8"));
+  } catch {
+    baseSettings = JSON.parse(await readFile(fallbackSettingsPath, "utf8"));
+  }
 }
 baseSettings.theme = "light";
 baseSettings.qsVisibleRows = 3;
@@ -259,6 +269,7 @@ edge.kill();
 designServer.close(); appServer.close();
 
 const outDir = path.join(ROOT, "design", "render-audit");
+const OUT_STEM = FORCE_FIXTURE ? "audit.fixture" : "audit";
 mkdirSync(outDir, { recursive: true });
 
 if (BASELINE_ONLY) {
@@ -353,7 +364,7 @@ const passed = rows.length - failed.length;
 const ok = failed.length === 0 && problems.length === 0;
 
 writeFileSync(
-  path.join(outDir, "audit.json"),
+  path.join(outDir, `${OUT_STEM}.json`),
   JSON.stringify(
     {
       project: CONFIG.project,
@@ -377,6 +388,7 @@ const md = [
   "",
   `- 结果：**${ok ? "通过" : "未通过"}** — ${passed}/${rows.length} 项通过，${failed.length} 项未达标，${problems.length} 项读不到`,
   `- 基准：\`${CONFIG.design.dir}\` × ${SKINS.join(" / ")}（设计视口 ${CONFIG.design.viewport.join("×")}；应用视口 ${CONFIG.app.viewport.join("×")}）`,
+  `- 设置来源：${FORCE_FIXTURE ? "`--fixture` 强制用 \`e2e/fixtures/settings.ci.json\`（CI 分支）" : "本机设置存档，缺失时回落 `e2e/fixtures/settings.ci.json`"}`,
   `- 生成时间：${new Date().toISOString()}`,
   "",
   "| 皮肤 | 元素 | 项 | 应用值 | 设计值 | 差值 | 容差 | 结论 |",
@@ -393,8 +405,10 @@ if (problems.length) {
   md.push("## 读不到的项", "", ...problems.map((p) => `- ${JSON.stringify(p)}`), "");
 }
 md.push("## 允许例外", "", "见 `design/DEVIATIONS.md`；未列入的差异一律按未达标处理。", "");
-writeFileSync(path.join(outDir, "audit.md"), md.join("\n"));
+writeFileSync(path.join(outDir, `${OUT_STEM}.md`), md.join("\n"));
 
-console.log(`design-audit: ${passed}/${rows.length} pass, ${failed.length} failed, ${problems.length} unreadable`);
+console.log(
+  `design-audit${FORCE_FIXTURE ? " (fixture)" : ""}: ${passed}/${rows.length} pass, ${failed.length} failed, ${problems.length} unreadable`,
+);
 for (const r of failed.slice(0, 12)) console.log(`  FAIL ${r.skin} ${r.el}.${r.field} app=${r.app} design=${r.design} diff=${r.diff}`);
 process.exit(ok ? 0 : failed.length ? 1 : 2);

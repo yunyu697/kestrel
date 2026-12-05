@@ -5,7 +5,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 依据标准 | DPP-1.0，design-system 仓库 1.8.0（ba0dcd9；含 `tools/parity/fig/fig.mjs` 的 `.fig` 取值口径） |
+| 依据标准 | DPP-1.0，design-system 仓库 1.9.1（da463df；含 `tools/parity/fig/fig.mjs` 的 `.fig` 取值口径、§7.4 屏幕空间预算） |
 | 设计稿 | `docs/design/style-preview.html`，commit `f03e437`，SHA256 `5FC0CB77383F0A527462FBBF6EFE5C7F01F27A9F654D02B2DF9E191C75A9FDF4` |
 | 对比状态 | light / 空查询 / 3 条 recents / 第 1 行选中 |
 | 数值来源 | 设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline） |
@@ -13,7 +13,7 @@
 | kit 几何实测 | design/tools/kit-geometry.mjs → design/render-audit/kit-geometry.json；逐项对比表 design/render-audit/KIT-VS-CONTRACT.md |
 | 容差 | 长度 2px / 圆角 0.5px / 颜色 2（通道差 0–255） |
 | 门禁 | `node e2e/design-audit.mjs`（退出码 0 通过 / 1 未达标 / 2 读不到） |
-| 数值分级 | `custom`（四套皮肤同一档）。按 DPP §7.2 只有 `pending-baseline` 与 `custom` 两档，不存在「kit 名字拿到了就算官方值」的中间态。本轮已从 kit 读出节点几何、字号与圆角并逐项比对：17 组映射全部精确相等，单独记 `kit-confirmed`（行高、行圆角、组头高、行标签字号、图标框）；apple `--qs-head-h: 24` 无对应 kit 节点（取自 HIG 档位 Rg），仍属 `custom`。依据见 `D:\DesignSystem\tools\hig-metrics\README.md` |
+| 数值分级 | `custom`（四套皮肤同一档）。按 DPP §7.2 只有 `pending-baseline` 与 `custom` 两档，不存在「kit 名字拿到了就算官方值」的中间态。本轮已从 kit 读出节点几何、字号与圆角并逐项比对：16 组映射精确相等，记 `kit-confirmed`（行高、行圆角、组头高、行标签字号、图标框）；apple `--qs-head-h: 24`（HIG 档位 Rg）与 ant `--qs-head-h: 32`（kit 的 32 节点是 `Input Medium`，不是组头）仍属 `custom`。依据见 `D:\DesignSystem\tools\hig-metrics\README.md` |
 
 ## 取值链
 
@@ -30,16 +30,16 @@
 ## kit 节点几何比对（2026-12-05）
 
 `design/tools/kit-geometry.mjs` 直接读四个 vendor 文件（Sketch 页 JSON / `.fig` 的 kiwi 树），
-量到 12 个节点、17 组令牌对照；字号取自 Sketch 文本层 `MSAttributedStringFontAttribute` 与
+量到 14 个节点、16 组令牌对照；字号取自 Sketch 文本层 `MSAttributedStringFontAttribute` 与
 `.fig` 的 TEXT 节点 `fontSize`，圆角取自 `fixedRadius` / 点圆角 / `cornerRadius`。
-**17 组全部与合同完全相等，判定 `kit-confirmed`：**
+**16 组全部与合同完全相等，判定 `kit-confirmed`：**
 
 | 皮肤 | 令牌 | 合同 | kit | Δ | 判定 | kit 节点 |
 | --- | --- | --- | --- | --- | --- | --- |
 | fluent | `--qs-row-h` | 40 | 40 | 0 | **kit-confirmed** | NavNode - medium（small 32） |
 | fluent | `--qs-row-r` | 4 | 4 | 0 | **kit-confirmed** | NavNode → Button 246×40 r=4 |
 | fluent | `--qs-dir-fs` | 14 | 14 | 0 | **kit-confirmed** | NavNode 「Nav content」14 Segoe UI |
-| fluent | `--qs-head-h` | 32 | 32 | 0 | **kit-confirmed** | SearchBox Medium（24/32/40 三档） |
+| fluent | `--qs-head-h` | 32 | 32 | 0 | **kit-confirmed** | Section header 240×32（INSTANCE 332/372 宽同高） |
 | apple | `--qs-row-h` | 40 | 40 | 0 | **kit-confirmed** | Sidebar 行高 Large 40（Medium 32 / Small 24） |
 | apple | `--qs-row-r` | 8 | 8 | 0 | **kit-confirmed** | Items/Level 0 选中行 Background r=8 |
 | apple | `--qs-ic` | 18 | 18 | 0 | **kit-confirmed** | Leading/Image → Icon 18×18 |
@@ -47,20 +47,27 @@
 | material | `--qs-row-h` | 56 | 56 | 0 | **kit-confirmed** | List item 基准档 density 0 |
 | material | `--qs-row-r` | 100 | 100 | 0 | **kit-confirmed** | Building Blocks/Nav item 274×56 r=100 |
 | material | `--qs-dir-fs` | 16 | 16 | 0 | **kit-confirmed** | List item Headline 16 |
-| material | `--qs-head-h` | 56 | 56 | 0 | **kit-confirmed** | Text field / outlined |
+| material | `--qs-head-h` | 56 | 56 | 0 | **kit-confirmed** | Building Blocks / Section header 616×56 r=100（INSTANCE 336×56） |
 | ant | `--qs-row-h` | 40 | 40 | 0 | **kit-confirmed** | Menu导航菜单 → 编组 9（48×40 + 底边 1） |
 | ant | `--qs-row-r` | 0 | 0 | 0 | **kit-confirmed** | 图文列表-一行（无圆角，仅底边 1） |
 | ant | `--qs-dir-fs` | 14 | 14 | 0 | **kit-confirmed** | 图文列表标题 14 PingFang Medium |
-| ant | `--qs-head-h` | 32 | 32 | 0 | **kit-confirmed** | Input Medium |
 | ant | `--qs-ic` | 16 | 16 | 0 | **kit-confirmed** | 编组 9 → indent-outlined 16×16 |
 
-结论（2026-12-05，用户批准「向 kit 靠」后第二轮）：行高 40/40/56/40、行圆角 4/8/100/0、
+结论（2026-12-05，`--qs-head-h` 溯源改正后重算）：行高 40/40/56/40、行圆角 4/8/100/0、
 行标签字号 14/15/16/14、组头高 32/24/56/32、ant 图标 16 全部落地，设计稿、CSS、
-Rust `QsMetrics` 同轮改完，门禁 64/64。**17 组映射全部精确相等**。
+Rust `QsMetrics` 同轮改完，门禁 64/64。**16 组映射精确相等**。
 
-唯一没有 kit 节点对应的令牌是 apple `--qs-head-h: 24`：HIG kit 里没有与组头/路径行同形的节点，
-24 取自 HIG 控件高度档 Rg（36/28/24/20/16），属规范档位而非 kit 节点，因此不参与上述 17 组，
-按 DPP §7.2 记 `custom` 并留在 D-01，不得称「已对齐 kit」。
+两个组头高留在 `custom`：
+
+- apple `--qs-head-h: 24`：HIG kit 里没有与组头/路径行同形的节点，24 取自 HIG 控件高度档 Rg
+  （36/28/24/20/16），属规范档位而非 kit 节点，记 `custom` 并留在 D-01，不得称「已对齐 kit」。
+- ant `--qs-head-h: 32`：此前借用 `DataEntry/Input/Light/Medium-Input`（32）当溯源，但 Input 不是组头，
+  §7.2 禁止拿其他组件顶替。Ant kit 内没有分组标题节点（`标题备份` 是列表项标题，22/20/24 高），
+  因此改记 `custom`；32 这个像素值本身仍是设计稿实测，不改。
+
+`--qs-input-h`（新增，48/58/44/32）**不参与 kit 比对**：它是 Quick Switch 搜索栏整行高度，
+kit 里的字段都是独立的输入控件，而这一行是「放大镜 + 查询文本 + 标签」的复合行，
+没有同形节点可指。取值来自 `docs/design/style-preview.html` 的 `.qhead` 实测，按设计稿记值。
 
 字号旁证（未映射为令牌）：HIG 侧栏组头 13 SF Pro Bold、菜单项 13 SF Pro Medium；
 M3 列表 supporting 14、overline 12；Ant 菜单项 14。快速切换面板的组头/底栏字号与这些值不同，
@@ -88,6 +95,7 @@ M3 列表 supporting 14、overline 12；Ant 菜单项 14。快速切换面板的
 | 令牌 | 值 |
 | --- | --- |
 | `--qs-head-h` | 32 |
+| `--qs-input-h` | 48 |
 | `--qs-row-h` | 40 |
 | `--foot-h` | 32 |
 | `--qs-ic` | 16 |
@@ -125,6 +133,7 @@ M3 列表 supporting 14、overline 12；Ant 菜单项 14。快速切换面板的
 | 令牌 | 值 |
 | --- | --- |
 | `--qs-head-h` | 24 |
+| `--qs-input-h` | 58 |
 | `--qs-row-h` | 40 |
 | `--foot-h` | 32 |
 | `--qs-ic` | 18 |
@@ -162,6 +171,7 @@ M3 列表 supporting 14、overline 12；Ant 菜单项 14。快速切换面板的
 | 令牌 | 值 |
 | --- | --- |
 | `--qs-head-h` | 56 |
+| `--qs-input-h` | 44 |
 | `--qs-row-h` | 56 |
 | `--foot-h` | 34 |
 | `--qs-ic` | 20 |
@@ -199,6 +209,7 @@ M3 列表 supporting 14、overline 12；Ant 菜单项 14。快速切换面板的
 | 令牌 | 值 |
 | --- | --- |
 | `--qs-head-h` | 32 |
+| `--qs-input-h` | 32 |
 | `--qs-row-h` | 40 |
 | `--foot-h` | 30 |
 | `--qs-ic` | 16 |
