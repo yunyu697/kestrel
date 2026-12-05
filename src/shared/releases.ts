@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.1",
+    date: "2026-12-05",
+    title: {
+      zh: "快速切换与文件对话框始终待在同一层",
+      en: "Quick Switch now stays on the same layer as the file dialog",
+      ja: "クイックスイッチはファイルダイアログと同じ層に留まります",
+      es: "El cambio rápido permanece ahora en la misma capa que el diálogo",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框弹出确认框时，切换面板先让开，确认后再回来",
+          en: "When a confirmation opens over the dialog, the panel steps aside and comes back after",
+          ja: "ダイアログに確認が重なるとパネルは退き、確認を終えると戻ります",
+          es: "Cuando aparece una confirmación sobre el diálogo, el panel se aparta y vuelve al terminar",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "拖动对话框时，切换面板不再慢一拍",
+          en: "Dragging the dialog no longer leaves the panel a beat behind",
+          ja: "ダイアログをドラッグしても、パネルが遅れて付いてくることはなくなりました",
+          es: "Al arrastrar el diálogo, el panel ya no se queda un instante atrás",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框贴到屏幕下沿时，面板改向上展开且不切底栏",
+          en: "Near the bottom edge the panel opens above the dialog instead of being clipped",
+          ja: "画面下端ではパネルが上へ開き、下端が切れません",
+          es: "Cerca del borde inferior, el panel se abre encima del diálogo sin recortes",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-05",
     title: {
