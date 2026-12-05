@@ -33,7 +33,7 @@ Rules encoded in the script:
 
 Kit files are machine-local and large; only the measurements are committed.
 
-## contract-tables.mjs
+## contract-tables.cjs
 
 Regenerates the token and element tables inside `design/DESIGN-CONTRACT.md` from
 `design/design-contract.json` + `design/render-audit/design-baseline.json`, so the
@@ -41,5 +41,6 @@ document cannot drift from the contract when a token or the design sheet changes
 
 ```powershell
 node e2e/design-audit.mjs --baseline   # refresh the design-side numbers first
-node design/tools/contract-tables.mjs  # rewrite the tables in place
+node design/tools/contract-tables.cjs  # rewrite the tables in place
 ```
+
