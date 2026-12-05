@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-05",
+    title: {
+      zh: "快速切换的行高、圆角与字号改按各自的平台规范",
+      en: "Quick Switch now takes its row height, radius and type size from each platform's own kit",
+      ja: "クイックスイッチの行の高さ・角丸・文字サイズを各プラットフォームの規範に合わせました",
+      es: "El cambio rápido toma ahora la altura de fila, el radio y el tamaño de letra de la guía de cada plataforma",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "结果行高按平台分成 40 / 40 / 56 / 40，四套皮肤不再共用同一尺码",
+          en: "Result rows are 40 / 40 / 56 / 40 tall, so the four skins no longer share one measurement",
+          ja: "結果行の高さは 40 / 40 / 56 / 40 となり、4 つのスキンが同じ寸法を共有しなくなりました",
+          es: "Las filas de resultado miden 40 / 40 / 56 / 40, así que las cuatro pieles ya no comparten una sola medida",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "行圆角改为 4 / 8 / 100 / 0，选中块与列表形状和平台一致",
+          en: "Row corners are 4 / 8 / 100 / 0, so the selected block matches the shape the platform uses",
+          ja: "行の角丸は 4 / 8 / 100 / 0 となり、選択ブロックの形が各プラットフォームと一致します",
+          es: "Las esquinas de fila son 4 / 8 / 100 / 0, de modo que el bloque seleccionado coincide con la forma de cada plataforma",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "目录名字号放大到 14 / 15 / 16 / 14，组头高度随平台调整",
+          en: "Folder names are set at 14 / 15 / 16 / 14 and the group header height follows each platform",
+          ja: "フォルダー名の文字サイズは 14 / 15 / 16 / 14 になり、見出しの高さも各プラットフォームに合わせて変わります",
+          es: "Los nombres de carpeta pasan a 14 / 15 / 16 / 14 y la altura del encabezado de grupo sigue a cada plataforma",
+        },
+      },
+    ],
+  },
+  {
     version: "1.4.9",
     date: "2026-12-05",
     title: {
