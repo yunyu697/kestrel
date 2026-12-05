@@ -172,6 +172,7 @@
 
 ## 变更记录
 
+- 2026-12-05 15:26 · 1.5.1 发版（版本提交 `11262c8`、tag `v1.5.1`）：三资产 uploaded 并回核 digest 一致（exe 2,835,940 B / msi 4,075,520 B / 便携 3,652,721 B），`releases/latest` 指向 v1.5.1；门禁 `test:releases` 46 版 155 条、九组前端用例、`design:verify` 两分支 64/64、`cargo test` 170 passed · K-53、K-54、K-55
 - 2026-12-05 15:05 · QS 打磨三项（提交 `0d43b18` 已推 main）：模态子窗口禁用 owner 时盒子让位并在模态收场后无焦点复位；`set_bounds` 绕开 tao 的 `SWP_ASYNCWINDOWPOS` 改同步移动、尺寸位置合并一次；落位策略提成 `place_box` 并加 7 条单测（170 passed / 13 ignored）· K-55、DT-256、DT-257
 - 2026-12-05 · QS 与对话框同层：`keep_above` 从「topmost 开关」改为「紧贴 anchor 上方 + band 跟随 anchor」，三窗口探针实测旧落点（NOTOPMOST 停在普通带顶部、压住未激活窗口）与插入方向，三种情形各 1 次重排、随后 0 次 · K-54、DT-250、DT-251
 - 2026-12-05 · 按建议推进：`--qs-head-h` 溯源改正（fluent/material → `Section header` 32/56，ant 退回 `custom`，对照 17 → 16 组）；新增 `--qs-input-h` 拆掉 `.bar` 写死高度；`design:verify` 追跑 `--fixture`，本机 64/64 + CI 分支 64/64 · K-53、D-01、D-05
