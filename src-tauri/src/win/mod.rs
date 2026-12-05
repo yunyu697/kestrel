@@ -689,15 +689,12 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
     // inserting below it would drag the box into the topmost band and the next
     // tick would drag it back out — a 150 ms fight.
     let above = unsafe { GetWindow(anchor, GW_HWNDPREV) };
-    let after = if anchor_topmost || (above != 0 && !is_topmost(above)) {
-        if above != 0 {
-            above
-        } else {
-            HWND_TOPMOST
-        }
+    let neighbour = if above != 0 {
+        Some((above, is_topmost(above)))
     } else {
-        0 // HWND_TOP — top of the non-topmost band, just under the topmost one
+        None
     };
+    let after = insert_after(anchor_topmost, neighbour);
     unsafe {
         SetWindowPos(
             child,
@@ -710,6 +707,29 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
         );
     }
     true
+}
+
+/// Which handle to pass as `hWndInsertAfter` when re-placing the box, given the
+/// anchor's band and the window currently sitting above the anchor.
+///
+/// Split out as a pure function on purpose: the band edges are what turn a
+/// one-off placement into a 150 ms fight when they are wrong, and that is worth
+/// asserting in tests rather than re-learning on a live desktop.
+fn insert_after(anchor_topmost: bool, neighbour: Option<(HWND, bool)>) -> HWND {
+    const HWND_TOPMOST: HWND = -1;
+    const HWND_TOP: HWND = 0;
+    match neighbour {
+        // The neighbour is above the anchor, so inserting below it puts the box
+        // directly above the anchor — in whatever band that neighbour lives.
+        Some((h, _)) if anchor_topmost => h,
+        Some((h, false)) => h,
+        // Neighbour is topmost but the dialog is not: inserting below it would
+        // drag the box into the topmost band and the next tick would pull it out
+        // again. The top of the plain band is the same slot.
+        Some((_, true)) => HWND_TOP,
+        None if anchor_topmost => HWND_TOPMOST,
+        None => HWND_TOP,
+    }
 }
 
 /// `GW_HWNDPREV` — the window immediately *above* the given one in z-order.
@@ -737,4 +757,37 @@ fn sits_right_above(child: HWND, anchor: HWND) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::insert_after;
+
+    const HWND_TOP: isize = 0;
+    const HWND_TOPMOST: isize = -1;
+
+    #[test]
+    fn plain_dialog_inserts_below_the_window_above_it() {
+        assert_eq!(insert_after(false, Some((42, false))), 42);
+    }
+
+    #[test]
+    fn plain_dialog_never_inserts_below_a_topmost_neighbour() {
+        // The 150 ms fight: under a topmost window the box would join the topmost
+        // band, the next tick would clear the bit, and the two would trade places
+        // forever on a translucent window.
+        assert_eq!(insert_after(false, Some((42, true))), HWND_TOP);
+    }
+
+    #[test]
+    fn topmost_dialog_keeps_the_box_in_its_band() {
+        assert_eq!(insert_after(true, Some((42, true))), 42);
+        assert_eq!(insert_after(true, Some((42, false))), 42);
+        assert_eq!(insert_after(true, None), HWND_TOPMOST);
+    }
+
+    #[test]
+    fn without_a_neighbour_the_box_takes_the_top_of_the_anchor_band() {
+        assert_eq!(insert_after(false, None), HWND_TOP);
+    }
 }
