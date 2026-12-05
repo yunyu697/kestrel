@@ -146,8 +146,16 @@ const measureExpr = (rootSel, sel) => `
 })()
 `;
 
-const settingsPath = path.join(process.env.APPDATA, "com.kestrel.launcher", "settings.json");
-const baseSettings = JSON.parse(await readFile(settingsPath, "utf8"));
+// Real settings on a dev box keep the audit honest about the user's own toggles;
+// on CI there is no app profile, so fall back to the committed default snapshot.
+const settingsPath = path.join(process.env.APPDATA ?? "", "com.kestrel.launcher", "settings.json");
+const fallbackSettingsPath = new URL("./fixtures/settings.ci.json", import.meta.url);
+let baseSettings;
+try {
+  baseSettings = JSON.parse(await readFile(settingsPath, "utf8"));
+} catch {
+  baseSettings = JSON.parse(await readFile(fallbackSettingsPath, "utf8"));
+}
 baseSettings.theme = "light";
 baseSettings.qsVisibleRows = 3;
 const recents = ["D:\\Work\\Docs", "D:\\Work\\Downloads", "D:\\Work\\Design"];
