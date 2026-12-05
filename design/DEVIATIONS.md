@@ -11,15 +11,17 @@
 - 官方 kit 缓存：**4/4 就绪**（`kits.py verify`），版本以 `D:\DesignSystem\tools\parity\kits.json` 为准。
   组件名证据见 `design/render-audit/kit-evidence.json`（Sketch 读页面/组件组；Figma `.fig` 解 zip 取
   `canvas.fig` 后按 fig-kiwi v101 分块、zstd 解压扫描节点名）。
-- **数值仍取自设计稿渲染实测**（`design-baseline.json`），未逐值回读 kit 的节点几何：kit 提供的是
-  组件与令牌名，`List item` / `Card` 这类节点内部尺寸要人工在 Figma/Sketch 里量，脚本暂不解析几何。
-  这是 D-01 保留的根因。
+- **数值仍取自设计稿渲染实测**（`design-baseline.json`）；kit 侧已从 2026-12-05 起可量节点几何：
+  `design/tools/kit-geometry.mjs` 读 Sketch 页 JSON 与 `.fig` 的 kiwi 树，产出
+  `design/render-audit/kit-geometry.json` 与逐项对比表 `KIT-VS-CONTRACT.md`（12 节点 / 9 组对照）。
+  完全相等的令牌记 `kit-confirmed`（apple `--qs-ic` 18、ant `--qs-row-h` 40），其余仍 `custom`。
+  这是 D-01 保留的根因（见下表）。
 
 ## 偏离条目
 
 | 编号 | 日期 | 元素 | 合同值 | 实现值 | 原因 | 批准 |
 | --- | --- | --- | --- | --- | --- | --- |
-| D-01 | 2026-12-05 | 四套皮肤 · 全部尺寸类令牌（`--qs-row-h` / `--qs-head-h` / `--qs-ic` / `--foot-h` / `--qs-dir-fs` / `--qs-group-fs` / `--qs-foot-fs` / `--qs-list-pad` / `--qs-row-r`） | 见 `DESIGN-CONTRACT.md` 令牌表（行高 44/48/46/40、组头 28/26/30/26 …） | 与合同一致（CSS 令牌分皮肤取值） | 数值来自设计稿渲染实测而非 kit 节点几何：`.fig` 只能取到组件名，量不出内距。按 DPP §7.2 两档口径，本组令牌记 `custom`，不得称已对齐官方规范 | 已批 · 用户 · 2026-12-05 |
+| D-01 | 2026-12-05 | 四套皮肤 · 全部尺寸类令牌（`--qs-row-h` / `--qs-head-h` / `--qs-ic` / `--foot-h` / `--qs-dir-fs` / `--qs-group-fs` / `--qs-foot-fs` / `--qs-list-pad` / `--qs-row-r`） | 见 `DESIGN-CONTRACT.md` 令牌表（行高 44/48/46/40、组头 28/26/30/26 …） | 与合同一致（CSS 令牌分皮肤取值） | 数值起点是设计稿渲染实测。kit 节点几何已量（`KIT-VS-CONTRACT.md`）：行高与 kit 差 2~8px（fluent 44 vs NavNode 40、apple 48 vs Sidebar 40、material 46 vs List item −2 48），字段高差 4~26px，仅 apple 图标框 18 与 ant 行高 40 完全相等。面板是项目自有组件，按 DPP §7.2 不从相邻组件类推、也不改像素（会同时破坏设计稿对齐与 64/64 门禁），故整组仍记 `custom` | 已批 · 用户 · 2026-12-05 |
 | D-02 | 2026-12-05 | 四套皮肤 · 选中行底色 | 7% / 10% / 13% / 7%（Fluent `accent 7%`、HIG `text 10%`、M3 `accent 13%`、Ant `accent 7%`） | 同合同值（`color-mix` 由主色/文字色混出） | 官方 kit 无「列表选中底色」令牌，只能按设计稿混比实现；Ant 原为 18%，本轮改为 7% 对齐设计稿 | 已批 · 用户 · 2026-12-05 |
 | D-03 | 2026-12-05 | 快速切换卡片圆角 | 8 / 14 / 20 / 8（`--radius-qs`） | 同合同值（`QS_RADII`，Rust 侧按 `cornerRadius/18` 缩放） | 弹窗是独立表面，与主窗口圆角不同源；kit 的窗口圆角不能直接套 | 已批 · 用户 · 2026-12-05 |
 | D-04 | 2026-12-05 | 当前目录的呈现位置 | 设计稿在搜索栏下渲染路径行 `.qloc`（高 26/26/28/26） | 应用空查询态不渲染路径行，当前目录显示在底栏 `.foot` | 产品既有决定（底栏常驻目录）；加路径行会让窗口高 +26~28px，需同步 Rust `QsMetrics` 与几何。裁决：保留底栏，不加路径行 | 已批 · 用户 · 2026-12-05 |
@@ -31,6 +33,7 @@
 | 2026-12-05 | DPP 收口 | D-01~D-03 | 合同建成、kits 4/4、门禁 64/64 后回填批准人与日期；D-02 的 Ant 实现值由 18% 修正为 7% |
 | 2026-12-05 | DPP 收口 | D-04 | 新增：路径行 / 底栏位置差异，待用户裁决 |
 | 2026-12-05 | DPP 收口 | D-04 | 用户批准：保留底栏常驻目录，不加路径行；窗口高度与 Rust 几何不变 |
+| 2026-12-05 | kit 节点几何 | D-01 | 新增 `design/tools/kit-geometry.mjs`，量出 12 节点 / 9 组对照；apple `--qs-ic` 与 ant `--qs-row-h` 升 `kit-confirmed`，D-01 原因列改写为实测差额 |
 
 ## 已知不在本文范围的事项
 

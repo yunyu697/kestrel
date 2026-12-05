@@ -19,6 +19,16 @@
   },
   "valueSource": "设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline）",
   "componentSource": "官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\\DesignSystem\\tools\\parity\\kits.json",
+  "kitGeometry": {
+    "tool": "design/tools/kit-geometry.mjs",
+    "json": "design/render-audit/kit-geometry.json",
+    "report": "design/render-audit/KIT-VS-CONTRACT.md",
+    "method": "直接从 vendor 文件读节点几何（Sketch 页 JSON；Figma .fig 的 kiwi 树），只认完全相等的令牌为 kit-confirmed",
+    "confirmed": [
+      "apple.--qs-ic",
+      "ant.--qs-row-h"
+    ]
+  },
   "tolerance": {
     "length": 2,
     "radius": 0.5,
@@ -82,6 +92,14 @@
           "Navigation / Top nav"
         ],
         "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "kitGeometry": {
+        "source": "design/render-audit/kit-geometry.json",
+        "confirmedTokens": [],
+        "measured": {
+          "--qs-row-h": { "kitValue": 40, "delta": 4, "node": "NavNode - medium", "verdict": "custom" },
+          "--qs-head-h": { "kitValue": 32, "delta": -4, "node": "SearchBox (Medium)", "verdict": "custom" }
+        }
       },
       "tokens": {
         "--qs-head-h": 28,
@@ -202,7 +220,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
     },
     "apple": {
       "skinName": "HIG",
@@ -222,6 +240,14 @@
           "Buttons"
         ],
         "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "kitGeometry": {
+        "source": "design/render-audit/kit-geometry.json",
+        "confirmedTokens": ["--qs-ic"],
+        "measured": {
+          "--qs-row-h": { "kitValue": 40, "delta": 8, "node": "Sidebars/Dark/Large/L1+/Leading/Image（Large 40 / Medium 32 / Small 24）", "verdict": "custom" },
+          "--qs-ic": { "kitValue": 18, "delta": 0, "node": "Sidebars/Dark/Large/L1+/Leading/Image → Icon 18x18", "verdict": "kit-confirmed" }
+        }
       },
       "tokens": {
         "--qs-head-h": 26,
@@ -342,7 +368,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
     },
     "material": {
       "skinName": "M3",
@@ -368,6 +394,14 @@
           "Snackbar"
         ],
         "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "kitGeometry": {
+        "source": "design/render-audit/kit-geometry.json",
+        "confirmedTokens": [],
+        "measured": {
+          "--qs-row-h": { "kitValue": 48, "delta": -2, "node": "List item/List Item: -2 Density（0 → 56 / -4 → 40）", "verdict": "custom" },
+          "--qs-head-h": { "kitValue": 56, "delta": -26, "node": "Text field / outlined", "verdict": "custom" }
+        }
       },
       "tokens": {
         "--qs-head-h": 30,
@@ -488,7 +522,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
     },
     "ant": {
       "skinName": "Ant Design",
@@ -505,6 +539,15 @@
           "DataDisplay数据展示- Tag标签"
         ],
         "evidence": "design/render-audit/kit-evidence.json"
+      },
+      "kitGeometry": {
+        "source": "design/render-audit/kit-geometry.json",
+        "confirmedTokens": ["--qs-row-h"],
+        "measured": {
+          "--qs-row-h": { "kitValue": 40, "delta": 0, "node": "Menu导航菜单 → 编组 9（48x40 + 底边 1）", "verdict": "kit-confirmed" },
+          "--qs-head-h": { "kitValue": 32, "delta": -6, "node": "DataEntry/Input/Light/Medium-Input", "verdict": "custom" },
+          "--qs-ic": { "kitValue": 16, "delta": -1, "node": "Menu导航菜单 → 编组 9 → indent-outlined 16x16", "verdict": "custom" }
+        }
       },
       "tokens": {
         "--qs-head-h": 26,
@@ -625,7 +668,7 @@
         }
       },
       "grade": "custom",
-      "gradeReason": "数值取自项目定稿设计稿的渲染实测，不是 kit 节点几何；kit 只提供组件名溯源，故本组令牌按 custom 登记，不得对外称已对齐官方规范"
+      "gradeReason": "数值起点是项目定稿设计稿的渲染实测；design/tools/kit-geometry.mjs 已从官方 kit 节点几何逐项比对（design/render-audit/KIT-VS-CONTRACT.md），仅完全相等的令牌记 kit-confirmed，其余仍按 custom 登记，不得对外称已对齐官方规范"
     }
   },
   "gradePolicy": "按 DPP §7.2：只有 pending-baseline 与 custom 两档，不设「kit 名称可得即算官方值」的中间档（依据 design-system tools/hig-metrics/README.md，2026-12-05）"

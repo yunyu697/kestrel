@@ -10,9 +10,10 @@
 | 对比状态 | light / 空查询 / 3 条 recents / 第 1 行选中 |
 | 数值来源 | 设计稿渲染实测：design/render-audit/design-baseline.json（e2e/design-audit.mjs --baseline） |
 | 组件溯源 | 官方 kit 节点名：design/render-audit/kit-evidence.json；kit 版本/来源取自 D:\DesignSystem\tools\parity\kits.json |
+| kit 几何实测 | design/tools/kit-geometry.mjs → design/render-audit/kit-geometry.json；逐项对比表 design/render-audit/KIT-VS-CONTRACT.md |
 | 容差 | 长度 2px / 圆角 0.5px / 颜色 2（通道差 0–255） |
 | 门禁 | `node e2e/design-audit.mjs`（退出码 0 通过 / 1 未达标 / 2 读不到） |
-| 数值分级 | `custom`（四套皮肤同一档）。按 DPP §7.2 只有 `pending-baseline` 与 `custom` 两档，不存在「kit 名字拿到了就算官方值」的中间态；本组数字来自设计稿渲染实测，kit 只作组件溯源，因此不得称已对齐官方规范。依据见 `D:\DesignSystem\tools\hig-metrics\README.md` |
+| 数值分级 | `custom`（四套皮肤同一档）。按 DPP §7.2 只有 `pending-baseline` 与 `custom` 两档，不存在「kit 名字拿到了就算官方值」的中间态。本轮已从 kit 读出真实节点几何并逐项比对：完全相等的令牌单独记 `kit-confirmed`（apple `--qs-ic` 18、ant `--qs-row-h` 40），其余仍 `custom`，不得称已对齐官方规范。依据见 `D:\DesignSystem\tools\hig-metrics\README.md` |
 
 ## 取值链
 
@@ -25,6 +26,28 @@
 ```
 
 设计稿实测可用 `node e2e/design-audit.mjs --baseline` 重算；合同不手工改数字，改设计稿后重算并复核本文件。
+
+## kit 节点几何比对（2026-12-05）
+
+`design/tools/kit-geometry.mjs` 直接读四个 vendor 文件（Sketch 页 JSON / `.fig` 的 kiwi 树），
+量到 12 个节点、9 组令牌对照，只有完全相等的两组升为 `kit-confirmed`：
+
+| 皮肤 | 令牌 | 合同 | kit | Δ | 判定 | kit 节点 |
+| --- | --- | --- | --- | --- | --- | --- |
+| apple | `--qs-ic` | 18 | 18 | 0 | **kit-confirmed** | Sidebars/Large/L1+/Leading/Image → Icon 18×18 |
+| ant | `--qs-row-h` | 40 | 40 | 0 | **kit-confirmed** | Menu导航菜单 → 编组 9（48×40 + 底边 1） |
+| fluent | `--qs-row-h` | 44 | 40 | +4 | custom | NavNode - medium（small 32） |
+| fluent | `--qs-head-h` | 28 | 32 | −4 | custom | SearchBox（24/32/40 三档） |
+| apple | `--qs-row-h` | 48 | 40 | +8 | custom | Sidebar 行高 Large 40 / Medium 32 / Small 24 |
+| material | `--qs-row-h` | 46 | 48 | −2 | custom | List item −2 密度（0 → 56、−4 → 40） |
+| material | `--qs-head-h` | 30 | 56 | −26 | custom | Text field / outlined |
+| ant | `--qs-head-h` | 26 | 32 | −6 | custom | Input Medium |
+| ant | `--qs-ic` | 15 | 16 | −1 | custom | 编组 9 → indent-outlined 16×16 |
+
+结论：快速切换面板的行高/字段高是项目自有尺寸，只有图标框（apple）与行高（ant）落在官方节点上。
+按 DPP §7.2 不得从相邻组件类推，也不因此改像素——改像素会同时打破设计稿对齐与 64/64 门禁；
+差额统一登记为 D-01 的 `custom` 依据。完整节点清单（含尺寸变体与文件 sha256）见
+`design/render-audit/KIT-VS-CONTRACT.md`。
 
 ## Fluent 2（`data-style="fluent"`）
 

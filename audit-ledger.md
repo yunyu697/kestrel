@@ -54,7 +54,8 @@
 | K-44 | P2 | 门禁首跑 43/64：列表内缩四皮肤一律 6px（设计 0/6/8/0）、组头字号四皮肤固定（设计 10.5/11/10.5/10）、底栏字号四皮肤 12（设计 10.5/11/10.5/10.5）、行圆角散落在各皮肤规则里（设计 0/8/999/0）、Ant 选中底 18%（设计 7%） | fixed | 1.4.9 | 主干 | — | 已修（主干）：四皮肤新增 `--qs-list-pad` / `--qs-group-fs` / `--qs-foot-fs` / `--qs-row-r` 令牌，`.qs-head`/`.qs-dir`/`.foot`/QS `.list` 改读令牌，Ant 选中底改 7%；`test:qsgeo` 仍绿（行 44/48/46/40、栏 48/58/52/42）。复跑门禁 **64/64 通过、0 未达标、0 读不到** |
 | K-45 | P2 | 审计脚本自身三处口径错：`box.h` 用固定 330 视口导致应用被拉满、`row.y` 拿空查询态与应用路径行比对必然差 26–28px、颜色只解析 `rgba()` 把 `color(srgb …)` 全判成「读不到」（4 项） | fixed | 1.4.9 | 主干 | — | 已修（主干）：应用逐皮肤视口设成该皮肤设计稿内容高（270/288/282/256），去掉绝对 `row.y` 判定（路径行差异进 D-04），颜色解析补 `color(srgb r g b / a)` 分支；复跑 0 读不到 |
 | K-46 | P3 | `.fig` 格式（fig-kiwi v101）此前判定读不出图层名，Fluent 2 / M3 只能挂 `pending-baseline`，按 §7.2 属 kit 四要素不全 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`.fig` 是 zip，取 `canvas.fig` 后分块，数据块为 zstd（`28 b5 2f fd`）→ `zlib.zstdDecompressSync`，再扫描节点名；取到 Fluent `Breadcrumb`/`SearchBox`/`Corner-radius/List/Default`、M3 `List item`/`Navigation Rail`/`List container` 等，落 `design/render-audit/kit-evidence.json` |
-| K-47 | P3 | 数值仍取自设计稿渲染实测，未逐值回读 kit 节点几何（`.fig`/`.sketch` 只能取组件名，内部尺寸要人工量），与 §7.2「数值取自官方 kit」有距离 | deferred | 1.4.9 | 主干 | 量 kit 几何要人工在 Figma/Sketch 里逐节点读，脚本无稳定解析路径；本轮先用设计稿实测 + kit 组件溯源 | kit 解析工具能读到节点 bounds，或设计稿再改版时 |
+| K-47 | P3 | 数值仍取自设计稿渲染实测，未逐值回读 kit 节点几何（`.fig`/`.sketch` 只能取组件名，内部尺寸要人工量），与 §7.2「数值取自官方 kit」有距离 | fixed | 1.4.9 | 主干 | — | 已修（主干）：`design/tools/kit-geometry.mjs` 直读 Sketch 页 JSON 与 `.fig` 的 kiwi 树（`kiwi-schema@0.5.0` + `zlib.zstdDecompressSync`），量出 12 节点几何，落 `design/render-audit/kit-geometry.json` | 触发条件已达成（工具能读到节点 bounds），转 K-48 继续收口 |
+| K-48 | P3 | 面板行高/字段高与官方 kit 节点几何存在系统性差额（行高差 2~8px、字段高差 4~26px），此前只有「kit 名在盘」而无逐项实测，D-01 的 `custom` 因此缺证据 | fixed | 1.4.9 | 主干 | — | 已修（主干）：9 组令牌对照落 `design/render-audit/KIT-VS-CONTRACT.md`；仅完全相等的 apple `--qs-ic` 18（Sidebar Large 图标框）与 ant `--qs-row-h` 40（菜单项 48×40）记 `kit-confirmed`，其余按 D-01 记 `custom` 并写明差额与 kit 节点名。不改像素（会同时破坏设计稿对齐与 64/64 门禁）；门禁复跑 64/64 |
 
 ### 环节复盘：审计为什么没发现 K-12（2026-12-03）
 
@@ -165,6 +166,7 @@
 
 - 2026-12-05 · D-04 定案：保留底栏常驻目录、不加路径行，窗口高与 Rust `QsMetrics` 不动，偏离单回填批准人与日期 · D-04
 - 2026-12-05 · DPP 收口：建 `design/` 合同四件套与渲染门禁，`npm run design:verify` 进 CI，`status.mjs` 升 active；首跑 43/64 的偏差按四组令牌改掉后 **64/64**；`.fig` 改用 zstd 解块取到组件证据 · K-43、K-44、K-45、K-46、K-47
+- 2026-12-05 · kit 节点几何：`design/tools/kit-geometry.mjs` 直读四个 vendor 文件量出 12 节点 / 9 组对照，apple `--qs-ic`、ant `--qs-row-h` 升 `kit-confirmed`，D-01 原因列改写为实测差额 · K-47、K-48
 - 2026-12-05 · 更正 K-41 记录：Ant 选中底设计稿实测为 `accent 7%`（原记 18% 系误读），已按 7% 实现 · K-41、K-44
 - 2026-12-05 · kit 迁移：Mac 上 fluent2 / m3 / ant 三套经飞书云空间中转落到本机 `D:\DesignKits`，`kits.py verify` 由 1/4 升至 4/4，sha256 与清单一致 · K-42
 - 2026-12-05 · 1.4.9 发版：快速切换第四批（组头移出滚动容器、Tab 补全）并入前三批（裸名字筛子文件夹、行预算、输入法守卫、长列表跟随高亮）· K-24、K-25、K-26、K-27、K-28、K-29、K-30、K-31、K-32、K-33、K-34、K-35、K-36

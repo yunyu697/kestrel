@@ -1,6 +1,6 @@
 {
   "method": "官方 kit 文件内节点名（.sketch 解 zip 读 pages/*.json；.fig 解 zip 取 canvas.fig 后按 fig-kiwi v101 分块、zstd/deflate 解压后扫描可读字符串）",
-  "purpose": "为 design/design-contract.json 的 componentSource 提供可复核证据：只证明这些组件/令牌存在于该套官方 kit，不据此推断数值",
+  "purpose": "为 design/design-contract.json 的 componentSource 提供可复核证据：只证明这些组件/令牌存在于该套官方 kit，不据此推断数值。数值层面的实测见同目录 kit-geometry.json（design/tools/kit-geometry.mjs 产出）",
   "skins": {
     "fluent": {
       "kitId": "fluent2",

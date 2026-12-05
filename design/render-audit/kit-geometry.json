@@ -1,0 +1,327 @@
+{
+  "generatedAt": "2026-12-05T01:18:48.724Z",
+  "toolkit": "design/tools/kit-geometry.mjs",
+  "kits": [
+    {
+      "id": "hig",
+      "file": "hig/apple-design-resources-macos.sketch",
+      "kind": "sketch",
+      "status": "ok",
+      "bytes": 115181873,
+      "sha256": "f5aa2f4f319eae66b5eab0bbc0faacb10ce16656457cff528f9810d57ff1354d",
+      "pages": 38,
+      "nodes": 18135
+    },
+    {
+      "id": "fluent",
+      "file": "fluent/fluent2-design-toolkit.fig",
+      "kind": "fig",
+      "status": "ok",
+      "bytes": 59946658,
+      "sha256": "698412b1ce32e211e2304b00874fa5219bfbf6b918599f4b510c8fb77a413e1a",
+      "pages": 1,
+      "nodes": 45790
+    },
+    {
+      "id": "material",
+      "file": "m3/material3-design-kit.fig",
+      "kind": "fig",
+      "status": "ok",
+      "bytes": 57363826,
+      "sha256": "f846ebb4a7fb184bec44d7eea9ba65ea31506a790ddb6bf0866e61511ebd55d9",
+      "pages": 1,
+      "nodes": 87523
+    },
+    {
+      "id": "ant",
+      "file": "ant/ant-design-resources.sketch",
+      "kind": "sketch",
+      "status": "ok",
+      "bytes": 29074721,
+      "sha256": "744ba4c2bf712542cae020c9756303a2293bb6535e17c3b97aaad506b5ea0e3f",
+      "pages": 6,
+      "nodes": 42368
+    }
+  ],
+  "components": [
+    {
+      "kit": "hig",
+      "id": "sidebarRow",
+      "node": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
+      "page": "􀏚 Sidebars",
+      "type": "symbolMaster",
+      "w": 24,
+      "h": 40,
+      "icon": {
+        "name": "Icon",
+        "w": 18,
+        "h": 18
+      },
+      "note": "行高取 Large 档；Medium 32、Small 24 为同族其他档",
+      "status": "ok"
+    },
+    {
+      "kit": "hig",
+      "id": "searchField",
+      "node": "Search Fields/Light/5 XL/Value + Disabled",
+      "page": "􀊫 Search Fields",
+      "type": "symbolMaster",
+      "w": 120,
+      "h": 36,
+      "icon": null,
+      "note": "高度按档位 36 / 28 / 24 / 20 / 16（XL / Lg / Rg / Sm / Mn）",
+      "status": "ok"
+    },
+    {
+      "kit": "hig",
+      "id": "menuItem",
+      "node": "Menus/Dark/Regular/Menu without Selection/Items/1 - Idle",
+      "page": "􀱢 Menus",
+      "type": "symbolMaster",
+      "w": 160,
+      "h": 24,
+      "icon": null,
+      "note": "",
+      "status": "ok"
+    },
+    {
+      "kit": "fluent",
+      "id": "listItem",
+      "node": "Size=Medium (Default), ListItem type=One line, State=Rest, Active=False",
+      "page": "(fig)",
+      "type": "SYMBOL",
+      "w": 340,
+      "h": 32,
+      "variants": [
+        "340x24",
+        "340x32",
+        "340x48",
+        "340x56"
+      ],
+      "icon": null,
+      "note": "Small 单行 24、Medium 双行 56",
+      "status": "ok"
+    },
+    {
+      "kit": "fluent",
+      "id": "navItem",
+      "node": "NavNode - medium",
+      "page": "(fig)",
+      "type": "INSTANCE",
+      "w": 260,
+      "h": 40,
+      "variants": [
+        "260x32",
+        "260x40"
+      ],
+      "icon": null,
+      "note": "medium 40、small 32；子项 NavSubItem 32",
+      "status": "ok"
+    },
+    {
+      "kit": "fluent",
+      "id": "searchField",
+      "node": "SearchBox",
+      "page": "(fig)",
+      "type": "INSTANCE",
+      "w": 468,
+      "h": 32,
+      "variants": [
+        "468x24",
+        "468x32",
+        "468x40"
+      ],
+      "icon": null,
+      "note": "三档实例 24 / 32 / 40",
+      "status": "ok"
+    },
+    {
+      "kit": "material",
+      "id": "listItem",
+      "node": "List item/List Item: -2 Density",
+      "page": "(fig)",
+      "type": "INSTANCE",
+      "w": 200,
+      "h": 48,
+      "variants": [
+        "200x40",
+        "200x48",
+        "200x56"
+      ],
+      "icon": null,
+      "note": "密度档 0 → 56、-4 → 40",
+      "status": "ok"
+    },
+    {
+      "kit": "material",
+      "id": "navSegment",
+      "node": "Building Blocks/Segment-dark/False/Enabled/False/Multiple-digits",
+      "page": "(fig)",
+      "type": "SYMBOL",
+      "w": 56,
+      "h": 56,
+      "variants": [
+        "56x56"
+      ],
+      "icon": null,
+      "note": "",
+      "status": "ok"
+    },
+    {
+      "kit": "material",
+      "id": "textField",
+      "node": "Style=outlined, State=enabled, Text configurations=placeholder-text, Leading icon=false, Trailing icon=True",
+      "page": "(fig)",
+      "type": "SYMBOL",
+      "w": 210,
+      "h": 56,
+      "variants": [
+        "210x56"
+      ],
+      "icon": null,
+      "note": "",
+      "status": "ok"
+    },
+    {
+      "kit": "ant",
+      "id": "listItem",
+      "node": "数据展示/List列表/亮色/图文列表-一行",
+      "page": "组件分类-亮色",
+      "type": "group",
+      "w": 752,
+      "h": 60,
+      "icon": null,
+      "note": "双行图文列表行高 60；头像 32；底边 1",
+      "status": "ok"
+    },
+    {
+      "kit": "ant",
+      "id": "menuItem",
+      "node": "编组 9",
+      "page": "组件分类-亮色",
+      "type": "group",
+      "w": 48,
+      "h": 40,
+      "icon": {
+        "name": "indent-outlined",
+        "w": 16,
+        "h": 16
+      },
+      "note": "选中底 48x40 + 底边 1",
+      "status": "ok"
+    },
+    {
+      "kit": "ant",
+      "id": "input",
+      "node": "DataEntry/Input/Light/Medium-Input",
+      "page": "组件分类-亮色",
+      "type": "group",
+      "w": 372,
+      "h": 32,
+      "icon": null,
+      "note": "",
+      "status": "ok"
+    }
+  ],
+  "comparison": [
+    {
+      "skin": "fluent",
+      "token": "--qs-row-h",
+      "ours": 44,
+      "kitValue": 40,
+      "delta": 4,
+      "verdict": "custom",
+      "kitNode": "NavNode - medium",
+      "why": "NavNode - medium（托盘导航项）"
+    },
+    {
+      "skin": "fluent",
+      "token": "--qs-head-h",
+      "ours": 28,
+      "kitValue": 32,
+      "delta": -4,
+      "verdict": "custom",
+      "kitNode": "SearchBox",
+      "why": "SearchBox Medium"
+    },
+    {
+      "skin": "apple",
+      "token": "--qs-row-h",
+      "ours": 48,
+      "kitValue": 40,
+      "delta": 8,
+      "verdict": "custom",
+      "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image",
+      "why": "Sidebar Large 行高"
+    },
+    {
+      "skin": "apple",
+      "token": "--qs-ic",
+      "ours": 18,
+      "kitValue": 18,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "Sidebars/Dark/􀻃/Large/L1+/Leading/Image → Icon",
+      "why": "图标框"
+    },
+    {
+      "skin": "material",
+      "token": "--qs-row-h",
+      "ours": 46,
+      "kitValue": 48,
+      "delta": -2,
+      "verdict": "custom",
+      "kitNode": "List item/List Item: -2 Density",
+      "why": "List item -2 密度（最接近的一档）"
+    },
+    {
+      "skin": "material",
+      "token": "--qs-head-h",
+      "ours": 30,
+      "kitValue": 56,
+      "delta": -26,
+      "verdict": "custom",
+      "kitNode": "Style=outlined, State=enabled, Text configurations=placeholder-text, Leading icon=false, Trailing icon=True",
+      "why": "Text field outlined 高度"
+    },
+    {
+      "skin": "ant",
+      "token": "--qs-row-h",
+      "ours": 40,
+      "kitValue": 40,
+      "delta": 0,
+      "verdict": "kit-confirmed",
+      "kitNode": "编组 9",
+      "why": "菜单项 48x40 的高度"
+    },
+    {
+      "skin": "ant",
+      "token": "--qs-head-h",
+      "ours": 26,
+      "kitValue": 32,
+      "delta": -6,
+      "verdict": "custom",
+      "kitNode": "DataEntry/Input/Light/Medium-Input",
+      "why": "Input Medium 高度"
+    },
+    {
+      "skin": "ant",
+      "token": "--qs-ic",
+      "ours": 15,
+      "kitValue": 16,
+      "delta": -1,
+      "verdict": "custom",
+      "kitNode": "编组 9 → indent-outlined",
+      "why": "图标框"
+    }
+  ],
+  "summary": {
+    "compared": 9,
+    "confirmed": 2,
+    "confirmedTokens": [
+      "apple:--qs-ic",
+      "ant:--qs-row-h"
+    ],
+    "custom": 7
+  }
+}
