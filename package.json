@@ -14,6 +14,7 @@
     "tauri": "tauri",
     "app:dev": "npm run build:info && tauri dev",
     "app:build": "npm run build:info && tauri build",
+    "app:exe": "tauri build --no-bundle",
     "test:updater": "esbuild scripts/test-updater.mjs --bundle --platform=node --format=esm --outfile=.tmp/updater-test.mjs && node .tmp/updater-test.mjs",
     "test:releases": "esbuild scripts/test-releases.mjs --bundle --platform=node --format=esm --outfile=.tmp/releases-test.mjs && node .tmp/releases-test.mjs",
     "test:window": "esbuild scripts/test-window.mjs --bundle --platform=node --format=esm --outfile=.tmp/window-test.mjs && node .tmp/window-test.mjs",

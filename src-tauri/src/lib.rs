@@ -154,6 +154,23 @@ pub fn run() {
                 }
             }
 
+            // Which build this is, in the first few lines of every log.
+            //
+            // Tauri 2 decides this by the `tauri/custom-protocol` feature
+            // (`dev = !custom-protocol` in tauri's own build script), and a
+            // plain `cargo build --release` does not enable it — the binary then
+            // loads `devUrl` (localhost:5273) instead of the embedded `dist`,
+            // which looks exactly like a broken app and silently wasted a
+            // round of "release 已实测" that had only tested a blank window.
+            // Naming the mode here makes that impossible to repeat.
+            debug_log::qs_log(&format!(
+                "build: {}",
+                if tauri::is_dev() {
+                    "dev — custom-protocol OFF, loads devUrl"
+                } else {
+                    "release — embedded dist"
+                }
+            ));
             // Windows are created here (not from tauri.conf.json) so a failed
             // WebView2 creation can be retried: Windows occasionally rejects
             // the HWND during startup with 0x80070578 ("invalid window
