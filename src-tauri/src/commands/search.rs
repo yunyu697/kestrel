@@ -9,14 +9,14 @@ use serde_json::json;
 use std::sync::Arc;
 use tauri::State;
 
-fn command_hits(query_lower: &str, limit: usize, lang: &str) -> Vec<SearchHit> {
+fn command_hits(query_lower: &str, limit: usize, lang: &str, fuzzy: bool) -> Vec<SearchHit> {
     let mut out = Vec::new();
     for cmd in builtin_commands(lang) {
         let mut best: Option<f64> = None;
-        if let Some(s) = search::match_score(&cmd.name.to_lowercase(), query_lower) {
+        if let Some(s) = search::match_score(&cmd.name.to_lowercase(), query_lower, fuzzy) {
             best = Some(best.map_or(s, |b: f64| b.max(s)));
         }
-        if let Some(s) = search::match_score(&cmd.keyword, query_lower) {
+        if let Some(s) = search::match_score(&cmd.keyword, query_lower, fuzzy) {
             best = Some(best.map_or(s, |b: f64| b.max(s)));
         }
         if let Some(s) = best {
@@ -47,6 +47,7 @@ fn custom_command_hits(
     query_lower: &str,
     limit: usize,
     lang: &str,
+    fuzzy: bool,
 ) -> Vec<SearchHit> {
     let mut out = Vec::new();
     for c in cmds {
@@ -54,10 +55,10 @@ fn custom_command_hits(
             continue;
         }
         let mut best: Option<f64> = None;
-        if let Some(s) = search::match_score(&c.name.to_lowercase(), query_lower) {
+        if let Some(s) = search::match_score(&c.name.to_lowercase(), query_lower, fuzzy) {
             best = Some(best.map_or(s, |b: f64| b.max(s)));
         }
-        if let Some(s) = search::match_score(&c.keyword.to_lowercase(), query_lower) {
+        if let Some(s) = search::match_score(&c.keyword.to_lowercase(), query_lower, fuzzy) {
             best = Some(best.map_or(s, |b: f64| b.max(s)));
         }
         let Some(s) = best else { continue };
@@ -93,11 +94,12 @@ fn app_hits(
     query_lower: &str,
     limit: usize,
     lang: &str,
+    fuzzy: bool,
 ) -> Vec<SearchHit> {
     let mut out: Vec<SearchHit> = Vec::new();
     for app in apps {
         let name_lower = app.name.to_lowercase();
-        let Some(base) = search::match_score(&name_lower, query_lower) else {
+        let Some(base) = search::match_score(&name_lower, query_lower, fuzzy) else {
             continue;
         };
         out.push(SearchHit {
@@ -363,29 +365,37 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
     // 4. Applications.
     if settings.search_apps {
         let apps = st.apps.read();
-        hits.extend(app_hits(&apps, &lower, 12, &settings.language));
+        hits.extend(app_hits(
+            &apps,
+            &lower,
+            12,
+            &settings.language,
+            settings.fuzzy_search,
+        ));
     }
 
     // 5. Built-in commands and user-defined custom commands.
     if settings.search_commands {
-        hits.extend(command_hits(&lower, 8, &settings.language));
+        hits.extend(command_hits(
+            &lower,
+            8,
+            &settings.language,
+            settings.fuzzy_search,
+        ));
         if !settings.custom_commands.is_empty() {
             hits.extend(custom_command_hits(
                 &settings.custom_commands,
                 &lower,
                 6,
                 &settings.language,
+                settings.fuzzy_search,
             ));
         }
     }
 
     // 6. Files and folders.
     let parsed = search::parse(raw);
-    if !parsed.terms.is_empty()
-        || !parsed.exts.is_empty()
-        || parsed.kind.is_some()
-        || parsed.in_path.is_some()
-    {
+    if parsed.filters_files() {
         let usage = st.usage.read();
         let scorer = Scorer {
             query: &parsed,
@@ -616,5 +626,58 @@ mod tests {
         let usage: HashMap<String, u32> = [(r"C:/d/used.txt".to_string(), 1)].into_iter().collect();
         rank_hits(&mut hits, &HashSet::new(), &usage);
         assert_eq!(ids(&hits), vec!["used", "cmd", "folder"]);
+    }
+
+    fn custom(name: &str) -> crate::model::CustomCommand {
+        crate::model::CustomCommand {
+            id: name.to_lowercase(),
+            name: name.into(),
+            keyword: "浏览器".into(),
+            action: "url".into(),
+            target: "https://example.com".into(),
+            args: String::new(),
+            description: String::new(),
+            enabled: true,
+        }
+    }
+
+    fn app(name: &str) -> crate::model::AppEntry {
+        crate::model::AppEntry {
+            id: name.to_lowercase(),
+            name: name.into(),
+            target: format!("C:/apps/{name}.exe"),
+            lnk: format!("C:/start/{name}.lnk"),
+            icon: None,
+            source: "start".into(),
+        }
+    }
+
+    /// Turning fuzzy search off has to reach the non-file sources as well.
+    /// They went through `match_score`, the fuzzy variant, so a subsequence
+    /// hit survived the switch and the setting only half worked.
+    #[test]
+    fn fuzzy_off_reaches_custom_commands_too() {
+        let cmds = vec![custom("Chrome")];
+        assert_eq!(custom_command_hits(&cmds, "crme", 6, "zh", true).len(), 1);
+        assert!(
+            custom_command_hits(&cmds, "crme", 6, "zh", false).is_empty(),
+            "chrm is a subsequence, not a substring"
+        );
+        assert_eq!(
+            custom_command_hits(&cmds, "chr", 6, "zh", false).len(),
+            1,
+            "a real substring still matches"
+        );
+    }
+
+    #[test]
+    fn fuzzy_off_reaches_apps_too() {
+        let apps = vec![app("Visual Studio Code")];
+        assert_eq!(app_hits(&apps, "vscode", 12, "zh", true).len(), 1);
+        assert!(
+            app_hits(&apps, "vscode", 12, "zh", false).is_empty(),
+            "vscode is a subsequence, not a substring"
+        );
+        assert_eq!(app_hits(&apps, "studio", 12, "zh", false).len(), 1);
     }
 }

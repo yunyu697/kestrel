@@ -20,6 +20,25 @@ pub struct ParsedQuery {
     pub in_path: Option<String>,
 }
 
+impl ParsedQuery {
+    /// Whether this query narrows the file index at all.
+    ///
+    /// A query that carries nothing but a `size:` / `dm:` filter still has to
+    /// run — the check used to look only at terms, extensions, `type:` and
+    /// `in:`, so `size:>10mb` on its own skipped the file search entirely and
+    /// the panel said there was nothing to show.
+    pub fn filters_files(&self) -> bool {
+        !self.terms.is_empty()
+            || !self.exts.is_empty()
+            || self.kind.is_some()
+            || self.in_path.is_some()
+            || self.min_size.is_some()
+            || self.max_size.is_some()
+            || self.after.is_some()
+            || self.before.is_some()
+    }
+}
+
 /// Bitmap of ASCII letters (bit 0 = 'a') required by a lowercase term.
 fn term_letter_mask(term: &str) -> u32 {
     if !term.is_ascii() {
@@ -34,23 +53,26 @@ fn term_letter_mask(term: &str) -> u32 {
     m
 }
 
-fn parse_size(v: &str) -> Option<u64> {
+/// Size combined with the multiplier its unit implied. Kept apart so a range
+/// can lend the right-hand unit to a bare left-hand number.
+fn parse_size_scaled(v: &str) -> Option<(f64, u64)> {
     let v = v.trim().to_lowercase();
-    let (num, mult) = if let Some(n) = v.strip_suffix("kb").or_else(|| v.strip_suffix("k")) {
+    let (num, mult) = if let Some(n) = v.strip_suffix("kb").or_else(|| v.strip_suffix('k')) {
         (n, 1024u64)
-    } else if let Some(n) = v.strip_suffix("mb").or_else(|| v.strip_suffix("m")) {
+    } else if let Some(n) = v.strip_suffix("mb").or_else(|| v.strip_suffix('m')) {
         (n, 1024 * 1024)
-    } else if let Some(n) = v.strip_suffix("gb").or_else(|| v.strip_suffix("g")) {
+    } else if let Some(n) = v.strip_suffix("gb").or_else(|| v.strip_suffix('g')) {
         (n, 1024 * 1024 * 1024)
     } else if let Some(n) = v.strip_suffix('b') {
         (n, 1)
     } else {
         (v.as_str(), 1)
     };
-    num.trim()
-        .parse::<f64>()
-        .ok()
-        .map(|n| (n * mult as f64) as u64)
+    num.trim().parse::<f64>().ok().map(|n| (n, mult))
+}
+
+fn parse_size(v: &str) -> Option<u64> {
+    parse_size_scaled(v).map(|(n, mult)| (n * mult as f64) as u64)
 }
 
 fn parse_date(v: &str) -> Option<i64> {
@@ -69,27 +91,71 @@ fn parse_date(v: &str) -> Option<i64> {
         return Some(t.timestamp());
     }
     if let Ok(d) = chrono::NaiveDate::parse_from_str(&v, "%Y-%m-%d") {
-        return d
-            .and_hms_opt(0, 0, 0)
-            .map(|x| x.and_local_timezone(chrono::Local).unwrap().timestamp());
+        return local_midnight(d);
     }
     if let Ok(y) = v.parse::<i32>() {
         if (1990..=2100).contains(&y) {
-            return chrono::NaiveDate::from_ymd_opt(y, 1, 1).map(|x| {
-                x.and_hms_opt(0, 0, 0)
-                    .unwrap()
-                    .and_local_timezone(chrono::Local)
-                    .unwrap()
-                    .timestamp()
-            });
+            return chrono::NaiveDate::from_ymd_opt(y, 1, 1).and_then(local_midnight);
         }
     }
     None
 }
 
+/// Local midnight for a date, without the panic `LocalResult::unwrap()` brings.
+///
+/// Some zones skip midnight on a DST change (and a date-only query is exactly
+/// where that lands). A typed filter must never take the search thread down, so
+/// a gap simply means "no such instant" and an ambiguous midnight picks the
+/// earlier one.
+fn local_midnight(d: chrono::NaiveDate) -> Option<i64> {
+    use chrono::LocalResult;
+    match d.and_hms_opt(0, 0, 0)?.and_local_timezone(chrono::Local) {
+        LocalResult::Single(t) | LocalResult::Ambiguous(t, _) => Some(t.timestamp()),
+        LocalResult::None => None,
+    }
+}
+
+/// Cut a quoted `in:"…"` / `path:"…"` out of the raw query before splitting.
+///
+/// The path is the only filter value that can contain spaces, and trimming
+/// quotes off a whitespace-separated token can never work: `in:"C:\Program
+/// Files"` was already cut in half by then, leaving `c:\program` as the filter
+/// and `files"` as a search term the user never typed.
+fn take_quoted_path(raw: &str) -> (Option<String>, String) {
+    let bytes = raw.as_bytes();
+    for (key, len) in [("in:", 3usize), ("path:", 5)] {
+        for (i, _) in raw.char_indices() {
+            if i + len > bytes.len() {
+                break;
+            }
+            if !bytes[i..i + len].eq_ignore_ascii_case(key.as_bytes()) {
+                continue;
+            }
+            if i > 0 && !bytes[i - 1].is_ascii_whitespace() {
+                continue;
+            }
+            let after = i + len;
+            if !raw[after..].starts_with('"') {
+                break; // an unquoted `in:` goes through the normal token loop
+            }
+            let body = &raw[after + 1..];
+            let Some(end) = body.find('"') else { break };
+            let value = body[..end].to_lowercase();
+            let mut rest = String::with_capacity(raw.len());
+            rest.push_str(&raw[..i]);
+            rest.push(' ');
+            rest.push_str(&body[end + 1..]);
+            return (Some(value), rest);
+        }
+    }
+    (None, raw.to_string())
+}
+
 pub fn parse(raw: &str) -> ParsedQuery {
     let mut q = ParsedQuery::default();
-    for token in raw.split_whitespace() {
+    let (quoted, rest) = take_quoted_path(raw);
+    q.in_path = quoted;
+    for token in rest.split_whitespace() {
         let lower = token.to_lowercase();
         if let Some(v) = lower.strip_prefix("ext:") {
             for e in v.split(',') {
@@ -106,14 +172,26 @@ pub fn parse(raw: &str) -> ParsedQuery {
             } else if let Some(rest) = v.strip_prefix('<') {
                 q.max_size = parse_size(rest);
             } else if let Some((a, b)) = v.split_once("..").or_else(|| v.split_once('-')) {
-                q.min_size = parse_size(a);
-                q.max_size = parse_size(b);
+                let right = parse_size_scaled(b);
+                let unit = right.map(|(_, m)| m).unwrap_or(1);
+                q.min_size = parse_size_scaled(a).map(|(n, m)| {
+                    // `size:1-5mb` reads as 1 MB, not one byte: a bare number on
+                    // the left borrows the unit written on the right.
+                    let m = if m == 1 && unit > 1 { unit } else { m };
+                    (n * m as f64) as u64
+                });
+                q.max_size = right.map(|(n, m)| (n * m as f64) as u64);
             } else if let Some(n) = parse_size(v) {
                 q.min_size = Some(n.saturating_sub(1024));
                 q.max_size = Some(n + 1024);
             }
         } else if let Some(v) = lower.strip_prefix("dm:") {
-            if let Some(rest) = v.strip_prefix('>') {
+            if let Some((a, b)) = v.split_once("..") {
+                // Ranges read the same way `size:` ranges do; a hyphen is not
+                // usable here because dates are full of them.
+                q.after = parse_date(a);
+                q.before = parse_date(b);
+            } else if let Some(rest) = v.strip_prefix('>') {
                 q.after = parse_date(rest);
             } else if let Some(rest) = v.strip_prefix('<') {
                 q.before = parse_date(rest);
@@ -195,13 +273,10 @@ fn contains_ci(hay: &str, needle: &str) -> bool {
 /// Higher is better.
 ///
 /// `fuzzy` enables the subsequence fallback: without it only a real
-/// substring matches. The setting used to be ignored, so "fuzzy search" was
-/// always on.
-pub fn match_score(hay: &str, needle: &str) -> Option<f64> {
-    match_score_ex(hay, needle, true)
-}
-
-pub fn match_score_ex(hay: &str, needle: &str, fuzzy: bool) -> Option<f64> {
+/// substring matches. Every caller now passes the user's setting through —
+/// files, apps and built-in commands used to disagree about it, so turning
+/// "fuzzy search" off only half worked.
+pub fn match_score(hay: &str, needle: &str, fuzzy: bool) -> Option<f64> {
     if needle.is_empty() {
         return Some(0.0);
     }
@@ -393,24 +468,24 @@ impl<'a> Scorer<'a> {
             // those matches to be possible; otherwise skip straight to path
             // matching. One AND prunes most entries with zero string work.
             if tmask == 0 || (e.mask & tmask) == tmask {
-                merge_best(&mut best, match_score_ex(e.lower(), term, self.fuzzy));
+                merge_best(&mut best, match_score(e.lower(), term, self.fuzzy));
                 if best.is_none() && self.pinyin && !e.py.is_empty() {
                     merge_best(
                         &mut best,
-                        match_score_ex(&e.py, term, self.fuzzy).map(|s| s * 0.94),
+                        match_score(&e.py, term, self.fuzzy).map(|s| s * 0.94),
                     );
                 }
                 if best.is_none() && self.pinyin && !e.pyf.is_empty() {
                     merge_best(
                         &mut best,
-                        match_score_ex(&e.pyf, term, self.fuzzy).map(|s| s * 0.86),
+                        match_score(&e.pyf, term, self.fuzzy).map(|s| s * 0.86),
                     );
                 }
             }
             if best.is_none() && self.match_path {
                 merge_best(
                     &mut best,
-                    match_score_ex(&e.path, term, self.fuzzy).map(|s| s * 0.62),
+                    match_score(&e.path, term, self.fuzzy).map(|s| s * 0.62),
                 );
             }
             total += best?;
@@ -694,6 +769,84 @@ mod tests {
         assert!(glob_match("会议记录.txt", "*记录*"));
         // Case-insensitive, like every other matcher here.
         assert!(glob_match("README.TXT", "*.txt"));
+    }
+
+    /// A filter on its own is still a query. `size:>10mb` used to skip the file
+    /// search entirely, so the panel answered "nothing found" to a question it
+    /// had never asked the index.
+    #[test]
+    fn a_filter_on_its_own_still_counts_as_a_file_query() {
+        for raw in [
+            "size:>10mb",
+            "size:5mb",
+            "size:1-5mb",
+            "dm:today",
+            "dm:>2026-01-01",
+            "dm:2026-01-01..2026-02-01",
+            "report",
+            "ext:md",
+            "type:file",
+            "in:docs",
+        ] {
+            assert!(parse(raw).filters_files(), "{raw} should search files");
+        }
+        assert!(!parse("").filters_files(), "an empty query is not a filter");
+    }
+
+    /// The one filter value that can hold a space has to be cut out before the
+    /// query is split; trimming quotes per token left `c:\program` behind and
+    /// turned the tail into a search term.
+    #[test]
+    fn a_quoted_in_filter_keeps_its_spaces() {
+        let q = parse(r#"in:"C:\Program Files" report"#);
+        assert_eq!(q.in_path.as_deref(), Some(r"c:\program files"));
+        assert_eq!(q.terms, vec!["report".to_string()]);
+        // Still works unquoted, and `path:` is the same filter.
+        assert_eq!(parse("in:docs").in_path.as_deref(), Some("docs"));
+        assert_eq!(
+            parse(r#"path:"D:\a b""#).in_path.as_deref(),
+            Some(r"d:\a b")
+        );
+    }
+
+    #[test]
+    fn a_size_range_takes_its_unit_from_the_right_hand_side() {
+        // `1-5mb` reads as 1 MB..5 MB, not 1 byte..5 MB.
+        let q = parse("size:1-5mb");
+        assert_eq!(q.min_size, Some(1024 * 1024));
+        assert_eq!(q.max_size, Some(5 * 1024 * 1024));
+        // Both sides explicit: untouched.
+        let q = parse("size:1kb-5mb");
+        assert_eq!(q.min_size, Some(1024));
+        assert_eq!(q.max_size, Some(5 * 1024 * 1024));
+        // No unit anywhere: plain bytes.
+        let q = parse("size:100-200");
+        assert_eq!((q.min_size, q.max_size), (Some(100), Some(200)));
+    }
+
+    #[test]
+    fn a_date_range_sets_both_bounds() {
+        let q = parse("dm:2026-01-01..2026-02-01");
+        assert!(q.after.is_some(), "after missing");
+        assert!(q.before.is_some(), "before missing");
+        assert!(q.after < q.before);
+    }
+
+    /// A date-only filter used to `unwrap()` the local-time result, which
+    /// panics in any zone that skips or repeats midnight on a DST change. The
+    /// helper has to answer, not abort the search thread.
+    #[test]
+    fn a_date_filter_never_panics_on_an_odd_local_midnight() {
+        for raw in [
+            "dm:2026-03-29",
+            "dm:<2026-03-29",
+            "dm:>2026-10-25",
+            "dm:2026",
+        ] {
+            let q = parse(raw);
+            assert!(q.after.is_some() || q.before.is_some(), "{raw} was dropped");
+        }
+        assert_eq!(parse("dm:not-a-date").after, None);
     }
 
     #[test]
