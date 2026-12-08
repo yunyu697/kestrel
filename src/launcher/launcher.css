@@ -46,6 +46,20 @@
   transform: translateY(-8px) scale(0.975);
 }
 
+/* Quick Switch does not fade. It is summoned every time the user opens a file
+   dialog, and a 200 ms opacity ramp on a translucent window is exactly what
+   "闪" looks like: the frame at `show()` catches the card at a few percent
+   opacity — a blank rectangle over the dialog — and the content only arrives
+   afterwards. Worse, the ramp starts from a `requestAnimationFrame` while the
+   window is still hidden, and Chromium throttles those in a hidden window, so
+   how much of the ramp the first visible frame shows depends on timing.
+   With no transition the box is drawn once, complete, in the first frame.
+   The global launcher keeps the ramp: it is summoned deliberately, alone on
+   screen, and reads better with it. */
+.shell[data-qs="true"] .card {
+  transition: none;
+}
+
 /* ---------------- search bar ---------------- */
 
 .bar {

@@ -474,7 +474,14 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
             .decorations(false)
             .transparent(true)
             .shadow(false)
-            .always_on_top(true)
+            // Not topmost at creation: one window serves two roles, and the
+            // Quick Switch box must never sit in the topmost band (it belongs
+            // on the file dialog's level). tao caches this flag and re-applies
+            // it through its own state machine, which cannot be kept in sync
+            // with the box's "follow the dialog" placement. The band is set
+            // through `win::set_topmost` instead: cleared before the box is
+            // shown, set again by `ui::show_launcher` for the launcher role.
+            .always_on_top(false)
             .skip_taskbar(true)
             .visible(false)
             .focused(true);

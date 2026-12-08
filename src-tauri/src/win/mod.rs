@@ -764,6 +764,39 @@ fn insert_after(anchor_topmost: bool, neighbour: Option<(HWND, bool)>) -> HWND {
 /// `GW_HWNDPREV` — the window immediately *above* the given one in z-order.
 const GW_HWNDPREV: u32 = 3;
 
+/// A window's current screen rectangle as `(x, y, width, height)`.
+///
+/// The follower compares this against the geometry it computed instead of
+/// trusting its own last request. Two things follow: a tick that finds the
+/// window already in place issues no `SetWindowPos` at all, and anything else
+/// that moved the window (the launcher handing it back, a settings change,
+/// Windows itself) is corrected on the next tick instead of being invisible to
+/// the loop until the dialog happens to move.
+pub fn window_rect(hwnd: HWND) -> Option<(i32, i32, u32, u32)> {
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+        return None;
+    }
+    let w = (r.right - r.left).max(0) as u32;
+    let h = (r.bottom - r.top).max(0) as u32;
+    Some((r.left, r.top, w, h))
+}
+
+/// Whether the box is already exactly where [`keep_above`] would put it: same
+/// band as the anchor, and the next visible window above the anchor.
+///
+/// Split from `keep_above` so the caller can wait for a violation to persist
+/// before acting on it. A translucent window repaints on every placement, so a
+/// relation that reads wrong for a single frame must not turn into a placement.
+pub fn qs_z_ok(child: HWND, anchor: HWND) -> bool {
+    is_topmost(child) == is_topmost(anchor) && sits_right_above(child, anchor)
+}
+
 /// Is the first *visible* window above `anchor` the `child`?
 ///
 /// Invisible helper windows (IME, tooltip owners, the dialog's own hidden

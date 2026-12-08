@@ -430,7 +430,10 @@ export default function Launcher() {
       // Read where the dialog stands up front: the first keystroke already
       // needs it, and waiting for that keystroke costs a round trip.
       loadQsContext();
-      requestAnimationFrame(() => shellRef.current?.setAttribute("data-enter", "false"));
+      // Synchronously, not in a rAF: the window is shown ~40 ms from now and a
+      // hidden window's rAF is throttled, so the flip could land *after*
+      // `show()` — the box then painted its hidden pose (opacity 0) first.
+      shellRef.current?.setAttribute("data-enter", "false");
       setTimeout(() => inputRef.current?.focus(), 30);
     });
     const u9 = await win.listen("quickswitch://moved", () => {
@@ -459,7 +462,22 @@ export default function Launcher() {
         (st.query === "" ? recentDirs(st.qsDirs, st.qsFolder)[st.dirSel] : st.hits[st.selected]?.path);
       if (target) qsJumpRef.current(target, true);
     });
-    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, uh].forEach((f) => f());
+    const u11 = await win.listen<string[]>("quickswitch://resume", (e) => {
+      // The same session coming back: a modal question on the dialog was
+      // answered, a minimised dialog was restored, or the global launcher was
+      // closed. Switch to Quick Switch mode but keep the box as it was — an
+      // empty query, a cleared list and a replayed enter animation here read
+      // as the box blinking on every round trip.
+      setQuick(true);
+      setMode("search");
+      setMenuOpen(false);
+      setAction(null);
+      if (Array.isArray(e.payload)) setQsDirs(e.payload);
+      loadQsContext();
+      shellRef.current?.setAttribute("data-enter", "false");
+      setTimeout(() => inputRef.current?.focus(), 30);
+    });
+    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, uh].forEach((f) => f());
   }, [settings, loadQsContext]);
 
   useEffect(() => {

@@ -236,10 +236,12 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // judged against the *previous* show and the window hid itself a moment
     // after appearing.
     mark_shown();
+    // Topmost *before* the window appears. Setting it after `show()` leaves one
+    // frame with the launcher in the normal band, i.e. underneath whichever
+    // window happens to be in front — the flash on a double Ctrl.
+    set_topmost(app, true);
     let _ = win.show();
     crate::debug_log::qs_log_verbose("show: shown");
-    set_topmost(app, true);
-    crate::debug_log::qs_log_verbose("show: topmost");
     let _ = win.set_focus();
     crate::debug_log::qs_log_verbose("show: focused");
     state
@@ -259,13 +261,24 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
 /// frontend has switched to Quick Switch mode — otherwise it would briefly
 /// display the normal launcher UI.
 pub fn show_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize) {
-    show_quick_switch_at(app, state, hwnd, true);
+    show_quick_switch_at(app, state, hwnd, true, true);
 }
 
 /// Attach the box to `hwnd`. `take_focus` is false when the box is merely
 /// coming back after the launcher was closed: the user is returning to the
 /// *dialog*, so stealing the caret into our own box would be wrong.
-fn show_quick_switch_at(app: &AppHandle, state: &Arc<AppState>, hwnd: isize, take_focus: bool) {
+///
+/// `fresh` says whether this is a new dialog (start with an empty box) or the
+/// same one coming back after a detour — a modal question, a minimised window,
+/// the global launcher. Coming back must not wipe a half-typed query nor
+/// replay the list's enter animation: that reads as the box blinking.
+fn show_quick_switch_at(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    hwnd: isize,
+    take_focus: bool,
+    fresh: bool,
+) {
     let Some(win) = launcher(app) else { return };
     // Bind the box to this dialog FIRST: the follower thread keys off
     // `state.dialog` for following and for hiding when the dialog dies.
@@ -302,11 +315,37 @@ fn show_quick_switch_at(app: &AppHandle, state: &Arc<AppState>, hwnd: isize, tak
         return;
     };
     crate::debug_log::qs_log(&format!("show_qs hwnd={hwnd:#x} geom=({x},{y},{w},{h})"));
+    // Leave the topmost band *before* the window appears.
+    //
+    // The window is created with `always_on_top` for the global launcher, and a
+    // launcher show sets the bit again, so the box used to appear in the
+    // topmost band — over everything — and drop to the dialog's band one frame
+    // later. Both frames are visible: the box flashes on top and then sinks.
+    // Clearing the bit while it is still hidden makes the first painted frame
+    // the final one.
+    if let Ok(q) = win.hwnd() {
+        crate::win::set_topmost(q.0 as isize, false);
+    }
     let _ = win.set_min_size(Some(tauri::LogicalSize::new(260.0, 140.0)));
-    let _ = win.set_size(tauri::PhysicalSize::new(w, h));
-    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    // One synchronous move while still hidden, so the first frame is already at
+    // the final size and place. `set_size` + `set_position` reach the window
+    // through the UI thread as two separate asynchronous requests, which left a
+    // frame with the new size at the old position.
+    let placed = match win.hwnd() {
+        Ok(q) => crate::win::set_bounds(q.0 as isize, x, y, w, h),
+        Err(_) => false,
+    };
+    if !placed {
+        let _ = win.set_size(tauri::PhysicalSize::new(w, h));
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
     let dirs = state.qs_history.lock().clone();
-    let _ = app.emit("quickswitch://show", dirs);
+    if fresh {
+        let _ = app.emit("quickswitch://show", dirs);
+    } else {
+        // Same session returning: keep the query, the list and the caret.
+        let _ = app.emit("quickswitch://resume", dirs);
+    }
     // Give the frontend a moment to apply Quick Switch mode while the window
     // is still invisible, so the first painted frame is already the QS box.
     std::thread::sleep(std::time::Duration::from_millis(40));
@@ -403,16 +442,18 @@ pub fn close_launcher(app: &AppHandle, state: &Arc<AppState>) {
     let resume = state.dialog.lock().is_some();
     hide_launcher(app);
     if resume {
-        resume_quick_switch(app, state);
+        resume_quick_switch(app, state, false);
     }
 }
 
 /// Put the box back under the dialog that is still bound, if any.
 ///
-/// `pub(crate)`: the follower also uses it to bring the box back after a modal
-/// child of the dialog closed, which needs the same no-focus-grab behaviour as
-/// the launcher round trip.
-pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>) {
+/// Used to bring the box back after a modal child of the dialog closed, after
+/// the global launcher gave the window back, and when the dialog is restored
+/// from the taskbar. All three are the *same* session returning, so the query,
+/// the list and the typed state are kept (`fresh = false`); whether the caret
+/// moves into the box is the caller's call.
+pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>, take_focus: bool) {
     let Some(dialog) = *state.dialog.lock() else {
         return;
     };
@@ -428,8 +469,9 @@ pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>) {
         return;
     }
     crate::debug_log::qs_log(&format!("resume QS on dialog {dialog:#x}"));
-    // No focus grab: the user is going back to the dialog, not to our box.
-    show_quick_switch_at(app, state, dialog, false);
+    // `fresh = false`: this is the same session returning, so the box comes
+    // back with whatever the user had typed instead of an empty list.
+    show_quick_switch_at(app, state, dialog, take_focus, false);
 }
 
 pub fn toggle_launcher(app: &AppHandle, state: &Arc<AppState>) {

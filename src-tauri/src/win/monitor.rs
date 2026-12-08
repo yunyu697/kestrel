@@ -1197,14 +1197,33 @@ fn place_box(
     (x, wa.1, width, h_full)
 }
 
-/// Apply a computed geometry unconditionally (session start / re-attach).
+/// Apply a computed geometry (session start / re-attach).
+///
+/// Skips the move when the window is already there, and moves it in one
+/// synchronous call when it is not. Both halves are about flicker: this runs on
+/// every return to the dialog, and `set_size` + `set_position` are two
+/// asynchronous requests to the UI thread — they re-send `WM_WINDOWPOSCHANGED`,
+/// resize the WebView and repaint, so asking for the same rectangle the window
+/// already has made the box blink each time the user clicked back into the
+/// dialog. Quantised geometry also means "already there" is the common case.
 pub fn position_for_dialog(win: WebviewWindow, hwnd: HWND, rows: u32, scale: f64, style: &str) {
     let Some((x, y, w, h)) = compute_qs_geometry(hwnd, rows, scale, style) else {
         return;
     };
+    let Ok(qs) = win.hwnd() else {
+        return;
+    };
+    if crate::win::window_rect(qs.0 as isize) == Some((x, y, w, h)) {
+        return;
+    }
     // The attached box is smaller than the normal launcher: relax the min size
-    // so it can shrink down to a single result row when an edge is hit.
+    // so it can shrink down to a single result row when an edge is hit. Before
+    // the move — a size below the current minimum would be clamped.
     let _ = win.set_min_size(Some(tauri::LogicalSize::new(260.0, 140.0)));
+    if crate::win::set_bounds(qs.0 as isize, x, y, w, h) {
+        return;
+    }
+    // The raw call was refused (the window is going away, most likely).
     let _ = win.set_size(tauri::PhysicalSize::new(w, h));
     let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
 }
@@ -1268,15 +1287,38 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
     // Dismissal records are managed by the caller: a *destroyed* dialog must
     // forget its own (HWNDs get recycled), while a merely hidden one must
     // keep it so the box does not spring back when the dialog reappears.
-    if crate::ui::launcher_visible(state) {
+    //
+    // Hide unconditionally. This used to run only when the cached
+    // `launcher_visible` flag said the box was up, and that flag is written by
+    // three different threads (the attach worker, the blur confirmation, the
+    // hotkey). One lost update left the box on screen with no dialog behind it
+    // *and no owner*: the binding is cleared two lines above, so no later tick
+    // ever looks at that window again — the "对话框关了，QS 还在" report.
+    // `hide_launcher` is idempotent, and the launcher role is excluded because
+    // it owns the window through `launcher_override`.
+    if !state.launcher_override.load(Ordering::Relaxed) {
         crate::ui::hide_launcher(app);
     }
 }
 
+/// How long a disabled dialog has to stay disabled before the box steps aside.
+/// The shell dips the flag for a few frames on every folder navigation; a
+/// real modal question stays up for far longer.
+const MODAL_STEP_ASIDE_MS: u64 = 120;
+
+/// How often the follower re-measures the z-order relation. A few times a
+/// second is enough to catch a window wedged in between, and rare enough that
+/// a misread frame cannot turn into a repaint at the tick rate.
+const Z_CHECK_MS: u64 = 60;
+
 fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
     crate::supervise_forever("kestrel-qs-follow", move || {
-        // Last applied geometry: (x, y, width, height).
-        let mut last: (i32, i32, u32, u32) = (0, 0, 0, 0);
+        // Last target handed to the window: (x, y, width, height). Only an
+        // early-out — whether the window actually has to move is decided by
+        // reading its real rectangle, so a move issued by another path (the
+        // launcher handing the window back, a settings change) is not invisible
+        // here.
+        let mut last: Option<(i32, i32, u32, u32)> = None;
         // Which dialog those cached values belong to. A foreground event or
         // a hand-over can change `state.dialog` between two ticks; every
         // cached value below is per-dialog and must be dropped when it does.
@@ -1306,6 +1348,28 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // prompt, the shell's "folder already exists" question) disabled it, so
         // the box steps aside while the question is up and returns after.
         let mut stepped_aside_for_modal = false;
+        // How long the dialog has been disabled. The shell disables a dialog
+        // for a few frames while it navigates, and stepping aside on the first
+        // disabled sample turned folder browsing into a blink: hide, come back,
+        // hide again. Only a question that stays up counts.
+        let mut disabled_since: Option<Instant> = None;
+        // Z-order watchdog: checked a few times a second, acted on only when
+        // the violation survives two checks (see below).
+        let mut last_z_check = Instant::now() - Duration::from_secs(1);
+        let mut z_strikes = 0u8;
+        // Handle-recycling watchdog, sampled once a second.
+        let mut last_class_check = Instant::now() - Duration::from_secs(1);
+        // Field diagnostic: how often the box was placed, re-placed or
+        // shown/hidden in the last few seconds. "It still flickers" is a
+        // report about frequency, so the log has to carry one — a single
+        // number separates "a placement on every drag frame" (expected) from
+        // "a placement 60 times a second while nothing moves" (the bug).
+        let mut last_summary = Instant::now();
+        let mut n_geom = 0u32;
+        let mut n_zfix = 0u32;
+        let mut n_show = 0u32;
+        let mut n_hide = 0u32;
+        let mut was_visible = false;
         loop {
             // A bound dialog is being followed: 16 ms is what makes a drag look
             // attached. With no binding the loop only waits for one to appear
@@ -1316,11 +1380,53 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             let Some(win) = crate::ui::launcher(&app) else {
                 continue;
             };
+            // No binding but the box is still up in Quick Switch mode: the
+            // session lost its dialog without going through `end_session`.
+            // Every branch below is keyed off the binding, so nothing else
+            // would ever take that window off screen — it would sit there
+            // until the user happened to open another dialog. Collect it here.
+            // (`launcher_visible` is deliberately not consulted: it is the flag
+            // that can go stale, and the real window state is what matters.)
+            let orphaned = orphaned_box(
+                state.dialog.lock().is_some(),
+                state.qs_active.load(Ordering::Relaxed),
+                state.launcher_override.load(Ordering::Relaxed),
+            );
+            if orphaned {
+                crate::debug_log::qs_log("follower: no binding left -> hide orphaned box");
+                crate::ui::hide_launcher(&app);
+                last_h = None;
+                last = None;
+                hidden_since = None;
+                hidden_for_iconic = false;
+                continue;
+            }
+            let visible_now = crate::ui::launcher_visible(&state);
+            if visible_now != was_visible {
+                was_visible = visible_now;
+                if visible_now {
+                    n_show += 1;
+                } else {
+                    n_hide += 1;
+                }
+            }
+            if last_summary.elapsed() >= Duration::from_secs(5) {
+                last_summary = Instant::now();
+                if n_geom + n_zfix + n_show + n_hide > 0 {
+                    crate::debug_log::qs_log(&format!(
+                        "qs 5s: geom={n_geom} zfix={n_zfix} show={n_show} hide={n_hide}"
+                    ));
+                    n_geom = 0;
+                    n_zfix = 0;
+                    n_show = 0;
+                    n_hide = 0;
+                }
+            }
             let Some(h) = *state.dialog.lock() else {
                 last_h = None;
                 hidden_since = None;
                 hidden_for_iconic = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1340,7 +1446,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 hidden_since = None;
                 hidden_for_iconic = false;
                 stepped_aside_for_modal = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1369,7 +1475,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 }
                 hidden_since = None;
                 hidden_for_iconic = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1383,6 +1489,29 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             let exists = unsafe { IsWindow(h) != 0 };
             let on_screen = exists && unsafe { IsWindowVisible(h) != 0 };
             let iconic = exists && unsafe { IsIconic(h) != 0 };
+
+            // The handle may have been recycled by a window that has nothing to
+            // do with the dialog we bound to (a dialog closes, the number is
+            // handed to the next window created). `IsWindow` then keeps saying
+            // "alive" and the box follows a stranger. Sampled once a second —
+            // a `GetClassNameW` per tick on a handle we already trust is not
+            // worth it.
+            if exists && last_class_check.elapsed() >= Duration::from_millis(1000) {
+                last_class_check = Instant::now();
+                let class = class_name(h);
+                if class != "#32770" {
+                    crate::debug_log::qs_log(&format!(
+                        "follower: {h:#x} is {class:?} now, not a dialog -> end session"
+                    ));
+                    state.forget_qs_dialog(h);
+                    end_session(&app, &state);
+                    last_h = None;
+                    last = None;
+                    hidden_since = None;
+                    hidden_for_iconic = false;
+                    continue;
+                }
+            }
 
             // Really destroyed: hand the box to another dialog that is still
             // open, or end the session if there is none.
@@ -1399,7 +1528,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 if hand_over_dialog(&app, &state, h).is_some() {
                     hidden_since = None;
                     hidden_for_iconic = false;
-                    last = (0, 0, 0, 0);
+                    last = None;
                     last_rect = RECT {
                         left: 0,
                         top: 0,
@@ -1413,7 +1542,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 end_session(&app, &state);
                 hidden_since = None;
                 hidden_for_iconic = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1444,20 +1573,30 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             //
             // Only a box that was actually on screen is remembered, so a box
             // the user had already dismissed is not resurrected here.
+            //
+            // The same flag dips for a few frames whenever the shell
+            // navigates a folder, so the step-aside waits for it to stay down.
+            // Reacting to the first sample made browsing blink: hide, resume,
+            // hide again, each round trip replaying the enter animation.
             if unsafe { IsWindowEnabled(h) } == 0 {
                 hidden_since = None;
-                if crate::ui::launcher_visible(&state) {
+                let since = *disabled_since.get_or_insert_with(Instant::now);
+                if crate::ui::launcher_visible(&state)
+                    && since.elapsed() >= Duration::from_millis(MODAL_STEP_ASIDE_MS)
+                {
                     crate::debug_log::qs_log(&format!(
-                        "follower: dialog {h:#x} disabled by a modal -> hide"
+                        "follower: dialog {h:#x} disabled for {}ms by a modal -> hide",
+                        since.elapsed().as_millis()
                     ));
                     stepped_aside_for_modal = true;
                     crate::ui::hide_launcher(&app);
                 }
                 continue;
             }
+            disabled_since = None;
             if stepped_aside_for_modal {
                 stepped_aside_for_modal = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1469,7 +1608,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 // answering the dialog, not our box.
                 if !state.is_qs_dismissed(h) {
                     crate::debug_log::qs_log("follower: modal closed -> box back");
-                    crate::ui::resume_quick_switch(&app, &state);
+                    crate::ui::resume_quick_switch(&app, &state, false);
                 }
                 continue;
             }
@@ -1486,7 +1625,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     if hand_over_dialog(&app, &state, h).is_some() {
                         hidden_since = None;
                         hidden_for_iconic = false;
-                        last = (0, 0, 0, 0);
+                        last = None;
                         last_rect = RECT {
                             left: 0,
                             top: 0,
@@ -1503,7 +1642,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     end_session(&app, &state);
                     hidden_since = None;
                     hidden_for_iconic = false;
-                    last = (0, 0, 0, 0);
+                    last = None;
                     last_rect = RECT {
                         left: 0,
                         top: 0,
@@ -1516,10 +1655,13 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
             hidden_since = None;
 
-            // Restored from the taskbar: bring the box back.
+            // Restored from the taskbar: bring the box back as it was. `resume`
+            // rather than a fresh attach — the dialog just regained the
+            // foreground, so the caret belongs to the dialog and whatever the
+            // user had typed in the box has to survive.
             if hidden_for_iconic {
                 hidden_for_iconic = false;
-                last = (0, 0, 0, 0);
+                last = None;
                 last_rect = RECT {
                     left: 0,
                     top: 0,
@@ -1527,7 +1669,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     bottom: 0,
                 };
                 last_rows = u32::MAX;
-                crate::ui::show_quick_switch(&app, &state, h);
+                crate::ui::resume_quick_switch(&app, &state, true);
                 continue;
             }
 
@@ -1535,19 +1677,37 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 continue;
             }
 
+            let qs_hwnd = win.hwnd().ok().map(|q| q.0 as isize);
+
             // Z-order: keep the box on the dialog's level, directly above it.
             //
             // `keep_above` is a state check, not an action: it reads the window
             // currently sitting above the box and re-places the box only when a
             // *visible* window has been wedged in between (or when the topmost
-            // bit is still set from an older build/session). Cost per tick is a
-            // couple of cheap queries and no paint.
-            if let Ok(qs) = win.hwnd() {
-                if crate::win::keep_above(qs.0 as isize, h) {
-                    crate::debug_log::qs_log("follower: z-order re-attached above dialog");
+            // bit is still set from an older build/session).
+            //
+            // Two guards keep it from becoming a repaint loop. The check runs a
+            // few times a second instead of on every tick, and a violation has
+            // to survive two checks before it is acted on: the relation is
+            // measured across processes, one frame can read wrong (an IME
+            // window sliding through the gap, the dialog being re-raised), and
+            // a placement of a translucent window is a visible repaint.
+            if let Some(q) = qs_hwnd {
+                if last_z_check.elapsed() >= Duration::from_millis(Z_CHECK_MS) {
+                    last_z_check = Instant::now();
+                    if crate::win::qs_z_ok(q, h) {
+                        z_strikes = 0;
+                    } else if z_strikes >= 1 {
+                        z_strikes = 0;
+                        if crate::win::keep_above(q, h) {
+                            n_zfix += 1;
+                            crate::debug_log::qs_log("follower: z-order re-attached above dialog");
+                        }
+                    } else {
+                        z_strikes = 1;
+                    }
                 }
             }
-            let qs_hwnd = win.hwnd().ok().map(|q| q.0 as isize);
 
             // Follow the dialog: only touch the window when something
             // actually changed (repeated set_size / set_position cause
@@ -1566,16 +1726,22 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 || rect.top != last_rect.top
                 || rect.right != last_rect.right
                 || rect.bottom != last_rect.bottom;
-            if !moved && rows == last_rows && last != (0, 0, 0, 0) {
+            if !moved && rows == last_rows && last.is_some() {
                 // The dialog did not move: nothing to recompute.
                 continue;
             }
 
             let scale = crate::ui::launcher_scale(&state);
-            let Some((x, y, w, hh)) = compute_qs_geometry(h, rows, scale, &style) else {
+            let Some(target) = compute_qs_geometry(h, rows, scale, &style) else {
                 continue;
             };
-            if (x, y, w, hh) != last {
+            // Decide from the box's real rectangle, not from `last`: anything
+            // else may have moved it (the launcher handing the window back, a
+            // settings change), and re-sending a rectangle the window already
+            // has still costs a `WM_WINDOWPOSCHANGED`, a WebView resize and a
+            // repaint — visible as a blink.
+            if qs_hwnd.and_then(crate::win::window_rect) != Some(target) {
+                let (x, y, w, hh) = target;
                 crate::debug_log::qs_log(&format!("follower: apply geom ({x},{y},{w},{hh})"));
                 // One synchronous call, not `win.set_size` + `win.set_position`:
                 // tao posts both with `SWP_ASYNCWINDOWPOS`, so on a busy webview
@@ -1587,27 +1753,41 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     None => false,
                 };
                 if !applied {
-                    if w != last.2 || hh != last.3 {
-                        let _ = win.set_size(tauri::PhysicalSize::new(w, hh));
-                    }
-                    if x != last.0 || y != last.1 {
-                        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
-                    }
+                    let _ = win.set_size(tauri::PhysicalSize::new(w, hh));
+                    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
                 }
-                last = (x, y, w, hh);
+                n_geom += 1;
             }
+            last = Some(target);
             last_rect = rect;
             last_rows = rows;
         }
     });
 }
 
+/// Is the box on screen with nothing behind it?
+///
+/// The follow loop is keyed entirely off `state.dialog`; once that binding is
+/// gone every branch below skips, so a window left visible at that point is
+/// never looked at again by anyone. That is the "对话框关了，QS 还在" report: a
+/// box sitting on the desktop with no dialog, no owner and no way to dismiss it
+/// (blur is ignored while `qs_active`, so clicking the desktop does nothing).
+///
+/// Three ways in, all of them real: `end_session` cleared the binding but its
+/// hide was gated on a cached flag; a hide lost a race with a show; the window
+/// was never hidden because the handle got recycled for a stranger. So the
+/// decision is taken from what is *known* here rather than from any single flag,
+/// and the follower re-checks it every tick.
+fn orphaned_box(bound: bool, qs_active: bool, launcher_owning: bool) -> bool {
+    !bound && qs_active && !launcher_owning
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
-        place_box, record_follows_dialog, return_follows_shell, AttachAction, FgSource,
-        AUTO_JUMP_ACTION,
+        orphaned_box, place_box, record_follows_dialog, return_follows_shell, AttachAction,
+        FgSource, AUTO_JUMP_ACTION,
     };
     use crate::state::ExplorerRecord;
 
@@ -1840,5 +2020,24 @@ mod tests {
     fn a_box_wider_than_the_work_area_starts_at_its_left_edge() {
         let (x, _, w, _) = place((0, 100, 100, 500), (0, 0, 500, 1040), 500);
         assert_eq!((x, w), (0, 500));
+    }
+
+    #[test]
+    fn a_box_with_no_dialog_behind_it_is_collected() {
+        // The reported bug: binding gone, box still up, nothing left to hide it.
+        assert!(orphaned_box(false, true, false));
+    }
+
+    #[test]
+    fn a_bound_box_is_never_collected() {
+        assert!(!orphaned_box(true, true, false));
+    }
+
+    #[test]
+    fn the_global_launcher_is_not_an_orphan() {
+        // Same window, same `qs_active == false`, but the launcher owns it: it
+        // has no dialog binding *by design* and must stay on screen.
+        assert!(!orphaned_box(false, true, true));
+        assert!(!orphaned_box(false, false, false));
     }
 }
