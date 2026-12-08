@@ -175,6 +175,7 @@
 
 ## 变更记录
 
+- 2026-12-08 16:10 · 发版 1.5.3：K-60 三处首次吸附闪烁修复随版发布，安装包 / MSI / 便携包上传后回核摘要；`test:releases` 48 版 / 163 条全绿 · K-60
 - 2026-12-08 16:05 · QS 首次吸附闪烁复查（未发版）：三处缺陷定位并修——前端 `data-qs` 晚于 `data-enter` 一拍（首帧半透明）、`set_min_size` 异步被 520×320 最小尺寸夹住（首帧偏高再跳）、把 shell 初始化时的「对话框禁用」当成模态（隐藏→恢复→再隐藏）；另去掉 `position_for_dialog` 里多余的 `set_min_size`（每次返回多一次 resize）。门禁 179 passed、前端全绿 · K-60
 
 - 2026-12-08 15:26 · 1.5.2 发版（版本提交 `832be0c`、tag `v1.5.2`）：三资产上传并回核 digest 一致（exe 2,761,874 B / msi 3,887,104 B / 便携 3,542,019 B），`releases/latest` 指向 v1.5.2；收纳两批改动（性能四条根因、QS 闪烁四条 + 孤儿面板三条兜底）；门禁 `test:releases` 47 版 159 条 / README 47 行、九组前端用例、`design:verify` 两分支 64/64、`cargo test` 177 passed / 13 ignored、clippy / fmt 干净；实机冒烟 `build: release — embedded dist`、常驻 311 MB · K-56、K-57、K-58、K-59

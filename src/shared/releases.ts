@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.3",
+    date: "2026-12-08",
+    title: {
+      zh: "首次弹出快速切换不再闪",
+      en: "Quick Switch stays still the first time it opens",
+      ja: "クイックスイッチを最初に開くときのちらつきを解消",
+      es: "El cambio rápido ya no parpadea la primera vez que se abre",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框刚打开时，面板不再先半透明再变实",
+          en: "The panel no longer fades in from half transparent before settling",
+          ja: "ダイアログを開いた直後に、パネルが半透明の状態から現れることがなくなりました",
+          es: "El panel ya no aparece primero semitransparente para luego asentarse",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "面板高度一次到位，不再先偏高再回落",
+          en: "The panel takes its final height at once instead of growing then shrinking",
+          ja: "パネルの高さが最初から正しく決まり、伸びてから縮むことがなくなりました",
+          es: "El panel toma su altura definitiva de una vez, sin crecer y encogerse después",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框还在加载时，面板不再隐藏又出现",
+          en: "The panel stays put while a dialog is still being drawn",
+          ja: "ダイアログの読み込み中に、パネルが消えて再び現れることがなくなりました",
+          es: "El panel permanece en su sitio mientras el diálogo termina de dibujarse",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每次回到对话框，面板少一次多余重排",
+          en: "Returning to a dialog no longer triggers an extra relayout",
+          ja: "ダイアログに戻るたびに発生していた余分な再配置をなくしました",
+          es: "Volver a un diálogo ya no provoca una recolocación adicional",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.2",
     date: "2026-12-08",
     title: {
