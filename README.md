@@ -128,6 +128,17 @@ kestrel/
 └── .github/workflows/    # CI（Windows：tsc + i18n 校验 + cargo check/test）
 ```
 
+## 更新通道
+
+按《通用更新通道规范 v1.3.1》第 19.3 节只写四行，正文不在此复制：
+
+- **更新通道**：符合 v1.3.1 Core（声明范围为 Windows；macOS / Linux / Android 本项目不提供构建）
+- **平台能力**：Windows=完整。双资产 MSI（机器级）/ NSIS（当前用户），按 `current_exe` 路径判定形态，判定不出来就不给安装入口
+- **差异**：无 MUST 偏差。未实现的是可选档位——只有 latest 单通道，没有稳定版 / 预览版切换；镜像为下拉单选，不按序降级
+- **实测**：入口两处（设置 → 关于 → 更新、启动器顶部更新条）；尺寸基线按规范 §11.5，本项目复测记录见 `audit-ledger.md` 的 K-62（接管重复）与 K-63（安装包校验）
+
+下载完成会先核对字节数与 SHA256，与 Release 记录不符就删包报错；`digest` 缺失的版本不装，直接打开发布页手动下载。
+
 ## 版本历史
 
 每个版本的完整改动可见 [Releases](https://github.com/yunyu697/kestrel/releases)，也可在应用内「设置 → 关于」中直接查看。
