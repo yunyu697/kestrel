@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.4",
+    date: "2026-12-08",
+    title: {
+      zh: "弹出只画一次，不再重复挂载",
+      en: "The box is drawn once, not once per thread",
+      ja: "パネルは一度だけ描画され、二重表示されません",
+      es: "El panel se dibuja una sola vez, no una vez por hilo",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "等前端就绪再显示，不再靠固定 40 毫秒猜时间",
+          en: "The window waits for the frontend to be ready instead of guessing 40 ms",
+          ja: "固定 40 ミリ秒の待ちではなく、フロントエンドの準備完了を待って表示します",
+          es: "La ventana espera a que el frontend esté listo en lugar de suponer 40 ms",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "同一次弹出只挂载一次，不再被三条路径各画一遍",
+          en: "One attach per popup: three threads no longer each draw the box",
+          ja: "同じポップアップを三つの経路が別々に描くことがなくなりました",
+          es: "Un solo montaje por apertura: tres hilos ya no dibujan el panel cada uno",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框模态或最小化回来时，保留已输入的查询",
+          en: "Coming back from a dialog modal or minimise keeps what was already typed",
+          ja: "ダイアログのモーダルや最小化から戻っても、入力済みの検索語が残ります",
+          es: "Al volver de un modal o de minimizar, se conserva lo ya escrito",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "从启动器回来时面板按自己的尺寸展开，不再画成小盒",
+          en: "Returning from the launcher restores the panel's own size instead of a small box",
+          ja: "ランチャーから戻るとき、パネルは本来のサイズで開きます",
+          es: "Al volver del lanzador, el panel recupera su tamaño y no el de una caja pequeña",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.3",
     date: "2026-12-08",
     title: {
