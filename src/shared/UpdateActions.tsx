@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
-import { applyMirror, assetFileName, MIRRORS, mirrorIdFor, mirrorPrefix } from "./updater";
+import { applyMirror, assetFileName, MIRRORS, mirrorIdFor, mirrorPrefix, phaseAfterFinish, type UpdatePhase } from "./updater";
 import type { UpdateProgress } from "./types";
 import { t, useLang } from "./i18n";
 import "./update.css";
@@ -25,7 +25,7 @@ export interface UpdateActionsProps {
   compact?: boolean;
 }
 
-type Phase = "idle" | "downloading" | "done" | "error";
+type Phase = UpdatePhase;
 
 /** "https://gh-proxy.com/" -> "gh-proxy.com" for the drop-down label. */
 function hostOf(prefix: string): string {
@@ -78,6 +78,9 @@ export default function UpdateActions({
   // The installer may only be started once per download, however many
   // progress events arrive (a double-mounted effect would do it twice).
   const installStarted = useRef(false);
+  // A second press while the first is still on its way to the backend must not
+  // start a second job: state has not re-rendered yet at that point.
+  const busy = useRef(false);
 
   useEffect(() => {
     let dispose: (() => void) | null = null;
@@ -87,16 +90,24 @@ export default function UpdateActions({
       if (!jobRef.current) jobRef.current = p.id;
       setProgress(p);
       if (p.status === "done") {
-        setPhase("done");
         setPath(p.path);
+        busy.current = false;
+        // Install mode has nothing left to click: the file is handed over on
+        // this tick, so the panel goes straight to "installing" instead of
+        // offering a second install button next to a running installer.
         if (modeRef.current === "install" && !installStarted.current) {
           installStarted.current = true;
+          setPhase(phaseAfterFinish("install"));
           handOver(p.path);
+        } else {
+          setPhase(phaseAfterFinish(modeRef.current));
         }
       } else if (p.status === "error") {
+        busy.current = false;
         setPhase("error");
         setError(p.error || t("下载失败"));
       } else if (p.status === "canceled") {
+        busy.current = false;
         setPhase("idle");
         setProgress(null);
       }
@@ -129,7 +140,8 @@ export default function UpdateActions({
 
   const start = useCallback(
     async (mode: "install" | "download") => {
-      if (!assetUrl) return;
+      if (!assetUrl || busy.current) return;
+      busy.current = true;
       modeRef.current = mode;
       jobRef.current = null;
       installStarted.current = false;
@@ -142,6 +154,7 @@ export default function UpdateActions({
         const id = await api.updateDownload(url, fileName, mode);
         jobRef.current = id;
       } catch (e) {
+        busy.current = false;
         setPhase("error");
         setError(String(e));
       }
@@ -156,6 +169,9 @@ export default function UpdateActions({
   const install = useCallback(() => {
     if (!path || installStarted.current) return;
     installStarted.current = true;
+    // The hand-over quits the app, so the panel leaves the buttons behind in
+    // the same tick: 「立即安装」 is a one-way action, not a toggle.
+    setPhase(phaseAfterFinish("install"));
     handOver(path);
   }, [path, handOver]);
 
@@ -259,9 +275,26 @@ export default function UpdateActions({
         </div>
       </div>
     );
+  } else if (phase === "installing") {
+    // Nothing to press: the installer owns the machine from here and the app
+    // is on its way out. The path stays visible so a UAC prompt that never
+    // appeared still leaves the user with something to double-click.
+    body = (
+      <div className="upd-done-wrap">
+        <div className="upd-done">
+          <span className="upd-done-text">{t("正在安装更新")}</span>
+        </div>
+        <div className="upd-hint">{t("安装程序已启动，Kestrel 会自动退出")}</div>
+        {path && (
+          <div className="upd-path" title={path}>
+            {t("已保存到")} {path}
+          </div>
+        )}
+      </div>
+    );
   } else if (phase === "done") {
-    // "仅下载" ends here with the installer in the user's Downloads folder.
-    // Offer the same install button as the automatic path, plus the folder.
+    // Only 「仅下载」 ends here: the installer is the deliverable, so the manual
+    // install button belongs on this card and nowhere else.
     body = (
       <div className="upd-done-wrap">
         <div className="upd-done">

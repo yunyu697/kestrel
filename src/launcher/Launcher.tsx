@@ -1278,18 +1278,20 @@ export default function Launcher() {
                 <Icon name="close" size={12} />
               </button>
             </div>
-            {updOpen && (
-              <div className="upd-panel-body">
-                <UpdateActions
-                  assetUrl={updateFound.assetUrl}
-                  htmlUrl={updateFound.htmlUrl}
-                  needsElevation={updateFound.needsElevation}
-                  mirror={mirrorPrefix({ updateMirror: settings?.updateMirror ?? "" })}
-                  onMirrorChange={changeMirror}
-                  compact
-                />
-              </div>
-            )}
+            {/* Kept mounted while collapsed: the transfer lives in this
+                component's state, so tearing it down on collapse dropped the
+                bar and — in install mode — the "already installing" card,
+                which is what let a second 更新 press start over. */}
+            <div className="upd-panel-body" style={updOpen ? undefined : { display: "none" }}>
+              <UpdateActions
+                assetUrl={updateFound.assetUrl}
+                htmlUrl={updateFound.htmlUrl}
+                needsElevation={updateFound.needsElevation}
+                mirror={mirrorPrefix({ updateMirror: settings?.updateMirror ?? "" })}
+                onMirrorChange={changeMirror}
+                compact
+              />
+            </div>
           </div>
         )}
         <header className="bar">

@@ -403,6 +403,23 @@ export interface FoundUpdate {
   needsElevation?: boolean;
 }
 
+/** The states the update panel can be in. */
+export type UpdatePhase = "idle" | "downloading" | "installing" | "done" | "error";
+
+/**
+ * What the panel shows the moment a download finishes.
+ *
+ * Install mode has no manual step left by then: the file was downloaded so it
+ * could be handed to the installer, and the hand-over happens on the same tick.
+ * Showing the download-done card there put a live 「立即安装」 button next to an
+ * install that had already started, and pressing it staged a second helper —
+ * two installers over the same files. Only 「仅下载」 ends in a card with a
+ * button, because there the file is the deliverable.
+ */
+export function phaseAfterFinish(mode: "install" | "download"): UpdatePhase {
+  return mode === "install" ? "installing" : "done";
+}
+
 /** The stored "update found" record, but only while it really is newer than
  *  the running build.
  *

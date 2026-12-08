@@ -2538,7 +2538,11 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
               {chkState === "checking" ? t("正在检查…") : t("检查更新")}
             </button>
           </Row>
-          {chkState === "done" && chkResult?.hasUpdate && chkResult.info && (
+          {/* Keyed on the result, not on `chkState`: re-checking used to send
+              this block back through "checking", which unmounted the download
+              panel mid-transfer and dropped its progress. The old result stays
+              on screen until the new one arrives, so the panel keeps running. */}
+          {chkResult?.hasUpdate && chkResult.info && (
             <div className="upd-found">
               <div className="upd-ver">
                 {t("发现新版本")} <b>v{chkResult.latest}</b>
