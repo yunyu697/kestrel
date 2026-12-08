@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.5",
+    date: "2026-12-08",
+    title: {
+      zh: "安装包先核对再安装，接管只发生一次",
+      en: "The package is checked before it runs, and handed over only once",
+      ja: "パッケージを検証してから実行し、受け渡しは一度だけ",
+      es: "El paquete se verifica antes de ejecutarse y se entrega una sola vez",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "下完先算 SHA256、核对字节数，和 Release 不一致就删包报错",
+          en: "A finished download is hashed and size-checked against the release; a mismatch is deleted and reported",
+          ja: "ダウンロード後に SHA256 とサイズをリリース記録と照合し、不一致なら削除してエラーにします",
+          es: "Al terminar se calcula el SHA256 y se compara con el tamaño publicado; si no coincide se borra y se avisa",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "提供不出校验值的版本不再走下载安装，改为打开发布页手动下载",
+          en: "A release without a digest is no longer downloaded for install — the release page opens instead",
+          ja: "検証値のないバージョンはダウンロードせず、リリースページを開きます",
+          es: "Una versión sin digest ya no se descarga para instalar: se abre la página de la versión",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "自动安装一开始，面板只显示「正在安装更新」，不再留可点的安装按钮",
+          en: "Once the automatic install starts the panel shows only “Installing update…” — no second install button",
+          ja: "自動インストールが始まったら「インストール中」だけを表示し、押せるボタンは残しません",
+          es: "Al empezar la instalación automática solo se muestra «Instalando…»: no queda un segundo botón",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "十秒内重复的接管请求直接忽略，不会起第二个安装器去抢同一批文件",
+          en: "A repeated hand-over within ten seconds is ignored instead of starting a second installer",
+          ja: "10 秒以内の重複した受け渡しは無視し、二つ目のインストーラーを起動しません",
+          es: "Una entrega repetida dentro de diez segundos se ignora en lugar de lanzar otro instalador",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "同一时间只跑一个下载；面板折叠或切页回来仍接在原来的进度上",
+          en: "One download at a time, and the panel re-attaches to it after being collapsed or switched away",
+          ja: "同時に走るダウンロードは一つだけ。折りたたみや画面切り替えから戻っても進捗に再接続します",
+          es: "Solo una descarga a la vez, y el panel se reconecta a ella tras plegarse o cambiar de página",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.4",
     date: "2026-12-08",
     title: {
