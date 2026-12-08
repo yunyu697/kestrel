@@ -1,6 +1,6 @@
 [package]
 name = "kestrel"
-version = "1.5.5"
+version = "1.5.6"
 description = "Kestrel - instant file search and launcher"
 authors = ["Tyler Zhang"]
 edition = "2021"
@@ -31,6 +31,11 @@ once_cell = "1"
 jwalk = "0.8"
 notify = "6"
 pinyin = "0.10"
+# Names like `café.txt` have to be reachable by plain ASCII input, so the
+# accented letters are decomposed and the marks dropped when the pinyin fields
+# are built. A hand-written table would only cover the accents someone thought
+# of.
+unicode-normalization = "0.1"
 arboard = { version = "3", features = ["image-data"] }
 trash = "5"
 dirs = "5"

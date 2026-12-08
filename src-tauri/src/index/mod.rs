@@ -371,11 +371,15 @@ fn drop_slots(
 /// for a typical machine, mostly because every entry repeated the same path
 /// fragments. Deflate brings that down by roughly 5×.
 const INDEX_MAGIC: &[u8; 4] = b"KST6";
-const INDEX_VERSION: u32 = 6;
+const INDEX_VERSION: u32 = 7;
 
 /// Version of the index format this build writes. An index persisted with a
 /// different version is stale (different exclusions, different entry layout)
 /// and must be rebuilt.
+///
+/// v7: the pinyin fields are folded to ASCII (`café` → `cafe`), so every entry
+/// written by v6 carries a truncated `py`/`pyf` that cannot match ASCII input
+/// and has to be rebuilt once.
 pub const CURRENT_VERSION: u32 = INDEX_VERSION;
 
 /// Borrowed view of what gets written, so saving never clones the index.
@@ -541,11 +545,24 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
     Some(version)
 }
 
-/// Build a pinyin index for a file name (initials + full syllables).
+/// Build a pinyin index for a file name (initials + full syllables), with every
+/// accented Latin letter folded down to the ASCII letter it is spelled with.
+///
+/// The decomposition happens first: `café` comes out as `cafe` plus a combining
+/// acute (U+0301), the mark is dropped and the base letter goes in like any
+/// other ASCII character. That is what lets plain `cafe` reach the file at all —
+/// before, a letter that was neither ASCII nor Chinese was dropped from both
+/// fields, so `café.txt` was indexed as `caf.txt` and ASCII input could never
+/// hit it while nonsense like `caftxt` could.
 pub fn pinyin_fields(name: &str) -> (String, String) {
+    use unicode_normalization::UnicodeNormalization;
+
     let mut initials = String::with_capacity(name.len());
     let mut full = String::with_capacity(name.len() * 2);
-    for ch in name.chars() {
+    for ch in name.nfd() {
+        if is_combining_mark(ch) {
+            continue;
+        }
         if ch.is_ascii() {
             let l = ch.to_ascii_lowercase();
             initials.push(l);
@@ -556,9 +573,53 @@ pub fn pinyin_fields(name: &str) -> (String, String) {
                 initials.push(c);
             }
             full.push_str(plain);
+        } else if let Some(spelled) = latin_spelling(ch) {
+            if let Some(c) = spelled.chars().next() {
+                initials.push(c);
+            }
+            full.push_str(spelled);
         }
+        // Scripts with no ASCII spelling of their own (Cyrillic, Greek, kana,
+        // emoji) still contribute nothing; they are matched by their own
+        // characters in `lower`.
     }
     (initials, full)
+}
+
+/// Combines a letter with the letter in front of it, so it carries no sound of
+/// its own and must not be indexed.
+fn is_combining_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}'
+    )
+}
+
+/// Latin letters that keep their shape under NFD, so folding cannot recover them
+/// and each one needs its own ASCII spelling. Everything carrying a diacritic
+/// (`é`, `ü`, `ñ`, `ő`, `ç`) is decomposed instead and never reaches this table.
+///
+/// Upper and lower case are both listed: the folding runs before the case is
+/// normalised, and an index built over two million names is no place to start
+/// allocating a lowercase copy per letter.
+fn latin_spelling(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ß' | 'ẞ' => "ss",
+        'æ' | 'Æ' => "ae",
+        'œ' | 'Œ' => "oe",
+        'þ' | 'Þ' => "th",
+        'ð' | 'Ð' | 'đ' | 'Đ' => "d",
+        'ø' | 'Ø' => "o",
+        'ł' | 'Ł' | 'ŀ' | 'Ŀ' => "l",
+        'ħ' | 'Ħ' => "h",
+        'ı' => "i",
+        'ŋ' | 'Ŋ' => "n",
+        'ŧ' | 'Ŧ' => "t",
+        'ĸ' => "k",
+        'ĳ' | 'Ĳ' => "ij",
+        'ŉ' => "n",
+        _ => return None,
+    })
 }
 
 pub fn make_entry(path: &Path) -> Option<Entry> {
@@ -687,6 +748,31 @@ mod tests {
         assert_eq!(shouty.lower(), "readme.txt");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A name has to be reachable by plain ASCII typing, so an accented letter
+    /// must fold onto the letter it is spelled with instead of disappearing.
+    #[test]
+    fn folds_accented_letters_into_ascii() {
+        assert_eq!(
+            pinyin_fields("café.txt"),
+            ("cafe.txt".to_string(), "cafe.txt".to_string())
+        );
+        // Precomposed (Windows) and decomposed (macOS) spellings fold the same.
+        assert_eq!(pinyin_fields("cafe\u{301}.txt").1, "cafe.txt");
+        assert_eq!(pinyin_fields("Übersicht.md").1, "ubersicht.md");
+        assert_eq!(pinyin_fields("Łódź.txt").1, "lodz.txt");
+        assert_eq!(pinyin_fields("smørrebrød.txt").1, "smorrebrod.txt");
+        // Letters that NFD leaves alone get an explicit spelling, in both cases.
+        assert_eq!(pinyin_fields("Straße.txt").1, "strasse.txt");
+        assert_eq!(pinyin_fields("Œuvre.txt").1, "oeuvre.txt");
+        assert_eq!(pinyin_fields("Ærø.txt").1, "aero.txt");
+        // An uppercase letter with a mark decomposes like the lowercase one.
+        assert_eq!(pinyin_fields("İstanbul.txt").1, "istanbul.txt");
+        // Chinese still goes through pinyin, not folding.
+        let (initials, full) = pinyin_fields("会议记录.txt");
+        assert_eq!(initials, "hyjl.txt");
+        assert_eq!(full, "huiyijilu.txt");
     }
 
     /// Saving used to clone the whole index; loading used to materialise the

@@ -633,6 +633,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Plain ASCII has to reach an accented name. Fuzzy is off here on purpose:
+    /// only a real substring counts, so this stays red if the pinyin fields
+    /// still drop the accented letter.
+    #[test]
+    fn an_accented_name_matches_plain_ascii_input() {
+        let dir = tree("accent");
+        std::fs::write(dir.join("café.txt"), b"x").expect("file");
+        let entry = crate::index::make_entry(&dir.join("café.txt")).expect("entry");
+
+        let q = parse("cafe");
+        let usage = HashMap::new();
+        let scorer = Scorer {
+            query: &q,
+            usage: &usage,
+            match_path: false,
+            pinyin: true,
+            fuzzy: false,
+            wildcard: false,
+        };
+        assert!(
+            scorer.score(&entry).is_some(),
+            "py={:?} pyf={:?}",
+            entry.py,
+            entry.pyf
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// `in:` reads the parent directory, which is now sliced out of the path
     /// rather than stored — the filter has to keep behaving identically.
     #[test]

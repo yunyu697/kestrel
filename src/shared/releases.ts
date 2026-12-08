@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.6",
+    date: "2026-12-09",
+    title: {
+      zh: "筛选真正生效，重音文件名也能用英文搜到",
+      en: "Filters that filter, and accented names reachable in ASCII",
+      ja: "フィルターが実際に効き、アクセント付きの名前も ASCII で検索できます",
+      es: "Los filtros filtran de verdad y los nombres con acento se buscan en ASCII",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "size:1-5mb 左端没写单位按右端算，只写 size: 也能出结果",
+          en: "size:1-5mb borrows the unit from the right end, and a lone size: finds files",
+          ja: "size:1-5mb は右側の単位を使い、size: だけでも検索できます",
+          es: "size:1-5mb toma la unidad de la derecha, y un size: suelto ya encuentra archivos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "dm: 单独成查能出结果，也支持 2026-01-01..2026-02-01",
+          en: "A lone dm: finds files too, and a range such as 2026-01-01..2026-02-01 works",
+          ja: "dm: だけで検索でき、2026-01-01..2026-02-01 の期間指定にも対応しました",
+          es: "Un dm: suelto también busca, y acepta rangos como 2026-01-01..2026-02-01",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "in: 后面可以用引号括起带空格的目录，不再被拆成两段",
+          en: "in: accepts a quoted folder with spaces instead of splitting it in two",
+          ja: "in: の後に引用符で囲めば、空白を含むフォルダーも指定できます",
+          es: "in: acepta una carpeta entre comillas aunque tenga espacios",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "关掉模糊搜索后应用与命令也精确匹配；缺失的午夜不再让搜索崩",
+          en: "Fuzzy off now reaches apps and commands; a skipped local midnight no longer crashes search",
+          ja: "あいまい検索を切るとアプリとコマンドにも効き、存在しない深夜零時でも落ちません",
+          es: "Apagar la búsqueda difusa afecta a apps y comandos; una medianoche inexistente ya no la tumba",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "文件名带重音字母时用 cafe 也能搜到，索引会自动重建一次",
+          en: "Accented names are found by plain ASCII (café by “cafe”); the index rebuilds once",
+          ja: "アクセント付きの名前も ASCII で検索できます（café は cafe）。索引は一度作り直します",
+          es: "Los nombres con acento se encuentran en ASCII (café con «cafe»); el índice se reconstruye una vez",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.5",
     date: "2026-12-08",
     title: {
