@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
-import { applyMirror, assetFileName, MIRRORS, mirrorIdFor, mirrorPrefix, phaseAfterFinish, type UpdatePhase } from "./updater";
+import { applyMirror, assetFileName, MIRRORS, mirrorIdFor, mirrorPrefix, phaseAfterFinish, sha256Of, type UpdatePhase } from "./updater";
 import type { UpdateProgress } from "./types";
 import { t, useLang } from "./i18n";
 import "./update.css";
@@ -9,6 +9,10 @@ import "./update.css";
 export interface UpdateActionsProps {
   /** Direct download URL of the installer (without a mirror prefix). */
   assetUrl: string;
+  /** `sha256:<hex>` of that installer, straight from the release metadata. */
+  assetSha256?: string;
+  /** Expected byte count, straight from the release metadata. */
+  assetSize?: number;
   /** The release page — what "打开下载页面" opens. */
   htmlUrl: string;
   /** Mirror prefix from the settings ("" = direct GitHub). */
@@ -47,6 +51,8 @@ function hostOf(prefix: string): string {
  */
 export default function UpdateActions({
   assetUrl,
+  assetSha256 = "",
+  assetSize = 0,
   htmlUrl,
   mirror,
   onMirrorChange,
@@ -141,6 +147,15 @@ export default function UpdateActions({
   const start = useCallback(
     async (mode: "install" | "download") => {
       if (!assetUrl || busy.current) return;
+      // Without a digest the download could not be checked against the release,
+      // and an unchecked package must not reach the installer. Saying so is
+      // better than downloading 3 MB that will be thrown away.
+      const sha = sha256Of(assetSha256);
+      if (!sha) {
+        setPhase("error");
+        setError(t("这个版本没有可校验的安装包，请到发布页手动下载"));
+        return;
+      }
       busy.current = true;
       modeRef.current = mode;
       jobRef.current = null;
@@ -151,7 +166,7 @@ export default function UpdateActions({
       try {
         const url = applyMirror(assetUrl, prefix);
         const fileName = assetFileName(assetUrl, "kestrel-update.bin");
-        const id = await api.updateDownload(url, fileName, mode);
+        const id = await api.updateDownload(url, fileName, mode, sha, assetSize);
         jobRef.current = id;
       } catch (e) {
         busy.current = false;
@@ -159,7 +174,7 @@ export default function UpdateActions({
         setError(String(e));
       }
     },
-    [assetUrl, prefix],
+    [assetUrl, assetSha256, assetSize, prefix],
   );
 
   const cancel = useCallback(() => {

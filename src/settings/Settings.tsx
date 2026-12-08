@@ -2563,6 +2563,16 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
                     ? ""
                     : (pickInstallAsset(chkResult.info.assets, installMode)?.url ?? "")
                 }
+                assetSha256={
+                  installMode === null
+                    ? ""
+                    : (pickInstallAsset(chkResult.info.assets, installMode)?.digest ?? "")
+                }
+                assetSize={
+                  installMode === null
+                    ? 0
+                    : (pickInstallAsset(chkResult.info.assets, installMode)?.size ?? 0)
+                }
                 htmlUrl={chkResult.info.htmlUrl}
                 needsElevation={installMode === "perMachine"}
                 mirror={mirrorPrefix(s)}

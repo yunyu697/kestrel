@@ -1285,6 +1285,8 @@ export default function Launcher() {
             <div className="upd-panel-body" style={updOpen ? undefined : { display: "none" }}>
               <UpdateActions
                 assetUrl={updateFound.assetUrl}
+                assetSha256={updateFound.assetSha256 ?? ""}
+                assetSize={updateFound.assetSize ?? 0}
                 htmlUrl={updateFound.htmlUrl}
                 needsElevation={updateFound.needsElevation}
                 mirror={mirrorPrefix({ updateMirror: settings?.updateMirror ?? "" })}

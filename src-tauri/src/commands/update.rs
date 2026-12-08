@@ -23,6 +23,25 @@ fn jobs() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// How long one hand-over blocks another.
+///
+/// Long enough to cover the quit that follows it, short enough that a retry
+/// after a dismissed UAC prompt still works: the installer never ran in that
+/// case, and refusing forever would leave the update permanently stuck.
+const HANDOVER_HOLDS_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The installer handed over last, and when.
+static HANDED_OVER: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+
+/// Is this hand-over a duplicate of one that just happened?
+///
+/// Split out so the rule is a test: `None` (nothing handed over yet) is not a
+/// duplicate, anything inside the window is, and an older hand-over is not —
+/// that is what makes "UAC dismissed, press 立即安装 again" work.
+fn handover_is_recent(last: Option<std::time::Duration>) -> bool {
+    matches!(last, Some(elapsed) if elapsed < HANDOVER_HOLDS_FOR)
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateProgress {
@@ -95,6 +114,76 @@ fn unique_path(path: PathBuf) -> PathBuf {
     path
 }
 
+/// Accept `sha256:<hex>` or a bare 64-char hex digest; anything else is
+/// treated as "no digest", which is what disables the install path.
+fn normalize_sha256(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let hex = t
+        .strip_prefix("sha256:")
+        .or_else(|| t.strip_prefix("SHA256:"))
+        .unwrap_or(t);
+    if hex.len() != 64 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(hex.to_ascii_lowercase())
+}
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(char::from_digit((b >> 4) as u32, 16).unwrap_or('0'));
+        out.push(char::from_digit((b & 0x0f) as u32, 16).unwrap_or('0'));
+    }
+    out
+}
+
+/// SHA256 of a file on disk, read back after the transfer finished.
+///
+/// Read from disk rather than from the bytes that went through the socket:
+/// that is what the installer is about to run, and it is the only way to catch
+/// a truncated flush as well as a substituted payload.
+fn hash_file(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).map_err(|e| format!("无法打开安装包: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buf).map_err(|e| format!("读取失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex_lower(&hasher.finalize()))
+}
+
+/// Refuse a file that does not match the release metadata.
+///
+/// A mirror is untrusted transport: an HTML error page, a truncated file or a
+/// substituted binary all arrive as "a file of some size". GitHub's asset
+/// digest is the only thing that tells them apart, so nothing reaches the
+/// installer — and nothing is reported as `done` — before this passes.
+fn verify_download(path: &Path, sha256: &Option<String>, size: u64) -> Result<u64, String> {
+    let bytes = std::fs::metadata(path)
+        .map_err(|e| format!("无法读取安装包: {e}"))?
+        .len();
+    if size > 0 && bytes != size {
+        return Err(format!("安装包大小不符：期望 {size} 字节，实际 {bytes}"));
+    }
+    let Some(expected) = sha256.as_deref().and_then(normalize_sha256) else {
+        return Err("这个版本没有可校验的安装包，请到发布页手动下载".into());
+    };
+    let actual = hash_file(path)?;
+    if actual != expected {
+        return Err(format!(
+            "安装包校验失败：SHA256 不匹配（期望 {}，实际 {}）",
+            &expected[..12],
+            &actual[..12]
+        ));
+    }
+    Ok(bytes)
+}
+
 /// Keep only the file name: a caller must never be able to write outside the
 /// download folder.
 fn safe_name(name: &str) -> String {
@@ -152,7 +241,17 @@ pub fn update_download(
     url: String,
     file_name: String,
     mode: Option<String>,
+    sha256: Option<String>,
+    size: Option<u64>,
 ) -> String {
+    // One download at a time. Two jobs would mean two files, two "done"
+    // events and — in install mode — two installers. An already running job
+    // is handed back instead, so a panel that was remounted (switching
+    // settings tabs) re-attaches to the transfer instead of restarting it.
+    if let Some(existing) = jobs().lock().unwrap().keys().next().cloned() {
+        crate::debug_log::qs_log("update: a download is already running, reusing that job");
+        return existing;
+    }
     let id = format!("u{}", crate::commands::now_ms());
     let cancel = Arc::new(AtomicBool::new(false));
     jobs().lock().unwrap().insert(id.clone(), cancel.clone());
@@ -209,13 +308,36 @@ pub fn update_download(
         });
 
         match result {
-            Ok(n) => {
-                // Only the private update folder is ours to clean. The user's
-                // Downloads folder may contain anything — never prune it.
-                if !thread_keep {
-                    prune_old_installers(&dir, &thread_dest);
+            // The byte count the socket reported is not trusted any more: the
+            // size that matters is the one on disk, so `verify_download` reads
+            // it from the finished file instead.
+            Ok(_) => {
+                // Verified before anything else looks at the file: no `done`
+                // and no hand-over for a package that does not match the
+                // release metadata (see verify_download).
+                match verify_download(&thread_dest, &sha256, size.unwrap_or(0)) {
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&thread_dest);
+                        crate::debug_log::qs_log(&format!("update: rejected {e}"));
+                        emit(&app, "error", 0, 0, "", &e);
+                    }
+                    Ok(verified) => {
+                        // Only the private update folder is ours to clean. The
+                        // user's Downloads folder may contain anything — never
+                        // prune it.
+                        if !thread_keep {
+                            prune_old_installers(&dir, &thread_dest);
+                        }
+                        emit(
+                            &app,
+                            "done",
+                            verified,
+                            verified,
+                            &thread_dest.to_string_lossy(),
+                            "",
+                        );
+                    }
                 }
-                emit(&app, "done", n, n, &thread_dest.to_string_lossy(), "");
             }
             Err(e) => {
                 let canceled = thread_cancel.load(Ordering::Relaxed);
@@ -253,7 +375,29 @@ pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, pat
     }
     // The desktop is left alone: the installer only creates an icon when its
     // own box was ticked, and a silent update skips that page entirely.
-    crate::install::spawn_helper(path)
+    //
+    // One hand-over at a time. Each call stages a fresh helper in temp, so a
+    // second call starts a second installer over the same files — precisely
+    // what happens when the panel is remounted (the guard in the component
+    // dies with it) or when a user presses the button on a card that should
+    // already have vanished. Answering `true` keeps the caller's "quit and
+    // get out of the way" path intact; it is not a second install.
+    {
+        let handed = HANDED_OVER.lock().unwrap();
+        let recent = handed.as_ref().map(|(_, at)| at.elapsed());
+        if handover_is_recent(recent) {
+            crate::debug_log::qs_log(&format!(
+                "update: install already handed over for {} — ignoring the second request",
+                handed.as_ref().map(|(p, _)| p.as_str()).unwrap_or("")
+            ));
+            return true;
+        }
+    }
+    if !crate::install::spawn_helper(path) {
+        return false;
+    }
+    *HANDED_OVER.lock().unwrap() = Some((path.to_string(), std::time::Instant::now()));
+    true
 }
 
 /// Show a downloaded installer in Explorer.
@@ -312,7 +456,8 @@ fn classify_install_mode(exe: &str, local_app_data: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_install_mode, dest_dir, downloads_dir, safe_name, unique_path, update_dir,
+        classify_install_mode, dest_dir, downloads_dir, handover_is_recent, normalize_sha256,
+        safe_name, unique_path, update_dir, verify_download, HANDOVER_HOLDS_FOR,
     };
     use std::path::PathBuf;
 
@@ -428,6 +573,97 @@ mod tests {
         let dir = scratch("fresh");
         let p = dir.join("new.msi");
         assert_eq!(unique_path(p.clone()), p);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The reported bug: after the download finished, the panel still offered
+    /// 「立即安装」 next to an install that had already started. A second
+    /// hand-over stages a second helper, so it must be refused — but only
+    /// inside the window, otherwise a dismissed UAC prompt could never be
+    /// retried.
+    #[test]
+    fn a_second_handover_is_ignored_only_for_a_short_while() {
+        assert!(!handover_is_recent(None), "第一次交接不是重复");
+        assert!(handover_is_recent(Some(std::time::Duration::from_secs(0))));
+        assert!(handover_is_recent(Some(std::time::Duration::from_secs(3))));
+        assert!(
+            !handover_is_recent(Some(HANDOVER_HOLDS_FOR)),
+            "窗口结束后必须允许重试"
+        );
+        assert!(!handover_is_recent(Some(std::time::Duration::from_secs(
+            60
+        ))));
+        // The window has to outlive the quit it is protecting.
+        assert!(HANDOVER_HOLDS_FOR >= std::time::Duration::from_secs(5));
+        assert!(HANDOVER_HOLDS_FOR <= std::time::Duration::from_secs(30));
+    }
+
+    /// Both shapes arrive in practice: GitHub's `digest` field is
+    /// `sha256:<hex>`, a hand-written mirror list is usually bare hex.
+    #[test]
+    fn digest_accepts_both_shapes_and_nothing_else() {
+        let hex = "5ff6bdec2890104d0c9b1a2ac460461a15417141e9ce103f19394dbfab68e8a9";
+        assert_eq!(
+            normalize_sha256(&format!("sha256:{hex}")).as_deref(),
+            Some(hex)
+        );
+        assert_eq!(normalize_sha256(hex).as_deref(), Some(hex));
+        assert_eq!(
+            normalize_sha256(&hex.to_uppercase()).as_deref(),
+            Some(hex),
+            "大小写不影响比对"
+        );
+        assert_eq!(normalize_sha256(""), None);
+        assert_eq!(normalize_sha256("sha256:"), None);
+        assert_eq!(normalize_sha256("sha256:xyz"), None);
+        assert_eq!(normalize_sha256(&hex[..63]), None, "少一位就不是摘要");
+    }
+
+    /// The mirror is untrusted transport, so a file is only good when the
+    /// bytes agree with the release: right size and right hash, or nothing.
+    #[test]
+    fn a_package_that_does_not_match_the_release_is_refused() {
+        // sha256("hello\n")
+        let hex = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
+        let dir = std::env::temp_dir().join(format!("kestrel-verify-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.exe");
+        std::fs::write(&good, b"hello\n").unwrap();
+
+        assert_eq!(
+            verify_download(&good, &Some(format!("sha256:{hex}")), 6),
+            Ok(6),
+            "大小与哈希都对才放行"
+        );
+        assert!(
+            verify_download(&good, &Some(hex.to_string()), 0).is_ok(),
+            "无 size 时只比哈希"
+        );
+
+        let bad = dir.join("bad.exe");
+        std::fs::write(&bad, b"hello\n\n").unwrap();
+        assert!(
+            verify_download(&bad, &Some(hex.to_string()), 0).is_err(),
+            "多一个字节就不认"
+        );
+
+        assert!(
+            verify_download(&good, &Some("0".repeat(64)), 0).is_err(),
+            "哈希不符必须拒绝"
+        );
+        assert!(
+            verify_download(&good, &None, 0).is_err(),
+            "没有 digest 的版本不给安装（规范 §9.7）"
+        );
+        assert!(
+            verify_download(&good, &Some(hex.to_string()), 999).is_err(),
+            "大小不符必须拒绝"
+        );
+        assert!(
+            verify_download(&dir, &Some(hex.to_string()), 0).is_err(),
+            "目录不是安装包"
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

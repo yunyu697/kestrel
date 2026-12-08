@@ -91,6 +91,23 @@ export interface ReleaseAsset {
   name: string;
   url: string;
   size: number;
+  /** `sha256:<hex>` as published by the release host, or "" when absent. */
+  digest: string;
+}
+
+/**
+ * The 64-char hex digest, or "" when the asset carries none.
+ *
+ * This is the only thing that separates the real installer from an error page
+ * a mirror handed back, so it travels with the download request and the Rust
+ * side refuses anything that does not match it.
+ */
+export function sha256Of(digest: string): string {
+  const hex = String(digest || "")
+    .trim()
+    .replace(/^sha256:/i, "")
+    .toLowerCase();
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : "";
 }
 
 export interface ReleaseInfo {
@@ -164,10 +181,16 @@ export async function fetchLatestRelease(): Promise<ReleaseInfo | null> {
   if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
   const d = JSON.parse(r.text);
   const assets: ReleaseAsset[] = (d.assets || []).map(
-    (a: { name: string; browser_download_url: string; size: number }) => ({
+    (a: {
+      name: string;
+      browser_download_url: string;
+      size: number;
+      digest?: string;
+    }) => ({
       name: a.name,
       url: a.browser_download_url,
       size: a.size,
+      digest: String(a.digest || ""),
     }),
   );
   // Remember the newest installer: the mirror speed test measures it.
@@ -369,6 +392,8 @@ export async function checkForUpdate(current: string): Promise<UpdateCheckResult
         JSON.stringify({
           version: info.version,
           assetUrl: asset?.url ?? "",
+          assetSha256: sha256Of(asset?.digest ?? ""),
+          assetSize: asset?.size ?? 0,
           htmlUrl: info.htmlUrl,
           needsElevation: mode === "perMachine",
         }),
@@ -398,6 +423,10 @@ export function lastCheckAt(): number {
 export interface FoundUpdate {
   version: string;
   assetUrl: string;
+  /** `sha256:<hex>` from the release metadata; "" disables the install path. */
+  assetSha256?: string;
+  /** Byte count from the release metadata, checked alongside the hash. */
+  assetSize?: number;
   htmlUrl: string;
   /** The cached installer is machine-wide, so installing will prompt for UAC. */
   needsElevation?: boolean;
