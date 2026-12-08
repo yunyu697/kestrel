@@ -1216,10 +1216,13 @@ pub fn position_for_dialog(win: WebviewWindow, hwnd: HWND, rows: u32, scale: f64
     if crate::win::window_rect(qs.0 as isize) == Some((x, y, w, h)) {
         return;
     }
-    // The attached box is smaller than the normal launcher: relax the min size
-    // so it can shrink down to a single result row when an edge is hit. Before
-    // the move — a size below the current minimum would be clamped.
-    let _ = win.set_min_size(Some(tauri::LogicalSize::new(260.0, 140.0)));
+    // Deliberately no `set_min_size` here. It used to relax the minimum on
+    // every call, and tao implements it as "store the constraint, then
+    // re-apply the current inner size" — i.e. a second, redundant resize on a
+    // window the user is looking at, on every return to the dialog. The
+    // minimum is relaxed once by the show path, which runs while the window is
+    // still hidden (see `ui::show_quick_switch_at`), and every caller of this
+    // function already has a session that went through it.
     if crate::win::set_bounds(qs.0 as isize, x, y, w, h) {
         return;
     }
@@ -1247,6 +1250,78 @@ fn wait_dialog_visible(hwnd: HWND, timeout: Duration) -> bool {
         }
         std::thread::sleep(Duration::from_millis(15));
     }
+}
+
+/// Wait until the dialog's rectangle stops changing.
+///
+/// The shell builds the view *after* the frame is on screen and the common
+/// dialog grows once when that view lays out. Measuring the first rectangle
+/// means the box is shown at the wrong height and resized on the follower's
+/// next tick — a visible resize right after it appears, repeated on every open.
+///
+/// Three identical samples (~32 ms) or the budget, whichever comes first.
+pub fn wait_dialog_settled(hwnd: HWND, budget: Duration) -> bool {
+    let deadline = Instant::now() + budget;
+    let mut prev: Option<(i32, i32, u32, u32)> = None;
+    let mut same = 0u8;
+    loop {
+        let Some(cur) = crate::win::window_rect(hwnd) else {
+            return false;
+        };
+        if prev == Some(cur) {
+            same += 1;
+            if same >= 2 {
+                return true;
+            }
+        } else {
+            same = 0;
+            prev = Some(cur);
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+}
+
+/// Does the dialog own a visible popup of its own?
+///
+/// "The dialog is disabled" is only a proxy for "a modal question is open".
+/// The shell also disables the dialog while it builds its view right after
+/// opening, and while it navigates a folder — and at open that lasts longer
+/// than the debounce below. Stepping aside on that made the box hide, come
+/// back and hide again, which is the "it still blinks a few times when the
+/// dialog opens" report. A real modal is a window *owned by the dialog* and
+/// visible on its own, so that is what gets checked.
+fn owns_visible_popup(dialog: HWND) -> bool {
+    const GW_OWNER: u32 = 4;
+    POPUP_OWNER.store(dialog, Ordering::Relaxed);
+    POPUP_FOUND.store(false, Ordering::Relaxed);
+    unsafe { EnumWindows(scan_popup_cb, 0) };
+    POPUP_FOUND.load(Ordering::Relaxed)
+}
+
+static POPUP_OWNER: AtomicIsize = AtomicIsize::new(0);
+static POPUP_FOUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+extern "system" fn scan_popup_cb(hwnd: HWND, _l: LPARAM) -> BOOL {
+    const GW_OWNER: u32 = 4;
+    if unsafe { crate::win::GetWindow(hwnd, GW_OWNER) } != POPUP_OWNER.load(Ordering::Relaxed) {
+        return 1;
+    }
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 && IsWindowEnabled(hwnd) != 0 {
+            POPUP_FOUND.store(true, Ordering::Relaxed);
+            return 0;
+        }
+    }
+    1
+}
+
+/// The one rule for stepping aside: the dialog is disabled *and* it has put a
+/// question of its own on screen, and that has lasted past the debounce.
+fn steps_aside(disabled: bool, popup_up: bool, waited_ms: u64) -> bool {
+    disabled && popup_up && waited_ms >= MODAL_STEP_ASIDE_MS
 }
 
 /// Hand the running session to another dialog that is still on screen.
@@ -1578,11 +1653,20 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             // navigates a folder, so the step-aside waits for it to stay down.
             // Reacting to the first sample made browsing blink: hide, resume,
             // hide again, each round trip replaying the enter animation.
-            if unsafe { IsWindowEnabled(h) } == 0 {
+            //
+            // A disabled dialog without a popup of its own is *busy*, not
+            // asking anything: the shell disables it while it builds the view
+            // at open, and that window is longer than the debounce. Requiring
+            // the popup is what keeps the box still while the dialog initialises.
+            let disabled_now = unsafe { IsWindowEnabled(h) } == 0;
+            let popup_up = disabled_now && owns_visible_popup(h);
+            if disabled_now {
                 hidden_since = None;
+            }
+            if popup_up {
                 let since = *disabled_since.get_or_insert_with(Instant::now);
-                if crate::ui::launcher_visible(&state)
-                    && since.elapsed() >= Duration::from_millis(MODAL_STEP_ASIDE_MS)
+                if steps_aside(true, true, since.elapsed().as_millis() as u64)
+                    && crate::ui::launcher_visible(&state)
                 {
                     crate::debug_log::qs_log(&format!(
                         "follower: dialog {h:#x} disabled for {}ms by a modal -> hide",
@@ -1786,14 +1870,32 @@ fn orphaned_box(bound: bool, qs_active: bool, launcher_owning: bool) -> bool {
 mod tests {
     use super::{
         attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
-        orphaned_box, place_box, record_follows_dialog, return_follows_shell, AttachAction,
-        FgSource, AUTO_JUMP_ACTION,
+        orphaned_box, place_box, record_follows_dialog, return_follows_shell, steps_aside,
+        AttachAction, FgSource, AUTO_JUMP_ACTION,
     };
     use crate::state::ExplorerRecord;
 
     const A: isize = 0x1111;
     const B: isize = 0x2222;
     const C: isize = 0x3333;
+
+    #[test]
+    fn a_busy_dialog_does_not_push_the_box_aside() {
+        // The shell disables the dialog while it builds the view at open and
+        // while it navigates. That is not a question, however long it lasts:
+        // stepping aside there is the "blinks when the dialog opens" report.
+        assert!(!steps_aside(true, false, 0));
+        assert!(!steps_aside(true, false, 5_000));
+    }
+
+    #[test]
+    fn a_real_modal_steps_aside_only_after_the_debounce() {
+        assert!(!steps_aside(true, true, 0));
+        assert!(!steps_aside(true, true, 119));
+        assert!(steps_aside(true, true, 120));
+        // Enabled dialog with a popup still on screen: nothing to step aside for.
+        assert!(!steps_aside(false, true, 5_000));
+    }
 
     #[test]
     fn only_returning_to_the_same_dialog_may_move_it() {

@@ -299,6 +299,14 @@ fn show_quick_switch_at(
     // Bail out instead of showing a stale/global launcher window.
     refresh_scale(app, state);
     let scale = launcher_scale(state);
+    // Measure the dialog only once its rectangle has stopped moving: the shell
+    // grows the frame when its view lays out, and gluing the box to the first
+    // rectangle shows it at the wrong height and resizes it a tick later.
+    if fresh
+        && !crate::win::monitor::wait_dialog_settled(hwnd, std::time::Duration::from_millis(160))
+    {
+        crate::debug_log::qs_log(&format!("show_qs hwnd={hwnd:#x} rect never settled"));
+    }
     let (qs_rows, qs_style) = {
         let s = state.settings.read();
         (s.qs_visible_rows, s.style.clone())
@@ -331,11 +339,20 @@ fn show_quick_switch_at(
     // the final size and place. `set_size` + `set_position` reach the window
     // through the UI thread as two separate asynchronous requests, which left a
     // frame with the new size at the old position.
+    //
+    // Verified, not fire-and-forget: `set_min_size` is applied on tao's window
+    // thread, so the `SetWindowPos` right after it can still be clamped by the
+    // *previous* minimum (the launcher's 520×320). The box then appeared ~90 px
+    // too tall and was corrected on the follower's first tick — a resize the
+    // user sees. While the window is hidden the retry costs nothing.
     let placed = match win.hwnd() {
-        Ok(q) => crate::win::set_bounds(q.0 as isize, x, y, w, h),
+        Ok(q) => place_hidden(q.0 as isize, x, y, w, h),
         Err(_) => false,
     };
     if !placed {
+        crate::debug_log::qs_log(&format!(
+            "show_qs hwnd={hwnd:#x} window did not take ({x},{y},{w},{h})"
+        ));
         let _ = win.set_size(tauri::PhysicalSize::new(w, h));
         let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
     }
@@ -372,6 +389,26 @@ fn show_quick_switch_at(
         .launcher_visible
         .store(true, std::sync::atomic::Ordering::Relaxed);
     refresh_scale(app, state);
+}
+
+/// Move the still-hidden box to its final place and confirm the window took it.
+///
+/// `set_min_size` is applied on tao's window thread (`set_min_inner_size`
+/// stores the constraint and then re-applies the current inner size), so a
+/// move issued on this thread can still be clamped by the old minimum. The box
+/// is hidden here, so retrying is free — and the alternative is a box that
+/// appears at the wrong size and snaps a tick later.
+fn place_hidden(q: isize, x: i32, y: i32, w: u32, h: u32) -> bool {
+    for attempt in 0..4u64 {
+        if !crate::win::set_bounds(q, x, y, w, h) {
+            return false;
+        }
+        if crate::win::window_rect(q) == Some((x, y, w, h)) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(8u64 << attempt));
+    }
+    crate::win::window_rect(q) == Some((x, y, w, h))
 }
 
 /// Move an already-visible Quick Switch box from one dialog to another.

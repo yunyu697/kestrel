@@ -370,6 +370,10 @@ export default function Launcher() {
       setQuick(false);
       setMenuOpen(false);
       setAction(null);
+      // Leave Quick Switch mode in the same recalc as the pose flip, so the
+      // launcher's enter transition applies from the parked state instead of
+      // being suppressed by `.shell[data-qs="true"]` for one commit.
+      shellRef.current?.setAttribute("data-qs", "false");
       requestAnimationFrame(() => shellRef.current?.setAttribute("data-enter", "false"));
       setTimeout(() => inputRef.current?.focus(), 30);
       // Empty query → backend returns favorites + most-used + commands.
@@ -433,6 +437,13 @@ export default function Launcher() {
       // Synchronously, not in a rAF: the window is shown ~40 ms from now and a
       // hidden window's rAF is throttled, so the flip could land *after*
       // `show()` — the box then painted its hidden pose (opacity 0) first.
+      //
+      // `data-qs` goes in the same style recalc, ahead of the pose flip. It is
+      // otherwise written by the React commit, one task later, and until then
+      // the card still carries the launcher's 200 ms fade: dropping the pose
+      // first started that fade, and the window appeared mid-ramp — a flash on
+      // the first Quick Switch of a session.
+      shellRef.current?.setAttribute("data-qs", "true");
       shellRef.current?.setAttribute("data-enter", "false");
       setTimeout(() => inputRef.current?.focus(), 30);
     });
@@ -474,6 +485,9 @@ export default function Launcher() {
       setAction(null);
       if (Array.isArray(e.payload)) setQsDirs(e.payload);
       loadQsContext();
+      // Same reason as `quickswitch://show`: the mode attribute lands with the
+      // React commit, the pose flip is immediate.
+      shellRef.current?.setAttribute("data-qs", "true");
       shellRef.current?.setAttribute("data-enter", "false");
       setTimeout(() => inputRef.current?.focus(), 30);
     });

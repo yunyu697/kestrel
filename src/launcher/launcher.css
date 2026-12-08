@@ -60,6 +60,15 @@
   transition: none;
 }
 
+/* Quick Switch has no enter pose at all: there is no fade to protect, so the
+   parked hidden state must never apply to it. Without this the first frame
+   after `show()` can still catch `opacity: 0` whenever the mode attribute and
+   the show race — the box then appears blank and fills in. */
+.shell[data-qs="true"][data-enter="true"] .card {
+  opacity: 1;
+  transform: none;
+}
+
 /* ---------------- search bar ---------------- */
 
 .bar {
