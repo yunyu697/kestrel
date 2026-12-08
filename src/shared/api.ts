@@ -120,6 +120,9 @@ export const api = {
   pickColor: () => call<ColorSample>("pick_color"),
   runBuiltin: (id: string) => call<boolean>("run_builtin", { id }),
   quickSwitchApply: (path: string) => call<boolean>("quick_switch_apply", { path }),
+  // Ack for the show path: the box has committed its Quick Switch layout, so
+  // the (still hidden) window can be shown without painting the launcher first.
+  qsReady: () => call<void>("qs_ready"),
   fileHashes: (path: string) =>
     call<{ md5: string; sha1: string; sha256: string; size: number }>("file_hashes", { path }),
   serviceStatus: () => call<boolean>("service_status"),

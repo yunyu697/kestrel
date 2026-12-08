@@ -41,6 +41,73 @@ fn mark_shown() {
     SHOW_GEN.fetch_add(1, Ordering::SeqCst);
 }
 
+/// Attaching is single-flight.
+///
+/// Three threads can ask for it: the serial foreground-event worker, the
+/// follower (modal answered, dialog restored) and the hotkey worker (Ctrl+G).
+/// Without a lock two of them run the whole show path at once — two mode
+/// events, two `show()` calls, two `keep_above` placements — and the user sees
+/// the box drawn twice.
+static ATTACH_LOCK: once_cell::sync::Lazy<parking_lot::Mutex<()>> =
+    once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(()));
+
+/// How long the frontend gets to confirm it has switched into Quick Switch mode.
+/// Past this the window is shown anyway: a wedged webview must not leave the
+/// user with no box at all.
+const QS_READY_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Generation currently awaited from the frontend; `0` means nobody is waiting.
+static QS_WAIT_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Last generation the frontend confirmed.
+static QS_READY: once_cell::sync::Lazy<(parking_lot::Mutex<u64>, parking_lot::Condvar)> =
+    once_cell::sync::Lazy::new(|| (parking_lot::Mutex::new(0), parking_lot::Condvar::new()));
+
+/// Arm the ready handshake and return the generation to wait for.
+fn arm_qs_ready() -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let gen = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    QS_WAIT_GEN.store(gen, Ordering::SeqCst);
+    gen
+}
+
+/// The webview has committed its Quick Switch layout.
+///
+/// Called from the frontend right after it flips `data-qs` / `data-enter`: that
+/// is the moment the box can be painted correctly, so it is what the show path
+/// waits for instead of a fixed sleep.
+pub fn note_qs_ready() {
+    let gen = QS_WAIT_GEN.load(Ordering::SeqCst);
+    if gen == 0 {
+        // Nobody is waiting. A late ack must not satisfy the *next* wait.
+        return;
+    }
+    let (lock, cv) = &*QS_READY;
+    *lock.lock() = gen;
+    cv.notify_all();
+}
+
+fn wait_qs_ready(gen: u64, budget: std::time::Duration) -> bool {
+    let (lock, cv) = &*QS_READY;
+    let deadline = std::time::Instant::now() + budget;
+    let mut seen = lock.lock();
+    loop {
+        if *seen >= gen {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        if cv.wait_for(&mut seen, left).timed_out() && *seen < gen {
+            return false;
+        }
+    }
+}
+
+fn disarm_qs_ready() {
+    QS_WAIT_GEN.store(0, Ordering::SeqCst);
+}
+
 /// Whether a show happened so recently that a focus loss is noise, not intent.
 pub fn in_show_grace() -> bool {
     shown_recently(SHOW_GRACE_MS)
@@ -67,6 +134,17 @@ pub fn reclaim_focus(app: &AppHandle) {
         crate::win::window::activate(h.0 as isize);
     }
     set_topmost(app, true);
+}
+
+/// Does the launcher have to restore its own size and minimum?
+///
+/// The shared window is one window in two roles, so "is it visible" says
+/// nothing about which role it is in: a Quick Switch box is visible too, at
+/// ~300×230 with a 260×140 minimum. Skipping the restore there left the
+/// launcher rendered inside the box's frame. Split out so the rule is a test,
+/// not a comment.
+fn launcher_needs_footprint(visible: bool, was_box: bool) -> bool {
+    !visible || was_box
 }
 
 /// Hide the window once the focus loss has been confirmed.
@@ -123,8 +201,13 @@ pub fn dismiss_after_blur(app: AppHandle) {
                 }
             }
         }
-        crate::debug_log::qs_log("blur confirmed -> hide_launcher");
-        hide_launcher(&app);
+        crate::debug_log::qs_log("blur confirmed -> close_launcher");
+        // Same call a hotkey close makes: if a Quick Switch session was
+        // suspended by the launcher, it comes back instead of being silently
+        // downgraded to "the next foreground event re-attaches it" (which
+        // cleared the query). Closing the launcher one way and the other must
+        // not mean two different things.
+        close_launcher(&app, &state);
     });
 }
 
@@ -211,22 +294,34 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // (which is what this used to do) threw the session away, so after a
     // detour through the global search bar the box never came back.
     let bound = state.dialog.lock().is_some();
-    crate::debug_log::qs_log(&format!("show_launcher (suspends QS, bound={bound})"));
-    state
+    // Captured before the flag is cleared: the shared window is one window in
+    // two roles, and `launcher_visible` cannot tell them apart — it is true for
+    // a box that is on screen too. Skipping the resize in that case left the
+    // launcher rendered inside a ~300×230 box (tray "show" while a dialog had
+    // the box attached).
+    let was_box = state
         .qs_active
-        .store(false, std::sync::atomic::Ordering::Relaxed);
+        .swap(false, std::sync::atomic::Ordering::Relaxed);
+    crate::debug_log::qs_log(&format!(
+        "show_launcher (suspends QS, bound={bound}, was_box={was_box})"
+    ));
     state
         .launcher_override
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let Some(win) = launcher(app) else { return };
-    if !state
+    let visible = state
         .launcher_visible
-        .load(std::sync::atomic::Ordering::Relaxed)
-    {
+        .load(std::sync::atomic::Ordering::Relaxed);
+    if launcher_needs_footprint(visible, was_box) {
         // Restore the normal launcher footprint (Quick Switch shrinks it).
         let _ = win.set_min_size(Some(tauri::LogicalSize::new(520.0, 320.0)));
         let _ = win.set_size(tauri::LogicalSize::new(780.0, 540.0));
-        let _ = win.center();
+        // Only a launcher coming out of hiding gets centred: re-centring a
+        // window the user has already moved would be a jump they did not ask
+        // for.
+        if !visible {
+            let _ = win.center();
+        }
     }
     crate::debug_log::qs_log_verbose("show: sized");
     // The grace period has to start *before* the window appears. `show()`,
@@ -272,7 +367,7 @@ pub fn show_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize) {
 /// same one coming back after a detour — a modal question, a minimised window,
 /// the global launcher. Coming back must not wipe a half-typed query nor
 /// replay the list's enter animation: that reads as the box blinking.
-fn show_quick_switch_at(
+pub(crate) fn show_quick_switch_at(
     app: &AppHandle,
     state: &Arc<AppState>,
     hwnd: isize,
@@ -280,6 +375,39 @@ fn show_quick_switch_at(
     fresh: bool,
 ) {
     let Some(win) = launcher(app) else { return };
+    // Single flight. Two threads can reach this point for the same dialog (a
+    // foreground event racing the follower's resume); running the whole path
+    // twice emits the mode event twice, shows twice and places twice.
+    let _flight = ATTACH_LOCK.lock();
+    // Already attached and on screen: another thread just finished this job.
+    // Re-position only — emitting a mode event again would clear a query the
+    // user has already typed.
+    if state.qs_active.load(Ordering::Relaxed)
+        && *state.dialog.lock() == Some(hwnd)
+        && launcher_visible(state)
+    {
+        let (rows, style) = {
+            let s = state.settings.read();
+            (s.qs_visible_rows, s.style.clone())
+        };
+        crate::win::monitor::position_for_dialog(
+            win.clone(),
+            hwnd,
+            rows,
+            launcher_scale(state),
+            &style,
+        );
+        if let Ok(h) = win.hwnd() {
+            crate::win::keep_above(h.0 as isize, hwnd);
+        }
+        crate::debug_log::qs_log(&format!(
+            "show_qs hwnd={hwnd:#x} already attached -> reposition only"
+        ));
+        // A repeated ask still counts as "just shown": the focus loss that
+        // follows a Ctrl+G on an open box is noise, not intent.
+        mark_shown();
+        return;
+    }
     // Bind the box to this dialog FIRST: the follower thread keys off
     // `state.dialog` for following and for hiding when the dialog dies.
     // (The Ctrl+G path may reach here without the foreground monitor having
@@ -357,15 +485,31 @@ fn show_quick_switch_at(
         let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
     }
     let dirs = state.qs_history.lock().clone();
+    // Arm the handshake *before* the event goes out, or a fast ack would land
+    // while `QS_WAIT_GEN` is still 0 and be discarded as "nobody waiting".
+    let ready_gen = arm_qs_ready();
     if fresh {
         let _ = app.emit("quickswitch://show", dirs);
     } else {
         // Same session returning: keep the query, the list and the caret.
         let _ = app.emit("quickswitch://resume", dirs);
     }
-    // Give the frontend a moment to apply Quick Switch mode while the window
-    // is still invisible, so the first painted frame is already the QS box.
-    std::thread::sleep(std::time::Duration::from_millis(40));
+    // Show only once the frontend says it has switched to Quick Switch mode.
+    //
+    // This used to be a fixed 40 ms sleep, which is a guess: on a cold window
+    // (the first dialog after start, a skin change) React's commit and the
+    // style recalc take longer than any constant, and `show()` then caught the
+    // launcher layout or an empty card — the frames the user reports as "it
+    // blinks a few times when the dialog opens". The budget keeps a wedged
+    // webview from leaving the user with no box at all.
+    let ready = wait_qs_ready(ready_gen, QS_READY_BUDGET);
+    disarm_qs_ready();
+    if !ready {
+        crate::debug_log::qs_log(&format!(
+            "show_qs hwnd={hwnd:#x} no ready ack in {}ms -> showing anyway",
+            QS_READY_BUDGET.as_millis()
+        ));
+    }
     let _ = win.show();
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
@@ -406,7 +550,12 @@ fn place_hidden(q: isize, x: i32, y: i32, w: u32, h: u32) -> bool {
         if crate::win::window_rect(q) == Some((x, y, w, h)) {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(8u64 << attempt));
+        // Nothing to wait for after the last attempt: the minimum size is
+        // applied on another thread and settles in tens of milliseconds, so the
+        // gaps are 8 / 16 / 32 ms and the fourth call is final.
+        if attempt < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(8u64 << attempt));
+        }
     }
     crate::win::window_rect(q) == Some((x, y, w, h))
 }
@@ -505,7 +654,21 @@ pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>, take_f
     if !state.settings.read().quick_switch_enabled {
         return;
     }
+    // A launcher round trip is not a request to bring back a box the user
+    // closed on this dialog. Ctrl+G is (it goes through `show_quick_switch`,
+    // which clears the dismissal on purpose); this path is implicit.
+    if state.is_qs_dismissed(dialog) {
+        crate::debug_log::qs_log("resume QS: dismissed on this dialog -> stay hidden");
+        // Nothing is coming back, so the step-aside mark is stale; leaving it
+        // would make the dialog's next sight be treated as a resume.
+        state.forget_stepped(dialog);
+        return;
+    }
     crate::debug_log::qs_log(&format!("resume QS on dialog {dialog:#x}"));
+    // The return happens here; the mark has served its purpose. If it stayed,
+    // the next foreground event on this dialog would be read as another resume
+    // and hand the box back with the previous query instead of a fresh list.
+    let _ = state.take_stepped(dialog);
     // `fresh = false`: this is the same session returning, so the box comes
     // back with whatever the user had typed instead of an empty list.
     show_quick_switch_at(app, state, dialog, take_focus, false);
@@ -843,6 +1006,60 @@ mod tests {
         assert!(
             settle <= 3_000,
             "桌面失焦保护期过长，用户点开别的窗口后会被抢回焦点"
+        );
+    }
+
+    /// A box that is on screen is "visible" too. Showing the launcher then still
+    /// has to restore its footprint, or the launcher is drawn inside the box.
+    #[test]
+    fn a_visible_box_still_gets_the_launcher_footprint() {
+        assert!(launcher_needs_footprint(false, false), "hidden launcher");
+        assert!(launcher_needs_footprint(true, true), "box on screen");
+        assert!(
+            !launcher_needs_footprint(true, false),
+            "launcher already up"
+        );
+    }
+
+    /// Serialised: the ready handshake is process-global.
+    static READY_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    /// The show path waits for the frontend's ack instead of sleeping a guess.
+    #[test]
+    fn a_ready_ack_releases_the_show_wait() {
+        let _g = READY_LOCK.lock();
+        let gen = arm_qs_ready();
+        assert!(
+            !wait_qs_ready(gen, std::time::Duration::from_millis(0)),
+            "没有 ack 时不应提前放行"
+        );
+        note_qs_ready();
+        assert!(wait_qs_ready(gen, std::time::Duration::from_millis(20)));
+        disarm_qs_ready();
+    }
+
+    /// An ack that arrives when nobody is waiting must not release the next
+    /// show: that would put a window on screen before its layout was committed.
+    #[test]
+    fn a_late_ack_does_not_release_the_next_wait() {
+        let _g = READY_LOCK.lock();
+        disarm_qs_ready();
+        note_qs_ready();
+        let gen = arm_qs_ready();
+        assert!(!wait_qs_ready(gen, std::time::Duration::from_millis(5)));
+        disarm_qs_ready();
+    }
+
+    /// The handshake must never hold the window back indefinitely.
+    #[test]
+    fn the_ready_budget_is_short_and_finite() {
+        assert!(
+            QS_READY_BUDGET.as_millis() >= 40,
+            "ack 预算太短，冷启动必超时"
+        );
+        assert!(
+            QS_READY_BUDGET.as_millis() <= 400,
+            "ack 预算过长，等于没有窗口"
         );
     }
 

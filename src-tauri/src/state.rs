@@ -84,6 +84,15 @@ pub struct AppState {
     /// True while an attached Quick Switch session is running: the launcher
     /// window must NOT hide on blur (clicking the dialog steals focus).
     pub qs_active: std::sync::atomic::AtomicBool,
+    /// The dialog whose box was pulled off screen by its own modal, or by the
+    /// dialog being minimised. `0` means nothing stepped aside.
+    ///
+    /// Both cases keep the binding and come back on their own, and the return
+    /// has to be a *resume*: the foreground event for the dialog arrives at the
+    /// same moment as the follower notices the modal is gone, and if that event
+    /// were treated as a fresh attach it would wipe the query and replay the
+    /// enter pose — two attaches, two `show()` calls, one blink.
+    pub qs_stepped: std::sync::atomic::AtomicIsize,
     /// True while the **global** launcher owns the shared window.
     ///
     /// The launcher and the Quick Switch box are the same window, so they
@@ -192,6 +201,7 @@ impl AppState {
             dialog: Mutex::new(None),
             qs_dismissed: Mutex::new(Vec::new()),
             qs_active: std::sync::atomic::AtomicBool::new(false),
+            qs_stepped: std::sync::atomic::AtomicIsize::new(0),
             launcher_override: std::sync::atomic::AtomicBool::new(false),
             qs_history: Mutex::new(qs_history),
             explorer_path: Mutex::new(None),
@@ -250,6 +260,38 @@ impl AppState {
     /// A snapshot of the dialogs the box must stay away from.
     pub fn qs_dismissed_snapshot(&self) -> Vec<isize> {
         self.qs_dismissed.lock().clone()
+    }
+
+    /// Remember that the box stepped aside for this dialog (a modal of its own,
+    /// or the dialog being minimised).
+    pub fn mark_stepped(&self, hwnd: isize) {
+        self.qs_stepped
+            .store(hwnd, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Did the box step aside for this dialog? Consumes the mark.
+    ///
+    /// Consumed, not read: the mark belongs to exactly one return. Leaving it
+    /// in place would turn the *next* dialog's first sight into a resume.
+    pub fn take_stepped(&self, hwnd: isize) -> bool {
+        self.qs_stepped
+            .compare_exchange(
+                hwnd,
+                0,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_ok()
+    }
+
+    /// Drop a step-aside mark for a dialog that went away.
+    pub fn forget_stepped(&self, hwnd: isize) {
+        let _ = self.qs_stepped.compare_exchange(
+            hwnd,
+            0,
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+        );
     }
 
     /// Record a folder visit at the front of the Quick Switch history.

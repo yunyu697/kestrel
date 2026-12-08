@@ -198,6 +198,13 @@ export default function Launcher() {
   >(null);
   // Live snapshot for event listeners that must read current state.
   const qsRef = useRef({ quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" });
+  // Same idea for settings: the event listeners are registered once, so they
+  // must read the current settings through a ref. Depending on `settings`
+  // re-registered all twelve listeners on every settings change — events
+  // emitted inside that gap (a Quick Switch show, most of all) were lost, and a
+  // cleanup that landed mid-registration left the old ones attached.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   // The listeners are registered above the jump handler, so they reach it
   // through a ref rather than closing over a binding declared further down.
   const qsJumpRef = useRef<(target: string, move?: boolean) => void>(() => {});
@@ -363,9 +370,9 @@ export default function Launcher() {
       // Two settings meet here. "记住上次查询" restores the previous text,
       // "隐藏时清空查询" starts blank; the settings page keeps them mutually
       // exclusive, and blank wins if an old config still has both.
-      const restore = !settings?.clearQueryOnHide && settings?.rememberLastQuery ? lastQueryRef.current : "";
+      const restore = !settingsRef.current?.clearQueryOnHide && settingsRef.current?.rememberLastQuery ? lastQueryRef.current : "";
       if (restore) setQuery(restore);
-      else if (settings?.clearQueryOnHide) setQuery("");
+      else if (settingsRef.current?.clearQueryOnHide) setQuery("");
       setMode("search");
       setQuick(false);
       setMenuOpen(false);
@@ -445,6 +452,11 @@ export default function Launcher() {
       // the first Quick Switch of a session.
       shellRef.current?.setAttribute("data-qs", "true");
       shellRef.current?.setAttribute("data-enter", "false");
+      // Tell the backend it may show the window now. A macrotask, not a
+      // microtask: React commits the render that follows `setQuick(true)` after
+      // this handler returns, and the window is still hidden — a rAF would be
+      // throttled there and could never arrive.
+      window.setTimeout(() => void api.qsReady(), 0);
       setTimeout(() => inputRef.current?.focus(), 30);
     });
     const u9 = await win.listen("quickswitch://moved", () => {
@@ -489,10 +501,11 @@ export default function Launcher() {
       // React commit, the pose flip is immediate.
       shellRef.current?.setAttribute("data-qs", "true");
       shellRef.current?.setAttribute("data-enter", "false");
+      window.setTimeout(() => void api.qsReady(), 0);
       setTimeout(() => inputRef.current?.focus(), 30);
     });
     return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, uh].forEach((f) => f());
-  }, [settings, loadQsContext]);
+  }, [loadQsContext]);
 
   useEffect(() => {
     let off: (() => void) | undefined;

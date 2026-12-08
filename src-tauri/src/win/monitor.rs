@@ -239,6 +239,12 @@ fn choose_next_dialog(candidates: &[(HWND, u32)], fg_pid: u32, dismissed: &[HWND
 
 static DIALOG_SCAN_EXCLUDE_PID: AtomicU32 = AtomicU32::new(0);
 static DIALOG_SCAN_HITS: Mutex<Vec<(HWND, u32)>> = Mutex::new(Vec::new());
+/// The scan above carries its results through two globals, and it is reachable
+/// from two threads: the follower (handing a box over) and the serial
+/// foreground worker (a dialog destroyed while another is open). Without this
+/// lock one of them `clear()`s the buffer the other is filling and the
+/// candidate list comes back wrong.
+static DIALOG_SCAN_LOCK: Mutex<()> = Mutex::new(());
 
 extern "system" fn scan_dialogs_cb(hwnd: HWND, _l: LPARAM) -> BOOL {
     if class_name(hwnd) != "#32770" {
@@ -266,6 +272,7 @@ extern "system" fn scan_dialogs_cb(hwnd: HWND, _l: LPARAM) -> BOOL {
 /// Only called when a session is about to end, so the per-window text scan is
 /// not on any hot path.
 fn quick_switch_candidates(self_pid: u32, exclude: HWND) -> Vec<(HWND, u32)> {
+    let _scan = DIALOG_SCAN_LOCK.lock();
     DIALOG_SCAN_EXCLUDE_PID.store(self_pid, Ordering::Relaxed);
     DIALOG_SCAN_HITS.lock().clear();
     unsafe { EnumWindows(scan_dialogs_cb, 0) };
@@ -495,6 +502,12 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
             || state.qs_active.load(Ordering::Relaxed))
             && !launcher_up;
         let dismissed = state.is_qs_dismissed(hwnd);
+        // The box may have been pulled off screen by this dialog's *own* modal,
+        // or by the dialog being minimised, and both keep the session. Coming
+        // back is therefore a resume, not a new dialog: the follower's resume
+        // path and this foreground event arrive together, and treating this one
+        // as fresh wiped the query (and showed the box twice).
+        let resumed = state.take_stepped(hwnd);
         let action = attach_action(prev, hwnd, visible, dismissed);
         crate::debug_log::qs_log(&format!(
             "dialog captured hwnd={hwnd:#x} prev={prev:?} action={action:?} visible={visible} launcher={launcher_up}"
@@ -591,7 +604,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                 // now would hijack the launcher. Closing it resumes the box
                 // under this binding (see `ui::close_launcher`).
                 if qs_auto_show && !launcher_up {
-                    crate::ui::show_quick_switch(app, state, hwnd);
+                    crate::ui::show_quick_switch_at(app, state, hwnd, true, !resumed);
                 }
             }
         }
@@ -1521,6 +1534,11 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 hidden_since = None;
                 hidden_for_iconic = false;
                 stepped_aside_for_modal = false;
+                // Per-dialog as well: a modal timer started on the previous
+                // dialog must not carry over (a second dialog that is also
+                // disabled would inherit the elapsed time and skip the
+                // debounce).
+                disabled_since = None;
                 last = None;
                 last_rect = RECT {
                     left: 0,
@@ -1543,6 +1561,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     // closing the launcher must resume the box under the
                     // dialog that still exists.
                     state.forget_qs_dialog(h);
+                    state.forget_stepped(h);
                     if hand_over_dialog(&app, &state, h).is_none() {
                         *state.dialog.lock() = None;
                         last_h = None;
@@ -1579,6 +1598,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                         "follower: {h:#x} is {class:?} now, not a dialog -> end session"
                     ));
                     state.forget_qs_dialog(h);
+                    state.forget_stepped(h);
                     end_session(&app, &state);
                     last_h = None;
                     last = None;
@@ -1599,6 +1619,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             // not appear when it should" case.
             if !exists {
                 state.forget_qs_dialog(h);
+                state.forget_stepped(h);
                 stepped_aside_for_modal = false;
                 if hand_over_dialog(&app, &state, h).is_some() {
                     hidden_since = None;
@@ -1634,6 +1655,9 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                 hidden_since = None;
                 if crate::ui::launcher_visible(&state) {
                     hidden_for_iconic = true;
+                    // Restoring the dialog brings the box back — and that has to
+                    // be the same session (see `resumed` in `handle_foreground`).
+                    state.mark_stepped(h);
                     crate::ui::hide_launcher(&app);
                 }
                 continue;
@@ -1673,6 +1697,9 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                         since.elapsed().as_millis()
                     ));
                     stepped_aside_for_modal = true;
+                    // The return (follower's resume, or the foreground event
+                    // the modal hands back) is a resume, not a new session.
+                    state.mark_stepped(h);
                     crate::ui::hide_launcher(&app);
                 }
                 continue;

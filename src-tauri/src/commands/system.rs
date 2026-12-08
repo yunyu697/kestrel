@@ -172,6 +172,17 @@ pub fn apply_path_to_dialog(_state: &Arc<AppState>, dialog: isize, path: &str) -
 /// Async so the work leaves the window thread: applying a folder writes into
 /// another process and then waits for the shell to catch up, and a dialog that
 /// stopped responding used to freeze the launcher for as long as it hung.
+/// The box has committed its Quick Switch layout.
+///
+/// The frontend calls this right after flipping `data-qs` / `data-enter`; the
+/// show path is waiting on it (see `ui::show_quick_switch_at`). A fixed sleep
+/// was a guess about how long a React commit takes, and on a cold window the
+/// guess is what the user sees as a blink before the box fills in.
+#[tauri::command]
+pub fn qs_ready() {
+    crate::ui::note_qs_ready();
+}
+
 #[tauri::command]
 pub async fn quick_switch_apply(
     state: State<'_, Arc<AppState>>,

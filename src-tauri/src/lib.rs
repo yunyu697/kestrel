@@ -409,6 +409,7 @@ pub fn run() {
             commands::system::pick_color,
             commands::system::run_builtin,
             commands::system::quick_switch_apply,
+            commands::system::qs_ready,
             commands::system::qs_context,
             commands::system::service_status,
             commands::system::service_install,
