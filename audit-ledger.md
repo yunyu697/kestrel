@@ -174,6 +174,8 @@
 
 ## 变更记录
 
+- 2026-12-08 15:26 · 1.5.2 发版（版本提交 `832be0c`、tag `v1.5.2`）：三资产上传并回核 digest 一致（exe 2,761,874 B / msi 3,887,104 B / 便携 3,542,019 B），`releases/latest` 指向 v1.5.2；收纳两批改动（性能四条根因、QS 闪烁四条 + 孤儿面板三条兜底）；门禁 `test:releases` 47 版 159 条 / README 47 行、九组前端用例、`design:verify` 两分支 64/64、`cargo test` 177 passed / 13 ignored、clippy / fmt 干净；实机冒烟 `build: release — embedded dist`、常驻 311 MB · K-56、K-57、K-58、K-59
+
 - 2026-12-08 11:20 · QS 闪烁四条结构性修复（重绘次数、几何二次应用、topmost 先浮后沉、模态抖动）+ 孤儿面板两条兜底（`end_session` 不再被缓存标志门控、follower 自愈回收无绑定面板、句柄回收 watchdog）+ QS 出现/收起取消 200 ms 过渡（首帧即终态）；另查实 `cargo build --release` 因 `[profile.release] debug = true` 被判为 dev、窗口加载 `localhost:5273` 而非内嵌前端，冒烟必须走 `npx tauri build` · K-57、K-58
 
 - 2026-12-06 00:36 · 启动与资源占用优化：排除列表 v5 修复（空列表不再读成「全部预设删除」）、索引按槽位增量维护不再重建全库哈希、走查跳过 reparse point、子树走查去抖 + 每分钟预算、跟随线程空闲降频、去掉三个未调用插件；重建后 603,454 条 / 17.4 MB，空闲 CPU 85% → 0.4%、常驻 1150 → 303 MB、启动 860 ms · K-56
