@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.2",
+    date: "2026-12-08",
+    title: {
+      zh: "空闲几乎不占 CPU，快速切换不再闪烁",
+      en: "Idle cost is near zero and Quick Switch no longer flickers",
+      ja: "待機中の負荷はほぼゼロ、クイックスイッチのちらつきも解消しました",
+      es: "Casi sin consumo en reposo y sin parpadeos en el cambio rápido",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "空闲时 CPU 占用降到 1% 以下，风扇不再一直响",
+          en: "While idle the app now uses under 1% of the processor and the fan stays quiet",
+          ja: "待機中の CPU 使用率は 1% 未満になり、ファンが回り続けることもなくなりました",
+          es: "En reposo el uso de procesador queda por debajo del 1% y el ventilador deja de oírse",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "常驻内存从 1150 MB 降到约 300 MB，开久了也不涨",
+          en: "Resident memory drops from 1150 MB to about 300 MB and stays there",
+          ja: "常駐メモリは 1150 MB から約 300 MB に減り、長時間使っても増えません",
+          es: "La memoria en reposo baja de 1150 MB a unos 300 MB y se mantiene ahí",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换出现时不再闪一下，第一帧就是完整面板",
+          en: "Quick Switch arrives in one frame, with no blank flash before the panel is drawn",
+          ja: "クイックスイッチは空白を挟まず、最初の一瞬から完成した状態で表示されます",
+          es: "El cambio rápido aparece ya completo, sin un destello en blanco antes del panel",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "文件对话框关闭后，切换面板同时消失，不再留在桌面",
+          en: "When the file dialog closes, the panel goes with it instead of floating on the desktop",
+          ja: "ファイルダイアログを閉じるとパネルも一緒に消え、デスクトップに残りません",
+          es: "Al cerrar el diálogo de archivos, el panel desaparece con él y no queda en el escritorio",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.1",
     date: "2026-12-05",
     title: {
