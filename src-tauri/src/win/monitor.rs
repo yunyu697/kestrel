@@ -1399,6 +1399,16 @@ const MODAL_STEP_ASIDE_MS: u64 = 120;
 /// a misread frame cannot turn into a repaint at the tick rate.
 const Z_CHECK_MS: u64 = 60;
 
+/// How long a repair that did not take is left alone before it is tried again.
+///
+/// A relation that cannot be satisfied — the dialog's own floating palette or a
+/// topmost neighbour owns the slot directly above it — used to be re-placed on
+/// every pair of checks: 7.2 placements a second, each one a full repaint of a
+/// translucent layered window, which is exactly what "QS 框一直在闪" looks like.
+/// Eight seconds per attempt keeps the same relation from producing a rhythm at
+/// all, while still recovering on its own when the intruder goes away.
+const Z_HOLD_MS: u64 = 8_000;
+
 fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
     crate::supervise_forever("kestrel-qs-follow", move || {
         // Last target handed to the window: (x, y, width, height). Only an
@@ -1445,6 +1455,11 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // the violation survives two checks (see below).
         let mut last_z_check = Instant::now() - Duration::from_secs(1);
         let mut z_strikes = 0u8;
+        // Repairs that were carried out but did not change the measured order,
+        // and how long they are left alone afterwards. See the z-order block
+        // below: repeating an action that provably has no effect is the flicker.
+        let mut z_repairs = 0u8;
+        let mut z_hold_until: Option<Instant> = None;
         // Handle-recycling watchdog, sampled once a second.
         let mut last_class_check = Instant::now() - Duration::from_secs(1);
         // Field diagnostic: how often the box was placed, re-placed or
@@ -1806,15 +1821,42 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             if let Some(q) = qs_hwnd {
                 if last_z_check.elapsed() >= Duration::from_millis(Z_CHECK_MS) {
                     last_z_check = Instant::now();
+                    // While a repair is known not to stick, only measure. A
+                    // placement that changes nothing still repaints the whole
+                    // translucent window, so repeating it is the flicker, not
+                    // the fix — however many strikes or however long the interval.
+                    let holding = match z_hold_until {
+                        Some(t) if t.elapsed() < Duration::from_millis(Z_HOLD_MS) => true,
+                        Some(_) => {
+                            z_hold_until = None;
+                            false
+                        }
+                        None => false,
+                    };
                     if crate::win::qs_z_ok(q, h) {
                         z_strikes = 0;
-                    } else if z_strikes >= 1 {
+                        z_repairs = 0;
+                        z_hold_until = None;
+                    } else if !holding && z_strikes >= 1 {
                         z_strikes = 0;
-                        if crate::win::keep_above(q, h) {
+                        // Verified, not fire-and-forget: only a repair that the
+                        // order actually reflects counts as one.
+                        if crate::win::keep_above_verified(q, h) {
                             n_zfix += 1;
+                            z_repairs = 0;
                             crate::debug_log::qs_log("follower: z-order re-attached above dialog");
+                        } else {
+                            z_repairs += 1;
+                            if z_repairs >= 2 {
+                                z_hold_until = Some(Instant::now());
+                                crate::debug_log::qs_log(&format!(
+                                    "follower: z-order repair does not stick -> accepted for {}s, gap={:?}",
+                                    Z_HOLD_MS / 1000,
+                                    crate::win::z_gap(q, h)
+                                ));
+                            }
                         }
-                    } else {
+                    } else if !holding {
                         z_strikes = 1;
                     }
                 }

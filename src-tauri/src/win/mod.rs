@@ -797,6 +797,49 @@ pub fn qs_z_ok(child: HWND, anchor: HWND) -> bool {
     is_topmost(child) == is_topmost(anchor) && sits_right_above(child, anchor)
 }
 
+/// Carry out [`keep_above`] and report whether the order actually reads correct
+/// afterwards — not merely whether a `SetWindowPos` was issued.
+///
+/// `keep_above` cannot know: it returns as soon as the call has been made, and
+/// `SetWindowPos` fails silently in several ordinary situations (a topmost
+/// neighbour forces the plain band, a window with the same owner refuses to be
+/// rearranged, the target was destroyed between the read and the write). A
+/// caller that treats "I asked" as "it happened" then retries the same placement
+/// on every tick. On a translucent layered window every placement is a full
+/// repaint, so that retry loop is a visible flicker at the check rate — the
+/// 7.2 Hz "the box keeps blinking" report of 2026-12-09, 6519 identical log
+/// lines and no way to tell from them *why* it never took.
+pub fn keep_above_verified(child: HWND, anchor: HWND) -> bool {
+    keep_above(child, anchor);
+    qs_z_ok(child, anchor)
+}
+
+/// What actually sits between `child` and `anchor` right now, as
+/// `class[:hidden]` joined by `>`. Empty when they are adjacent.
+///
+/// Only called when a repair failed to stick: the answer is the difference
+/// between "the placement was refused" and "another window legitimately owns
+/// that slot", and it is the one thing the old log line never recorded — 6519
+/// "re-attached" entries with no measurement of what they were fighting.
+pub fn z_gap(child: HWND, anchor: HWND) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = anchor;
+    for _ in 0..8 {
+        cur = unsafe { GetWindow(cur, GW_HWNDPREV) };
+        if cur == 0 || cur == child {
+            break;
+        }
+        let visible = unsafe { IsWindowVisible(cur) } != 0;
+        let class = crate::win::class_name(cur);
+        parts.push(if visible {
+            format!("{class}({cur:#x})")
+        } else {
+            format!("{class}({cur:#x},hidden)")
+        });
+    }
+    parts.join(" > ")
+}
+
 /// Is the first *visible* window above `anchor` the `child`?
 ///
 /// Invisible helper windows (IME, tooltip owners, the dialog's own hidden
