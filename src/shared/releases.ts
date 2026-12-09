@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.7",
+    date: "2026-12-09",
+    title: {
+      zh: "底栏不再被窗口裁掉，快速切换框不再闪",
+      en: "The footer fits the window and the Quick Switch box stops flickering",
+      ja: "フッターが窓に収まり、クイック切り替えのちらつきが止まりました",
+      es: "El pie se ajusta a la ventana y el cambio rápido deja de parpadear",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "窗口很窄时底栏不再溢出，齿轮不会被窗口右缘裁掉",
+          en: "A narrow window no longer overflows the footer, and the gear stays clear of the right edge",
+          ja: "狭い窓でもフッターがあふれず、歯車が右端で切れません",
+          es: "Con la ventana estrecha el pie ya no se desborda y el engranaje no queda recortado",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "type:pdf 这类筛选真正只出 PDF，未知值按扩展名处理",
+          en: "type:pdf returns PDFs only, and an unknown value falls back to the extension",
+          ja: "type:pdf は PDF だけを返し、未知の値は拡張子として扱われます",
+          es: "type:pdf devuelve solo PDF, y un valor desconocido se trata como extensión",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "首屏同一个目录不再既出现在收藏条、又出现在常用行",
+          en: "The same folder no longer appears both as a favorite and as a frequent row",
+          ja: "同じフォルダーがお気に入りと「よく使う」の両方に出なくなりました",
+          es: "Una misma carpeta ya no aparece como favorita y como reciente a la vez",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "「清除搜索记录」同时清空首屏常用条目，与提示一致",
+          en: "Clearing search history also clears the frequent rows, as the prompt says",
+          ja: "検索履歴の消去で「よく使う」項目も消え、案内文と一致します",
+          es: "Borrar el historial también borra las filas frecuentes, como indica el aviso",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换框挂在对话框上方时不再每秒重绘七次",
+          en: "The Quick Switch box no longer repaints seven times a second above a dialog",
+          ja: "クイック切り替えがダイアログの上で毎秒七回描き直されなくなりました",
+          es: "El cambio rápido ya no se repinta siete veces por segundo sobre un diálogo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.6",
     date: "2026-12-09",
     title: {
