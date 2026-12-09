@@ -1699,7 +1699,10 @@ export default function Launcher() {
                   <span className="note-text" title={hint}>{hint}</span>
                 </span>
               )}
-              <span className="stat">
+              {/* The hint is hidden when the row is tight, so the count keeps
+                  it as a tooltip: the sentence must not become unreadable
+                  simply because the window is small. */}
+              <span className="stat" title={hint ?? undefined}>
                 <span className="dot" data-state={status.state} />
                 {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
               </span>

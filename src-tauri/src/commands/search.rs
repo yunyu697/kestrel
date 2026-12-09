@@ -228,6 +228,54 @@ fn rank_hits(
     hits.sort_by_key(tier);
 }
 
+/// The "frequently used" rows of the first screen.
+///
+/// A path that is already a favorite is skipped: the strip above lists the
+/// favorites, so a favorite that has also been opened would otherwise appear
+/// twice on one screen — once as a chip, once here with a "frequent" badge.
+/// Rows count against `limit`, so a path that has since left the index no
+/// longer eats one of the ten slots.
+fn frequent_hits(
+    entries: &[crate::index::Entry],
+    by_path: &std::collections::HashMap<std::sync::Arc<str>, usize>,
+    usage: &std::collections::HashMap<String, u32>,
+    fav_paths: &std::collections::HashSet<String>,
+    lang: &str,
+    limit: usize,
+) -> Vec<SearchHit> {
+    let mut recent: Vec<(&String, &u32)> = usage.iter().collect();
+    recent.sort_by(|a, b| b.1.cmp(a.1));
+    let mut out = Vec::new();
+    for (path, count) in recent {
+        if out.len() >= limit {
+            break;
+        }
+        if fav_paths.contains(&path.to_lowercase()) {
+            continue;
+        }
+        let Some(&idx) = by_path.get(path.as_str()) else {
+            continue;
+        };
+        let e = &entries[idx];
+        out.push(SearchHit {
+            id: e.path.to_string(),
+            kind: if e.is_dir {
+                "folder".into()
+            } else {
+                "file".into()
+            },
+            title: e.name.to_string(),
+            subtitle: e.dir().to_string(),
+            path: Some(e.path.to_string()),
+            icon: None,
+            score: 900.0 - (*count as f64) * 0.1,
+            badge: Some(crate::i18n::tr(lang, "badge.frequent").into()),
+            meta: None,
+        });
+    }
+    out
+}
+
 fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchResponse {
     let started = std::time::Instant::now();
     let settings = st.settings.read().clone();
@@ -241,7 +289,13 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
 
     if raw.is_empty() {
         // Suggestions: favorites, then most-used items, then a few commands.
-        // Disabled favorites are skipped but keep their slot in the list.
+        // Disabled favorites are skipped outright — they take no slot.
+        let fav_paths: std::collections::HashSet<String> = settings
+            .favorites
+            .iter()
+            .filter(|f| f.enabled)
+            .map(|f| f.path.to_lowercase())
+            .collect();
         for fav in settings.favorites.iter().filter(|f| f.enabled).take(8) {
             hits.push(SearchHit {
                 id: format!("fav:{}", fav.path),
@@ -256,30 +310,17 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             });
         }
         let usage = st.usage.read();
-        let mut recent: Vec<(&String, &u32)> = usage.iter().collect();
-        recent.sort_by(|a, b| b.1.cmp(a.1));
-        let store = st.index.store.read();
-        for (path, count) in recent.iter().take(10) {
-            if let Some(&idx) = store.by_path.get(path.as_str()) {
-                let e = &store.entries[idx];
-                hits.push(SearchHit {
-                    id: e.path.to_string(),
-                    kind: if e.is_dir {
-                        "folder".into()
-                    } else {
-                        "file".into()
-                    },
-                    title: e.name.to_string(),
-                    subtitle: e.dir().to_string(),
-                    path: Some(e.path.to_string()),
-                    icon: None,
-                    score: 900.0 - (**count as f64) * 0.1,
-                    badge: Some(crate::i18n::tr(&settings.language, "badge.frequent").into()),
-                    meta: None,
-                });
-            }
+        {
+            let store = st.index.store.read();
+            hits.extend(frequent_hits(
+                &store.entries,
+                &store.by_path,
+                &usage,
+                &fav_paths,
+                &settings.language,
+                10,
+            ));
         }
-        drop(store);
         drop(usage);
 
         for cmd in builtin_commands(&settings.language).into_iter().take(4) {
@@ -520,6 +561,43 @@ mod tests {
 
     fn by_score(hits: &mut [SearchHit]) {
         hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+    }
+
+    #[test]
+    fn a_favorite_does_not_repeat_as_a_frequent_row() {
+        let dir = std::env::temp_dir().join(format!("kestrel-frequent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let fav = dir.join("Downloads");
+        std::fs::create_dir_all(&fav).expect("dir");
+        let used = dir.join("notes.txt");
+        std::fs::write(&used, b"x").expect("file");
+
+        let entries: Vec<crate::index::Entry> = [&fav, &used]
+            .iter()
+            .map(|p| crate::index::make_entry(p).expect("entry"))
+            .collect();
+        let by_path: std::collections::HashMap<std::sync::Arc<str>, usize> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.path.clone(), i))
+            .collect();
+        let fav_path = fav.to_string_lossy().to_string();
+        let used_path = used.to_string_lossy().to_string();
+        let usage: HashMap<String, u32> = [(fav_path.clone(), 9u32), (used_path.clone(), 2u32)]
+            .into_iter()
+            .collect();
+        let favs: HashSet<String> = [fav_path.to_lowercase()].into_iter().collect();
+
+        let out = frequent_hits(&entries, &by_path, &usage, &favs, "zh", 10);
+        assert_eq!(out.len(), 1, "收藏夹里已有的目录不该再当常用行出现一次");
+        assert_eq!(out[0].title, "notes.txt");
+        assert_eq!(out[0].badge.as_deref(), Some("常用"));
+
+        // 同一个集合为空时，两条都应在：跳过是因为「已是收藏」，不是因为丢行。
+        let out = frequent_hits(&entries, &by_path, &usage, &HashSet::new(), "zh", 10);
+        assert_eq!(out.len(), 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

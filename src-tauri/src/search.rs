@@ -165,7 +165,25 @@ pub fn parse(raw: &str) -> ParsedQuery {
                 }
             }
         } else if let Some(v) = lower.strip_prefix("type:") {
-            q.kind = Some(v.to_string());
+            // `type:` is the kind filter, but "type" is also what people call
+            // the extension. Recognised kind words set the kind; everything
+            // else is read as one or more extensions. It used to be stored
+            // verbatim and matched against neither, so `type:pdf` silently
+            // widened the search to every file there is.
+            match v {
+                "file" | "files" | "文件" => q.kind = Some("file".to_string()),
+                "folder" | "folders" | "dir" | "dirs" | "文件夹" | "目录" => {
+                    q.kind = Some("folder".to_string())
+                }
+                other => {
+                    for e in other.split(',') {
+                        let e = e.trim().trim_start_matches('.');
+                        if !e.is_empty() {
+                            q.exts.push(e.to_string());
+                        }
+                    }
+                }
+            }
         } else if let Some(v) = lower.strip_prefix("size:") {
             if let Some(rest) = v.strip_prefix('>') {
                 q.min_size = parse_size(rest);
@@ -904,5 +922,35 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `type:pdf` used to be stored as a kind name that matched none of the
+    /// branches, so the filter did nothing at all and the query came back as
+    /// "every file on the disk". A kind word still means kind, anything else
+    /// is an extension.
+    #[test]
+    fn an_unknown_type_is_read_as_an_extension() {
+        let q = parse("type:pdf");
+        assert_eq!(q.kind, None);
+        assert_eq!(q.exts, vec!["pdf".to_string()]);
+
+        let q = parse("type:.PNG,jpg");
+        assert_eq!(q.kind, None);
+        assert_eq!(q.exts, vec!["png".to_string(), "jpg".to_string()]);
+
+        for word in ["file", "files", "文件"] {
+            assert_eq!(
+                parse(&format!("type:{word}")).kind.as_deref(),
+                Some("file"),
+                "{word}"
+            );
+        }
+        for word in ["folder", "dir", "dirs", "文件夹", "目录"] {
+            assert_eq!(
+                parse(&format!("type:{word}")).kind.as_deref(),
+                Some("folder"),
+                "{word}"
+            );
+        }
     }
 }
