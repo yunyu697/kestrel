@@ -534,6 +534,13 @@ pub fn record_query(state: State<'_, Arc<AppState>>, query: String) {
 pub fn history_clear(state: State<'_, Arc<AppState>>) {
     state.history.write().clear();
     state.save_history();
+    // The empty-query "frequent" rows are built from `usage` (one count per
+    // path that was opened), not from the query log. Clearing only the log
+    // left every one of them sitting on the first screen, so the settings
+    // dialog promised something the command did not do — and turning the
+    // history switch off was never the way to drop them either.
+    state.usage.write().clear();
+    state.save_usage();
 }
 
 #[cfg(test)]
