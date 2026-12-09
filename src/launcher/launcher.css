@@ -842,6 +842,26 @@
   flex: 1;
   min-width: 0;
 }
+/* The search hint is the only child that gives way. Every other child is
+   `flex: none`, so a long hint (the indexing one is a full sentence) used to
+   overflow the row: `.grow` collapsed to zero and the last icon — the gear —
+   was clipped by the footer's own `overflow: hidden`. Shrinking here keeps the
+   count and both buttons whole, and `data-tight` drops the sentence entirely
+   before it gets short enough to read as a truncated word. */
+.foot .note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.foot .note-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.shell[data-tight="true"] .foot .note {
+  display: none;
+}
 .foot .stat {
   display: inline-flex;
   align-items: center;

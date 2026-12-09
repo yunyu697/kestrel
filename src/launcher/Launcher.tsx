@@ -243,6 +243,7 @@ export default function Launcher() {
   // path against the wrong place. Only the newest answer may apply.
   const qsSeq = useRef(0);
   const [narrow, setNarrow] = useState(false);
+  const [tight, setTight] = useState(false);
   // Icon cache lives in a ref so the loader callback stays stable.
   const iconCache = useRef<Record<string, string>>({});
   const iconPending = useRef<Set<string>>(new Set());
@@ -517,9 +518,16 @@ export default function Launcher() {
   useEffect(() => {
     const el = shellRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setNarrow(el.clientWidth < 700));
+    const measure = () => {
+      setNarrow(el.clientWidth < 700);
+      // The footer's search hint is a whole sentence while the index builds.
+      // Below this width it cannot sit beside the count and the two buttons
+      // without one of them being clipped by the row, so it steps aside.
+      setTight(el.clientWidth < 900);
+    };
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
-    setNarrow(el.clientWidth < 700);
+    measure();
     return () => ro.disconnect();
   }, []);
 
@@ -1250,6 +1258,7 @@ export default function Launcher() {
       ref={shellRef}
       className="shell"
       data-narrow={narrow}
+      data-tight={tight}
       data-compact={settings?.compactMode}
       data-qs={quick ? "true" : "false"}
       data-enter="true"
@@ -1681,7 +1690,15 @@ export default function Launcher() {
               <span className="hint optional"><kbd>↵</kbd>{t("打开 ·")}<kbd>Ctrl↵</kbd>{t("定位")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("关闭")}</span>
               <span className="grow" />
-              {hint && <span className="hint optional">{hint}</span>}
+              {/* The hint can be a whole sentence ("indexing, results fill in
+                  as it goes"). It is the only child allowed to give way, so a
+                  long one can never push the count or the two buttons past the
+                  row — the footer clips, and the loser used to be the gear. */}
+              {hint && (
+                <span className="hint optional note">
+                  <span className="note-text" title={hint}>{hint}</span>
+                </span>
+              )}
               <span className="stat">
                 <span className="dot" data-state={status.state} />
                 {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
