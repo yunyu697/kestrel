@@ -341,7 +341,15 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // idempotent call, cheap enough to repeat on every show (a clean window
     // issues nothing).
     if let Ok(h) = win.hwnd() {
-        crate::win::clean_window_frame(h.0 as isize, true);
+        // Square window, rounded card: DWM's rounded-corner halo is drawn
+        // around the *window rect*, and this rect is 18–30 px wider than the
+        // card on every side, so the halo lands in the empty margin. Over a
+        // light backdrop it reads as a translucent panel wrapped around the
+        // card ("这外面这一层透明框") — measured: inside the rect the margin
+        // stays the backdrop colour, outside it darkens by up to 35 levels
+        // right at the edge, and flipping this one attribute to square removes
+        // the gradient without touching the card's own 18 px arc.
+        crate::win::clean_window_frame(h.0 as isize, false);
     }
     let _ = win.show();
     crate::debug_log::qs_log_verbose("show: shown");

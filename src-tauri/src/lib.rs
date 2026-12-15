@@ -520,9 +520,13 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
     // some transitions.
     if let Some(win) = app.get_webview_window("launcher") {
         if let Ok(h) = win.hwnd() {
-            // The launcher keeps its own 18–30 px transparent margin, so DWM's
-            // rounding lands in that margin and never touches the card.
-            crate::win::clean_window_frame(h.0 as isize, true);
+            // `false` on purpose — see [`clean_window_frame`]: a rounded window
+            // makes DWM paint its own halo around the window rect, and this
+            // window's rect is 18–30 px bigger than the card, so that halo sits
+            // in the empty margin and reads as a translucent frame around the
+            // card. The card draws its own 18 px arc; the window has nothing to
+            // round.
+            crate::win::clean_window_frame(h.0 as isize, false);
         }
     }
 

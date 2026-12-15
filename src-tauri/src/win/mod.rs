@@ -718,6 +718,19 @@ const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
 /// is also what the tight styles use. When the design asks for a bigger radius
 /// (`apple` 14, `material` 20) the system clip would cut a flat chord across the
 /// card's arc, so those keep `DONOTROUND` and shape the silhouette themselves.
+///
+/// There is a third case: a window whose rect is deliberately *bigger* than its
+/// content. The launcher is that window — `.shell` reserves 18 / 22 / 30 px of
+/// transparent margin for the card's CSS shadow. `ROUND` there does not clip
+/// anything (the card is already inside), but DWM still paints the soft halo it
+/// puts around a rounded window, and that halo falls in the empty margin where
+/// nothing occludes it: over a light backdrop it reads as a translucent panel
+/// wrapped around the card. Measured across the left edge, launcher shown vs
+/// hidden over a white dialog — hidden `#f9f9f9` flat; shown `#f5f5f5 → #cdcdcd`
+/// over the 85 physical px outside the rect, then a 35-level jump to `#f6f6f7`
+/// one pixel inside. Flipping this one attribute to `DONOTROUND` left both sides
+/// at the untouched backdrop, with only the card's own CSS shadow remaining. A
+/// window that insets its content therefore passes `false`.
 pub fn clean_window_frame(hwnd: HWND, round: bool) {
     const GWL_STYLE: i32 = -16;
     const GWL_EXSTYLE: i32 = -20;
