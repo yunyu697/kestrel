@@ -115,7 +115,6 @@ pub fn start(app: AppHandle, state: Arc<AppState>) {
     let _ = QUEUE.set(tx);
     std::thread::spawn(move || {
         while let Ok(hwnd) = rx.recv() {
-            crate::debug_log::qs_log(&format!("fg queue: take {hwnd:#x}"));
             let Some((app, state)) = CTX.lock().clone() else {
                 continue;
             };
@@ -124,7 +123,6 @@ pub fn start(app: AppHandle, state: Arc<AppState>) {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 handle_foreground(&app, &state, hwnd);
             }));
-            crate::debug_log::qs_log(&format!("fg queue: done {hwnd:#x}"));
         }
     });
 
@@ -165,9 +163,6 @@ extern "system" fn win_event_proc(
     _idthread: u32,
     _time: u32,
 ) {
-    if hwnd != 0 {
-        crate::debug_log::qs_log(&format!("fg event raw: ev={event} hwnd={hwnd:#x}"));
-    }
     if event != EVENT_SYSTEM_FOREGROUND || hwnd == 0 {
         return;
     }
