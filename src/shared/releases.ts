@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.8",
+    date: "2026-12-15",
+    title: {
+      zh: "快速切换框不再被对话框抢层闪动，热键也不再把它关掉",
+      en: "The Quick Switch box stops flickering when a dialog steals the layer",
+      ja: "クイック切り替えは階層を奪われてもちらつかず、ホットキーで閉じません",
+      es: "La caja de cambio rápido deja de parpadear cuando un diálogo arrebata la capa",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框不断把自身提到最前时，框改为抬到最上层，不再每秒重摆七次",
+          en: "When a dialog keeps re-raising itself, the box rises above the fight instead of being re-placed seven times a second",
+          ja: "ダイアログが自分を最前面へ上げ続けるときは最上位へ移し、毎秒七回の再配置をやめました",
+          es: "Si un diálogo se vuelve a subir sin parar, la caja pasa por encima en vez de recolocarse siete veces por segundo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "框被别的窗口挡住时按热键，会把对话框一起拉回前面，而不是直接关掉",
+          en: "Pressing the hotkey while the box is covered raises the dialog with it instead of closing it",
+          ja: "隠れているときのホットキーは、閉じずにダイアログごと前面へ戻します",
+          es: "Con la caja tapada, el atajo sube el diálogo con ella en lugar de cerrarla",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "去掉 Windows 11 给无边框窗口画的那圈 1px 描边",
+          en: "The 1 px border Windows 11 draws around a frameless window is gone",
+          ja: "Windows 11 が枠なしウィンドウに描く 1px の縁を削除しました",
+          es: "Se elimina el borde de 1 px que Windows 11 dibuja en ventanas sin marco",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "切到别的应用后，不再追着已经看不见的对话框调整层级",
+          en: "A dialog that is already buried is no longer chased in the background",
+          ja: "他のアプリに切り替えた後、隠れたダイアログの階層を追い続けません",
+          es: "Un diálogo ya enterrado deja de perseguirse en segundo plano",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.7",
     date: "2026-12-09",
     title: {

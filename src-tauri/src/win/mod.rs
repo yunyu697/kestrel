@@ -285,6 +285,7 @@ extern "system" {
     pub fn DispatchMessageW(msg: *const MSG) -> LRESULT;
     pub fn GetAsyncKeyState(vk: i32) -> i16;
     pub fn GetCursorPos(pt: *mut POINT) -> BOOL;
+    pub fn WindowFromPoint(pt: POINT) -> HWND;
     pub fn GetDC(hwnd: HWND) -> HDC;
     pub fn ReleaseDC(hwnd: HWND, hdc: HDC) -> i32;
     pub fn GetPixel(hdc: HDC, x: i32, y: i32) -> u32;
@@ -596,7 +597,15 @@ pub fn raise_no_activate(hwnd: HWND) {
 /// being cached in a second place and drifting. `keep_above` uses it only to
 /// clear the bit: Quick Switch never lives in the topmost band.
 ///
-/// Returns whether the bit actually changed.
+/// Returns whether the bit actually changed — read back from the window, not
+/// inferred from the request.
+///
+/// The read-back is the whole point. `SetWindowPos(HWND_TOPMOST)` on this box
+/// reports success (`TRUE`, `GetLastError` clear) and leaves `WS_EX_TOPMOST`
+/// unset: every other window of this process takes the bit, so it is this window
+/// that refuses it. A caller that trusted the return value built a repair loop
+/// out of a request that cannot take — 395 identical log lines a minute, and a
+/// flicker to match.
 pub fn set_topmost(child: HWND, on: bool) -> bool {
     const HWND_TOPMOST: HWND = -1;
     const HWND_NOTOPMOST: HWND = -2;
@@ -604,7 +613,8 @@ pub fn set_topmost(child: HWND, on: bool) -> bool {
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOACTIVATE: u32 = 0x0010;
 
-    if on == is_topmost(child) {
+    let before = is_topmost(child);
+    if on == before {
         return false;
     }
     unsafe {
@@ -618,7 +628,7 @@ pub fn set_topmost(child: HWND, on: bool) -> bool {
             SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
         );
     }
-    true
+    is_topmost(child) != before
 }
 
 /// Is the window in the topmost band? Read from the window, never cached.
@@ -634,6 +644,113 @@ pub fn is_topmost(hwnd: HWND) -> bool {
 /// whether the bit was set.
 pub fn clear_topmost(hwnd: HWND) {
     set_topmost(hwnd, false);
+}
+
+/// Remove the caption frame the window manager still paints around a
+/// `decorations(false)` window, and tell DWM not to border or round it.
+///
+/// tao clears the non-client area but leaves `WS_CAPTION` in the window style,
+/// and Win 11 draws a 1 px border around any *captioned* top-level window. On a
+/// translucent window whose content is a rounded card with a margin, that line
+/// shows up as a thin rectangle around the box, drawn over whatever is
+/// underneath — the "QS 会在对话框上画一个边框" report, measured on the live
+/// window as `GWL_STYLE=0x14cf0000` (caption + thick frame on a window created
+/// with `decorations(false)`).
+///
+/// `WS_THICKFRAME` is deliberately kept: it is what makes the resize borders
+/// hit-testable, which the box still needs.
+///
+/// Idempotent: a style that is already clean issues nothing at all, so this can
+/// be called on every show without repainting the window.
+pub fn clean_window_frame(hwnd: HWND) {
+    const GWL_STYLE: i32 = -16;
+    const WS_CAPTION: isize = 0x00C0_0000;
+    const WS_SYSMENU: isize = 0x0008_0000;
+    const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    // `DWMWA_BORDER_COLOR` = 34, `DWMWA_COLOR_NONE` = 0xFFFFFFFE.
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_NONE: i32 = -2;
+    // `DWMWA_WINDOW_CORNER_PREFERENCE` = 33, `DWMWCP_DONOTROUND` = 1. The card
+    // draws its own radius from the stylesheet; a second radius from DWM would
+    // clip it at a different value and show the window's corners poking out.
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: i32 = 1;
+
+    unsafe {
+        let color = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const i32 as *const c_void,
+            4,
+        );
+        let corner = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const i32 as *const c_void,
+            4,
+        );
+
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let want = style & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+        if want == style {
+            return;
+        }
+        SetWindowLongW(hwnd, GWL_STYLE, want);
+        SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// Is `hwnd` the window a click somewhere inside it would actually reach?
+///
+/// `IsWindowVisible` answers "not hidden", not "not covered": a box whose dialog
+/// sits behind another application's window still reports true, and the global
+/// hotkey then *closed* a box the user was trying to bring back ("用热键会把 QS
+/// 关掉"). Asking what a click at a few interior points would hit is the same
+/// question the user is answering with their eyes.
+///
+/// Any hit counts: a box that is half covered is still a box the user can see
+/// and use, and a false negative here turns a close into a raise.
+pub fn window_is_front(hwnd: HWND) -> bool {
+    let Some((x, y, w, h)) = window_rect(hwnd) else {
+        return false;
+    };
+    if w < 8 || h < 8 {
+        return false;
+    }
+    let (w, h) = (w as i32, h as i32);
+    // Sample inside the card, away from the rounded corners and from the 1 px
+    // frame: a point on the very edge may legitimately land on the resize
+    // border's own window.
+    let points = [
+        (x + w / 2, y + h / 2),
+        (x + w / 4, y + h / 3),
+        (x + w / 2, y + h / 4),
+        (x + w * 3 / 4, y + h / 2),
+    ];
+    points.iter().any(|(px, py)| {
+        let hit = unsafe { WindowFromPoint(POINT { x: *px, y: *py }) };
+        if hit == 0 {
+            return false;
+        }
+        hit == hwnd || unsafe { GetAncestor(hit, GA_ROOT) } == hwnd
+    })
 }
 
 /// Keep `child` on the same z-order level as `anchor`, sitting directly above it.
@@ -679,6 +796,13 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
     let anchor_topmost = is_topmost(anchor);
     let changed = set_topmost(child, anchor_topmost);
 
+    // Nothing to do when the box is already the window the user sees at its own
+    // rectangle: a placement here would be a full repaint of a translucent
+    // window for a relation that already holds. This is also what keeps the slot
+    // walk below from ever seeing this process's IME helper as a violation.
+    if window_is_front(child) {
+        return changed;
+    }
     if sits_right_above(child, anchor) {
         return changed;
     }
@@ -695,6 +819,14 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
         None
     };
     let after = insert_after(anchor_topmost, neighbour);
+    // `SWP_NOREDRAW | SWP_NOCOPYBITS` on purpose: the re-place exists to change
+    // the *order*, not the pixels. Without them Windows invalidates the whole
+    // window and repaints a translucent WebView surface — measured on this
+    // machine as the visible blink every time a click raised the dialog over the
+    // box, i.e. once per click. The content is unchanged, and DWM still has its
+    // surface, so skipping the repaint is safe as well as invisible.
+    const SWP_NOREDRAW: u32 = 0x0008;
+    const SWP_NOCOPYBITS: u32 = 0x0100;
     unsafe {
         SetWindowPos(
             child,
@@ -703,7 +835,12 @@ pub fn keep_above(child: HWND, anchor: HWND) -> bool {
             0,
             0,
             0,
-            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            SWP_NOSIZE
+                | SWP_NOMOVE
+                | SWP_NOACTIVATE
+                | SWP_NOOWNERZORDER
+                | SWP_NOREDRAW
+                | SWP_NOCOPYBITS,
         );
     }
     true
@@ -787,13 +924,33 @@ pub fn window_rect(hwnd: HWND) -> Option<(i32, i32, u32, u32)> {
     Some((r.left, r.top, w, h))
 }
 
-/// Whether the box is already exactly where [`keep_above`] would put it: same
-/// band as the anchor, and the next visible window above the anchor.
+/// Whether the box is already where the user needs it: unobstructed at its own
+/// rectangle, or (failing that) sitting in the slot directly above the dialog.
 ///
 /// Split from `keep_above` so the caller can wait for a violation to persist
 /// before acting on it. A translucent window repaints on every placement, so a
 /// relation that reads wrong for a single frame must not turn into a placement.
+///
+/// The *first* test is a hit test, not a slot count, and that ordering is the
+/// fix for the storm measured on Illustrator's `#32770`: the slot walk counted
+/// any *visible* window parked between the box and the dialog — including this
+/// very process's IME helper window (`Default IME`, `WS_VISIBLE`, re-created
+/// around every focus change) — as a violation. The box was on top and usable,
+/// the walk still said "broken", and the repair re-placed the translucent window
+/// seven times a second for seven minutes. "A click at the box's centre lands on
+/// the box" is the question the user is actually asking; helper windows cannot
+/// make it false.
+///
+/// A box that has been lifted into the topmost band while its dialog stays in
+/// the plain band also counts as correct: nothing the dialog can do reaches above
+/// it.
 pub fn qs_z_ok(child: HWND, anchor: HWND) -> bool {
+    if window_is_front(child) {
+        return true;
+    }
+    if is_topmost(child) && !is_topmost(anchor) {
+        return true;
+    }
     is_topmost(child) == is_topmost(anchor) && sits_right_above(child, anchor)
 }
 

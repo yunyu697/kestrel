@@ -335,6 +335,14 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // frame with the launcher in the normal band, i.e. underneath whichever
     // window happens to be in front — the flash on a double Ctrl.
     set_topmost(app, true);
+    // tao leaves `WS_CAPTION` on a frameless window, so DWM draws the 1 px
+    // border Win 11 puts around captioned windows. On the rounded card it reads
+    // as a rectangle around the window, and every placement repaints it. One
+    // idempotent call, cheap enough to repeat on every show (a clean window
+    // issues nothing).
+    if let Ok(h) = win.hwnd() {
+        crate::win::clean_window_frame(h.0 as isize);
+    }
     let _ = win.show();
     crate::debug_log::qs_log_verbose("show: shown");
     let _ = win.set_focus();
@@ -511,6 +519,19 @@ pub(crate) fn show_quick_switch_at(
         ));
     }
     let _ = win.show();
+    // Same frame clean-up the launcher role applies: without it the box carries
+    // the 1 px DWM border of a captioned window, drawn around a rounded card —
+    // the "QS 在对话框上画了一个边框" report, and the part that flashes on every
+    // re-placement.
+    //
+    // After `show()`, not before: `show()` changes the VISIBLE window flag, and
+    // tao answers a flag change by writing the *whole* style back — caption
+    // included. Cleaning while the window is still hidden was undone a
+    // millisecond later, which is why the live window still reported
+    // `GWL_STYLE=0x14cf0000` after every "fix".
+    if let Ok(h) = win.hwnd() {
+        crate::win::clean_window_frame(h.0 as isize);
+    }
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
     // Z-order: the box must live on the dialog's level — visible right above it,
@@ -674,6 +695,40 @@ pub(crate) fn resume_quick_switch(app: &AppHandle, state: &Arc<AppState>, take_f
     show_quick_switch_at(app, state, dialog, take_focus, false);
 }
 
+/// Bring a box the user cannot see back in front of them.
+///
+/// Reached from the global hotkey when the window reports visible but nothing
+/// of it is actually on screen. Two cases, and they need opposite handling:
+///
+/// * an attached box: the *dialog* is what is buried, so the dialog is lifted
+///   and the box re-glued above it. Raising only the box would leave it hanging
+///   over someone else's window with its dialog underneath;
+/// * anything else (the plain launcher, an orphaned box): lift the window.
+///
+/// `activate` attaches to the foreground thread before calling
+/// `SetForegroundWindow`, which is what makes the call legal from a process
+/// that does not own the foreground.
+fn raise_launcher(app: &AppHandle, state: &Arc<AppState>) {
+    let Some(win) = launcher(app) else { return };
+    let Ok(q) = win.hwnd() else { return };
+    let q = q.0 as isize;
+    let dialog = *state.dialog.lock();
+    match dialog {
+        Some(d) if unsafe { crate::win::IsWindow(d) } != 0 => {
+            crate::win::window::activate(d);
+            crate::win::keep_above(q, d);
+            crate::debug_log::qs_log(&format!(
+                "hotkey: box was behind a window -> dialog {d:#x} and box raised"
+            ));
+        }
+        _ => {
+            crate::win::window::activate(q);
+            crate::debug_log::qs_log("hotkey: box was behind a window -> raised");
+        }
+    }
+    mark_shown();
+}
+
 pub fn toggle_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // Debounce rapid repeated toggles (key bounce, two shortcuts firing
     // together) — they swallow each other and look like "nothing happened".
@@ -695,12 +750,30 @@ pub fn toggle_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // double Ctrl close the window instead of waking it up.
     // The real state is queried here (this path is user driven and rare) and
     // the cache is refreshed for the hot follower loop.
-    let visible = launcher(app)
+    let win = launcher(app);
+    let visible = win
+        .as_ref()
         .map(|w| w.is_visible().unwrap_or(false))
         .unwrap_or(false);
+    // "Visible" is not "on screen". A box whose dialog sits behind another
+    // application's window (Illustrator behind Explorer, a screenshot tool on
+    // top) still answers `IsWindowVisible` with true, and the hotkey then closed
+    // a box the user was trying to bring back. Ask what a click inside it would
+    // actually reach instead.
+    let front = match (visible, win.as_ref().and_then(|w| w.hwnd().ok())) {
+        (true, Some(h)) => crate::win::window_is_front(h.0 as isize),
+        (true, None) => true,
+        _ => false,
+    };
     state
         .launcher_visible
         .store(visible, std::sync::atomic::Ordering::Relaxed);
+    if visible && !front {
+        // On screen by the window manager's definition, invisible to the user:
+        // the hotkey means "show me the box", not "close it".
+        raise_launcher(app, state);
+        return;
+    }
     if !visible {
         show_launcher(app, state);
         return;

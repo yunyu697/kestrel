@@ -511,6 +511,19 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
         b.build()
     })?;
 
+    // `decorations(false)` clears the non-client area but leaves `WS_CAPTION` in
+    // the style (measured: 0x14cf0000), and Win 11 draws a 1 px border around any
+    // captioned top-level window. On a translucent window whose content is a
+    // rounded card that line shows up as a rectangle around the box — and every
+    // re-placement repaints it, which is what makes it flash. Strip it once here;
+    // the show paths repeat the call because tao re-applies its own style on
+    // some transitions.
+    if let Some(win) = app.get_webview_window("launcher") {
+        if let Ok(h) = win.hwnd() {
+            crate::win::clean_window_frame(h.0 as isize);
+        }
+    }
+
     // The blur setting is applied later, once AppState is managed: it cannot be
     // read from here, because setup() creates the state after the windows.
     Ok(())
