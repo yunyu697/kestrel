@@ -115,6 +115,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>) {
     let _ = QUEUE.set(tx);
     std::thread::spawn(move || {
         while let Ok(hwnd) = rx.recv() {
+            crate::debug_log::qs_log(&format!("fg queue: take {hwnd:#x}"));
             let Some((app, state)) = CTX.lock().clone() else {
                 continue;
             };
@@ -123,6 +124,7 @@ pub fn start(app: AppHandle, state: Arc<AppState>) {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 handle_foreground(&app, &state, hwnd);
             }));
+            crate::debug_log::qs_log(&format!("fg queue: done {hwnd:#x}"));
         }
     });
 
@@ -163,6 +165,9 @@ extern "system" fn win_event_proc(
     _idthread: u32,
     _time: u32,
 ) {
+    if hwnd != 0 {
+        crate::debug_log::qs_log(&format!("fg event raw: ev={event} hwnd={hwnd:#x}"));
+    }
     if event != EVENT_SYSTEM_FOREGROUND || hwnd == 0 {
         return;
     }
@@ -188,6 +193,11 @@ extern "system" fn win_event_proc(
 enum AttachAction {
     /// First sight of this dialog, or the box was hidden: full attach.
     Show,
+    /// Same dialog, and the box stepped aside for another app while the user
+    /// was away (tile switch, Explorer window). The dialog is not new, so this
+    /// is the return half of a round trip: bring the box back, keep the query,
+    /// and let the folder the user just looked at be applied.
+    Resume,
     /// The box is up but bound to a different dialog: move it, keep the session.
     Retarget,
     /// Same dialog again: only re-assert geometry and z-order.
@@ -196,11 +206,26 @@ enum AttachAction {
     StayHidden,
 }
 
+impl AttachAction {
+    /// May the folder the user last looked at be written into this dialog?
+    ///
+    /// Only the return trips: coming back to a dialog that was already being
+    /// served. A brand-new dialog is opened by the app at a folder of its own,
+    /// and moving it without being asked would be the box making the choice
+    /// (`Show`), while clicking past a dialog is not an answer either
+    /// (`Retarget`). `Refresh` is the box never having left the screen; `Resume`
+    /// is the box having stepped aside for another app and now being back.
+    fn jumps(self) -> bool {
+        matches!(self, AttachAction::Refresh | AttachAction::Resume)
+    }
+}
+
 fn attach_action(
     prev: Option<HWND>,
     next: HWND,
     box_visible: bool,
     dismissed: bool,
+    stepped: bool,
 ) -> AttachAction {
     if dismissed {
         return AttachAction::StayHidden;
@@ -209,6 +234,13 @@ fn attach_action(
         Some(p) if p == next => {
             if box_visible {
                 AttachAction::Refresh
+            } else if stepped {
+                // The box was on this dialog and left because another app came
+                // forward. Windows only raises the dialog again once the user
+                // is back, so this activation *is* the return: resuming keeps
+                // the query and — unlike a first sight — may apply the folder
+                // the user just browsed.
+                AttachAction::Resume
             } else {
                 AttachAction::Show
             }
@@ -508,7 +540,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // path and this foreground event arrive together, and treating this one
         // as fresh wiped the query (and showed the box twice).
         let resumed = state.take_stepped(hwnd);
-        let action = attach_action(prev, hwnd, visible, dismissed);
+        let action = attach_action(prev, hwnd, visible, dismissed, resumed);
         crate::debug_log::qs_log(&format!(
             "dialog captured hwnd={hwnd:#x} prev={prev:?} action={action:?} visible={visible} launcher={launcher_up}"
         ));
@@ -517,6 +549,16 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // all read `state.dialog`. With two dialogs open, leaving the old
         // binding in place would navigate the wrong one.
         *state.dialog.lock() = Some(hwnd);
+        // Take the system's 1 px outline off the dialog the moment we bind it.
+        // It is drawn along the *rectangle* — square, at the window edge — so a
+        // rounded dialog shows a right angle past each corner, and the box is
+        // what made it appear: taking the foreground away from the dialog turned
+        // it inactive. Once per binding, never per tick (see
+        // `clean_window_frame` for what a 2 Hz attribute rewrite costs).
+        if !already {
+            crate::win::suppress_window_border(hwnd);
+            crate::debug_log::qs_log(&format!("dialog {hwnd:#x}: system border cleared"));
+        }
         // Remember when this dialog took over: auto jump only accepts a folder
         // the user looked at *after* this moment (see `maybe_auto_jump`).
         if !already || action == AttachAction::Retarget {
@@ -579,7 +621,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                     position_for_dialog(win, hwnd, rows, scale, &style);
                 }
                 // Geometry first; whether the dialog may be moved at all is
-                // decided once, after the match, by AUTO_JUMP_ACTION.
+                // decided once, after the match, by `AttachAction::jumps`.
             }
             AttachAction::Retarget => {
                 // A second dialog took over. Move the box without restarting
@@ -607,27 +649,38 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                     crate::ui::show_quick_switch_at(app, state, hwnd, true, !resumed);
                 }
             }
+            AttachAction::Resume => {
+                // The user came back to a dialog this box was already serving:
+                // they are returning to work in the dialog, so the box comes
+                // back *without* taking the keyboard off them, and the query
+                // they may have typed before stepping away survives.
+                if qs_auto_show && !launcher_up {
+                    crate::ui::show_quick_switch_at(app, state, hwnd, false, false);
+                }
+            }
         }
         // The single place a dialog may move without the user touching the
-        // box: coming back to a dialog that was already on screen. `Show`,
-        // `Retarget` and `StayHidden` never reach this line.
-        if action == AUTO_JUMP_ACTION {
+        // box: coming back to a dialog that was already being served — either
+        // it never left the screen (`Refresh`) or it stepped aside for another
+        // app and is now back (`Resume`). `Show`, `Retarget` and `StayHidden`
+        // never reach this line.
+        if action.jumps() {
             maybe_auto_jump(app, state, hwnd, came_from);
         }
-        return;
     }
 
     // Other windows: leave the box alone. Its lifetime is bound to the
     // dialog's lifetime (managed by the follower thread), not to focus.
     //
-    // Z-order needs no work here: the box is *not* topmost any more, so the
-    // window the user just activated is raised above both it and the dialog —
-    // they sink together, which is exactly "part of the dialog" behaviour.
-    // (`set_topmost(false)` is kept as a cheap safety net for sessions that
-    // started before this rule existed.)
-    if state.qs_active.load(Ordering::Relaxed) {
-        crate::ui::set_topmost(app, false);
-    }
+    // No z-order work, deliberately. This branch is where a click on the
+    // dialog's *own* app lands — its canvas, its toolbar, its title bar — and
+    // that is a window the box has to stay above. Dropping the topmost band
+    // here sank the box under the window the user had just activated, and the
+    // follower's next pin check (≤ 500 ms) brought it back: a visible
+    // drop-and-return on every click outside the dialog, which is what
+    // "点对话框外面就闪" was. The band belongs to the follower alone; the only
+    // other place that may lower it is `hide_launcher`, and that runs when the
+    // box really goes away.
 }
 
 /// Generation counter for late-attach pollers, **per dialog**.
@@ -774,14 +827,6 @@ fn topmost_explorer_window(pid: u32) -> Option<HWND> {
         None
     }
 }
-
-/// The only attach action allowed to move a dialog on its own.
-///
-/// `Show` is deliberately absent: a dialog the app just opened already stands
-/// somewhere sensible, and nothing has been said about where it should go.
-/// `Retarget` is absent for the same reason — clicking past a dialog is not an
-/// answer either.
-const AUTO_JUMP_ACTION: AttachAction = AttachAction::Refresh;
 
 /// Whether coming back to a dialog from `src` counts as a shell round trip.
 ///
@@ -964,7 +1009,15 @@ fn explorer_location(target: HWND) -> Option<(isize, String)> {
             let sw: IShellWindows =
                 CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER).ok()?;
             let n = sw.Count().unwrap_or(0);
-            for i in 0..n.min(64) {
+            // Every Explorer window *and tab* is an entry here, so a busy
+            // desktop easily passes any fixed bound: this machine reports 70.
+            // The old `0..n.min(64)` therefore never looked at the window the
+            // user had just clicked when it sat past index 63 — the folder was
+            // never recorded and, with it, the Explorer → dialog auto jump
+            // stopped working with no error anywhere. Walk the whole list, and
+            // newest first: the window just activated is appended last, so the
+            // common case is one COM round trip.
+            for i in (0..n.max(0)).rev() {
                 let var = VARIANT {
                     Anonymous: VARIANT_0 {
                         Anonymous: core::mem::ManuallyDrop::new(VARIANT_0_0 {
@@ -991,6 +1044,13 @@ fn explorer_location(target: HWND) -> Option<(isize, String)> {
                     return Some((hwnd, p));
                 }
             }
+            // Silence here used to look exactly like "Explorer has no folder
+            // yet", which is a legitimate state. Say *how many* windows were
+            // searched so a lookup that never reaches the target is visible in
+            // the log instead of being blamed on timing.
+            crate::debug_log::qs_log_verbose(&format!(
+                "explorer location: {n} shell windows searched, no match for {target:#x}"
+            ));
             None
         })();
         if inited {
@@ -1366,6 +1426,12 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
     state
         .qs_active
         .store(false, std::sync::atomic::Ordering::Relaxed);
+    // Hand the dialog its own outline back. A dialog that is really gone makes
+    // this a no-op; one the app keeps alive (hidden, not destroyed) would
+    // otherwise carry Kestrel's change for the rest of its life.
+    if let Some(d) = *state.dialog.lock() {
+        crate::win::restore_window_border(d);
+    }
     *state.dialog.lock() = None;
     *DIALOG_SINCE.lock() = (0, 0);
     // An Explorer folder browsed for a dialog that is now gone has no target
@@ -1878,6 +1944,11 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                         crate::debug_log::qs_log(
                             "follower: another app in front -> box steps aside",
                         );
+                        // Record *why* the box left. Without this the return
+                        // activation reads as a first sight (`Show`): no folder
+                        // jump, and the box takes the keyboard off the dialog
+                        // the user just clicked back into.
+                        state.mark_stepped(h);
                         crate::ui::hide_launcher(&app);
                     }
                     continue;
@@ -1983,7 +2054,7 @@ mod tests {
     use super::{
         attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
         orphaned_box, place_box, record_follows_dialog, return_follows_shell, steps_aside,
-        AttachAction, FgSource, AUTO_JUMP_ACTION,
+        AttachAction, FgSource,
     };
     use crate::state::ExplorerRecord;
 
@@ -2013,10 +2084,36 @@ mod tests {
     fn only_returning_to_the_same_dialog_may_move_it() {
         // A fresh dialog, a second dialog taking over, and a box the user hid
         // must never navigate anything on their own.
-        assert_eq!(AUTO_JUMP_ACTION, AttachAction::Refresh);
-        assert_ne!(AUTO_JUMP_ACTION, AttachAction::Show);
-        assert_ne!(AUTO_JUMP_ACTION, AttachAction::Retarget);
-        assert_ne!(AUTO_JUMP_ACTION, AttachAction::StayHidden);
+        assert!(AttachAction::Refresh.jumps());
+        assert!(!AttachAction::Show.jumps());
+        assert!(!AttachAction::Retarget.jumps());
+        assert!(!AttachAction::StayHidden.jumps());
+    }
+
+    #[test]
+    fn a_box_that_stepped_aside_comes_back_as_a_return_trip() {
+        // The reported bug: the user clicked an Explorer window, the box
+        // stepped aside, and clicking back into the dialog neither brought the
+        // box back without stealing the keyboard nor applied the folder — the
+        // action was classified as `Show`, whose whole point is "this dialog is
+        // new, do not touch it".
+        let a = A as super::HWND;
+        assert_eq!(
+            attach_action(Some(a), a, false, false, true),
+            AttachAction::Resume
+        );
+        assert!(AttachAction::Resume.jumps());
+        // Same dialog, no step aside (the box was pulled off screen by the
+        // dialog's own modal): still a first sight, still no jumping.
+        assert_eq!(
+            attach_action(Some(a), a, false, false, false),
+            AttachAction::Show
+        );
+        // A dismissal outranks the step aside.
+        assert_eq!(
+            attach_action(Some(a), a, false, true, true),
+            AttachAction::StayHidden
+        );
     }
 
     #[test]
@@ -2064,27 +2161,36 @@ mod tests {
 
     #[test]
     fn a_first_dialog_gets_a_full_attach() {
-        assert_eq!(attach_action(None, A, false, false), AttachAction::Show);
+        assert_eq!(
+            attach_action(None, A, false, false, false),
+            AttachAction::Show
+        );
     }
 
     #[test]
     fn returning_to_the_same_dialog_only_refreshes() {
         assert_eq!(
-            attach_action(Some(A), A, true, false),
+            attach_action(Some(A), A, true, false, false),
             AttachAction::Refresh
         );
         // Box was hidden (dismissed session, launcher detour): show again.
-        assert_eq!(attach_action(Some(A), A, false, false), AttachAction::Show);
+        assert_eq!(
+            attach_action(Some(A), A, false, false, false),
+            AttachAction::Show
+        );
     }
 
     #[test]
     fn switching_to_a_second_dialog_retargets_without_restarting() {
         assert_eq!(
-            attach_action(Some(A), B, true, false),
+            attach_action(Some(A), B, true, false, false),
             AttachAction::Retarget
         );
         // Nothing on screen to move: a fresh attach is needed instead.
-        assert_eq!(attach_action(Some(A), B, false, false), AttachAction::Show);
+        assert_eq!(
+            attach_action(Some(A), B, false, false, false),
+            AttachAction::Show
+        );
     }
 
     #[test]
@@ -2092,7 +2198,7 @@ mod tests {
         for prev in [None, Some(A), Some(B)] {
             for visible in [true, false] {
                 assert_eq!(
-                    attach_action(prev, A, visible, true),
+                    attach_action(prev, A, visible, true, false),
                     AttachAction::StayHidden
                 );
             }

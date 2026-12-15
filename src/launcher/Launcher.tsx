@@ -505,7 +505,21 @@ export default function Launcher() {
       window.setTimeout(() => void api.qsReady(), 0);
       setTimeout(() => inputRef.current?.focus(), 30);
     });
-    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, uh].forEach((f) => f());
+    const u12 = await win.listen("quickswitch://focus", () => {
+      // The hotkey while the box is on screen: same session, no reset — just
+      // the keyboard back in the input. The window itself is raised and focused
+      // on the Rust side; give it a beat before stealing focus inside the page,
+      // otherwise the webview has not taken the focus yet and the caret lands
+      // nowhere.
+      setMenuOpen(false);
+      setAction(null);
+      setTimeout(() => {
+        inputRef.current?.focus();
+        const n = inputRef.current?.value.length ?? 0;
+        inputRef.current?.setSelectionRange(n, n);
+      }, 60);
+    });
+    return () => [un, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, uh].forEach((f) => f());
   }, [loadQsContext]);
 
   useEffect(() => {

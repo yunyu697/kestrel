@@ -786,18 +786,22 @@ pub fn toggle_launcher(app: &AppHandle, state: &Arc<AppState>) {
         show_launcher(app, state);
         return;
     }
-    // Which of the two sessions is on screen decides what "close" means.
-    // The attached box is simply dismissed (its binding survives, so returning
-    // to the dialog brings it back); the global launcher hands the window back
-    // to the box if one is still bound.
+    // Which of the two sessions is on screen decides what the hotkey means.
+    //
+    // The attached box is NOT a toggle. Pressing the hotkey while it is on
+    // screen means "put me in it" — raise it, hand it the keyboard, leave the
+    // session (and whatever was typed) alone. It used to dismiss the box, which
+    // reads as "the hotkey killed my Quick Switch": the user reached for the
+    // shortcut because they wanted to *use* the box that was already there.
+    // Closing the box has its own keys and gestures — Esc, the ×, clicking
+    // outside the dialog — and none of them is the shortcut that opens it.
     if state.qs_active.load(std::sync::atomic::Ordering::Relaxed) {
-        // Remember the dismissal. Hiding the box gives the foreground back to
-        // the dialog, whose foreground event would otherwise re-attach the box
-        // immediately — making double Ctrl look like a no-op.
-        if let Some(h) = *state.dialog.lock() {
-            state.dismiss_qs(h);
+        raise_launcher(app, state);
+        if let Some(w) = win.as_ref() {
+            let _ = w.set_focus();
         }
-        hide_launcher(app);
+        let _ = app.emit("quickswitch://focus", ());
+        crate::debug_log::qs_log("hotkey: box on screen -> raised, keyboard handed to it");
     } else {
         close_launcher(app, state);
     }

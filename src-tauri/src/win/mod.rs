@@ -801,6 +801,55 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
     }
 }
 
+/// Clear the 1 logical pixel outline DWM draws on a window's rectangle.
+///
+/// The box's own frame is cleaned by [`clean_window_frame`], but the *dialog* is
+/// another process's window and Kestrel never touches its style — yet the box is
+/// what takes the foreground away from it, and Windows 11 paints a border along
+/// the window rectangle of an inactive window: 1 px, square, sitting exactly on
+/// the rectangle edge, so it reads as a right angle poking out past the rounded
+/// corners ("QS 圆角外还有一个直角", "对话框多出一个边框"). The dialog's own
+/// surface is white right up to that edge (`PrintWindow` on the live dialog:
+/// white to `x = width-1`), which is how the rim was traced to DWM and not to
+/// anything the app painted.
+///
+/// `DWMWA_COLOR_NONE` (-2) tells DWM to draw no border at all, so the artifact
+/// cannot appear while the box holds the foreground. Measured on our own window
+/// in 1.5.10: the straight edge went `3f3f3f ×2` → `e8e8e9 ×2`, i.e. the rim
+/// vanished even with the window inactive.
+pub fn suppress_window_border(hwnd: HWND) {
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_NONE: i32 = -2;
+    if hwnd == 0 || unsafe { IsWindow(hwnd) } == 0 {
+        return;
+    }
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &DWMWA_COLOR_NONE as *const i32 as *const c_void,
+            4,
+        )
+    };
+}
+
+/// Put the system border back, for a dialog that outlives the session.
+pub fn restore_window_border(hwnd: HWND) {
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_COLOR_DEFAULT: i32 = -1;
+    if hwnd == 0 || unsafe { IsWindow(hwnd) } == 0 {
+        return;
+    }
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &DWMWA_COLOR_DEFAULT as *const i32 as *const c_void,
+            4,
+        )
+    };
+}
+
 /// Do two windows belong to the same process?
 ///
 /// The question the follower actually has to answer is "is the user still in the

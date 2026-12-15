@@ -240,16 +240,14 @@ impl AppState {
     }
 
     /// Was the box explicitly closed on this dialog?
+    ///
+    /// Only an *explicit* close records this. The hotkey no longer does: pressing
+    /// it while the box is on screen now means "put me in it", so a stray double
+    /// Ctrl can never leave the user with a box they cannot get back on this
+    /// dialog. Hiding the box (Esc, ×, clicking away) is a hide, not a verdict —
+    /// the box comes back the next time the dialog takes the foreground.
     pub fn is_qs_dismissed(&self, hwnd: isize) -> bool {
         self.qs_dismissed.lock().contains(&hwnd)
-    }
-
-    /// Remember an explicit dismissal (double Ctrl) for one dialog only.
-    pub fn dismiss_qs(&self, hwnd: isize) {
-        let mut dismissed = self.qs_dismissed.lock();
-        if !dismissed.contains(&hwnd) {
-            dismissed.push(hwnd);
-        }
     }
 
     /// Forget everything about a dialog that no longer exists.
