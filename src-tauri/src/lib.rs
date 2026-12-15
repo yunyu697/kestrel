@@ -519,15 +519,11 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
     // the show paths repeat the call because tao re-applies its own style on
     // some transitions.
     if let Some(win) = app.get_webview_window("launcher") {
-        if let Ok(h) = win.hwnd() {
-            // `false` on purpose — see [`clean_window_frame`]: a rounded window
-            // makes DWM paint its own halo around the window rect, and this
-            // window's rect is 18–30 px bigger than the card, so that halo sits
-            // in the empty margin and reads as a translucent frame around the
-            // card. The card draws its own 18 px arc; the window has nothing to
-            // round.
-            crate::win::clean_window_frame(h.0 as isize, false);
-        }
+        // `InsetCard` — see [`win::WindowShape`]: the card keeps an 18–30 px
+        // shadow margin inside the rect, so the window itself has nothing to
+        // round and a DWM round halo would read as a translucent frame around
+        // the card.
+        win::shape_window(&win, win::WindowShape::InsetCard);
     }
 
     // The blur setting is applied later, once AppState is managed: it cannot be
@@ -648,8 +644,16 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
         let built = b.build();
         match built {
             Ok(win) => {
+                // The settings window is the same shape as the launcher: the
+                // page draws the card and keeps 22 / 18 / 30 px of transparent
+                // margin for its shadow, so the window rect is bigger than the
+                // content. Without this call the window kept `WS_CAPTION` (Win 11
+                // paints a 1 px accent border along the rect) and the default
+                // corner policy (DWM's round halo inside that empty margin) —
+                // the same two artifacts the launcher had, never applied here.
+                win::shape_window(&win, win::WindowShape::InsetCard);
                 debug_log::qs_log(&format!("window 'settings' created (attempt {attempt})"));
-                let _ = win;
+                win::audit_window_frames(app, "settings created");
                 return Ok(());
             }
             Err(e) => {

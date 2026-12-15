@@ -426,6 +426,7 @@ extern "system" {
 #[link(name = "dwmapi")]
 extern "system" {
     pub fn DwmSetWindowAttribute(hwnd: HWND, attr: u32, value: *const c_void, size: u32) -> i32;
+    pub fn DwmGetWindowAttribute(hwnd: HWND, attr: u32, value: *mut c_void, size: u32) -> i32;
 }
 
 pub mod icon;
@@ -811,6 +812,92 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
             0,
             SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+    }
+}
+
+/// Which of the three frame shapes a Kestrel window asks for.
+///
+/// Every window is one of them, and there are only three. Naming the shape
+/// instead of passing a bare `bool` is what keeps the *next* window from getting
+/// it wrong: `clean_window_frame(hwnd, false)` never said why, and the settings
+/// window — the second window in the app — was simply never given the call at
+/// all. It kept `WS_CAPTION` (a 1 px accent border around its rectangle) and the
+/// default corner policy (the rounded-window halo in its 44/48 px shadow margin)
+/// for its whole life, which is the same defect family as "卡片外那圈透明框".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WindowShape {
+    /// A card inset from the window rect, the gap reserved for its CSS shadow
+    /// (launcher, settings). Square window: a DWM round halo would land in the
+    /// empty gap, where nothing occludes it.
+    InsetCard,
+    /// A card that *is* the window rect, at DWM's own 8 px radius (the tight
+    /// styles). Let DWM round it, so nothing is painted outside the card.
+    SystemArc8,
+    /// A card that is the window rect but asks for a radius bigger than 8 px
+    /// (`apple` 14, `material` 20). The page draws the silhouette; DWM must not
+    /// clip an 8 px chord across its arc.
+    PageArc,
+}
+
+impl WindowShape {
+    fn round(self) -> bool {
+        matches!(self, WindowShape::SystemArc8)
+    }
+}
+
+/// The single entry point for a Kestrel window's frame.
+///
+/// Every window goes through here — launcher, quick switch, settings — at
+/// creation and again on each show (cheap: an already-clean window issues no
+/// call at all, see [`clean_window_frame`]). New windows should pick a
+/// [`WindowShape`] rather than call `clean_window_frame` directly, so the style
+/// strip and the corner policy can never drift apart again.
+pub fn shape_window(win: &tauri::WebviewWindow, shape: WindowShape) {
+    if let Ok(h) = win.hwnd() {
+        clean_window_frame(h.0 as isize, shape.round());
+    }
+}
+
+/// What the OS currently has on a window: `(style, ex_style, corner_pref)`.
+/// `corner_pref` is -1 when DWM will not answer (pre-Win 11, dead hwnd).
+pub fn frame_report(hwnd: HWND) -> (u32, u32, i32) {
+    // `DWMWA_WINDOW_CORNER_PREFERENCE` = 33.
+    let mut pref: i32 = -1;
+    unsafe {
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            33,
+            &mut pref as *mut i32 as *mut c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+    let style = unsafe { GetWindowLongW(hwnd, -16) } as u32;
+    let ex = unsafe { GetWindowLongW(hwnd, -20) } as u32;
+    (style, ex, pref)
+}
+
+/// Log the frame state of every window the app owns.
+///
+/// Costs one line per window and is the check that would have caught the
+/// settings window: `caption=true corner=2` next to `caption=false corner=1` is
+/// visible in the log without a single screenshot. Called once per window open
+/// path so a regression shows up in the first five lines of `qs.log`.
+pub fn audit_window_frames(app: &tauri::AppHandle, tag: &str) {
+    use tauri::Manager;
+    // Values from `STRIP_STYLE` / `STRIP_EXSTYLE`, named for the log.
+    const WS_CAPTION: u32 = 0x00C0_0000;
+    const WS_THICKFRAME: u32 = 0x0004_0000;
+    const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
+    for (label, win) in app.webview_windows() {
+        let Ok(h) = win.hwnd() else { continue };
+        let (style, ex, corner) = frame_report(h.0 as isize);
+        crate::debug_log::qs_log(&format!(
+            "frame audit [{tag}]: {label} style={style:#010x} ex={ex:#010x} \
+             caption={} thick={} windowedge={} corner={corner}",
+            style & WS_CAPTION != 0,
+            style & WS_THICKFRAME != 0,
+            ex & WS_EX_WINDOWEDGE != 0,
+        ));
     }
 }
 

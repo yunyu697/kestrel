@@ -337,21 +337,21 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     set_topmost(app, true);
     // tao leaves `WS_CAPTION` on a frameless window, so DWM draws the 1 px
     // border Win 11 puts around captioned windows. On the rounded card it reads
-    // as a rectangle around the window, and every placement repaints it. One
-    // idempotent call, cheap enough to repeat on every show (a clean window
-    // issues nothing).
-    if let Ok(h) = win.hwnd() {
-        // Square window, rounded card: DWM's rounded-corner halo is drawn
-        // around the *window rect*, and this rect is 18–30 px wider than the
-        // card on every side, so the halo lands in the empty margin. Over a
-        // light backdrop it reads as a translucent panel wrapped around the
-        // card ("这外面这一层透明框") — measured: inside the rect the margin
-        // stays the backdrop colour, outside it darkens by up to 35 levels
-        // right at the edge, and flipping this one attribute to square removes
-        // the gradient without touching the card's own 18 px arc.
-        crate::win::clean_window_frame(h.0 as isize, false);
-    }
+    // as a rectangle around the window, and every placement repaints it.
+    //
+    // Square window, rounded card — see [`crate::win::WindowShape`]. The rect is
+    // 18–30 px wider than the card on every side, so a DWM round halo lands in
+    // the empty margin and reads as a translucent panel wrapped around the card
+    // ("这外面这一层透明框").
+    //
+    // Twice on purpose: once before the window appears, so it never paints a
+    // frame, and once after `show()` — measured `style=0x14cf0000` with the
+    // caption back one millisecond after a pre-show strip, because tao answers
+    // the visible-flag change by writing its whole style. Both calls are no-ops
+    // when the style already matches.
+    crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
     let _ = win.show();
+    crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
     crate::debug_log::qs_log_verbose("show: shown");
     let _ = win.set_focus();
     crate::debug_log::qs_log_verbose("show: focused");
@@ -543,17 +543,21 @@ pub(crate) fn show_quick_switch_at(
     // included. Cleaning while the window is still hidden was undone a
     // millisecond later, which is why the live window still reported
     // `GWL_STYLE=0x14cf0000` after every "fix".
-    if let Ok(h) = win.hwnd() {
-        // The box's window rect IS the card, so the corner policy has to follow
-        // the card's own radius: DWM rounds at 8 logical px, which is what the
-        // tight styles use, and 8 px is also the radius the stylesheet puts on
-        // this card. Anything else and either DWM paints its tinted square in
-        // the four corner gaps or its clip chords the card's bigger arc.
+    if let Ok(_h) = win.hwnd() {
+        // The box's window rect IS the card, so the corner policy follows the
+        // card's own radius: `SystemArc8` for the styles whose radius is DWM's
+        // 8 px, `PageArc` for the bigger ones (`apple` 14, `material` 20), where
+        // the page draws the silhouette instead of letting DWM chord it.
         let (rs, rc) = {
             let s = state.settings.read();
             (s.style.clone(), s.corner_radius)
         };
-        crate::win::clean_window_frame(h.0 as isize, crate::win::qs_corner_rounds(&rs, rc));
+        let shape = if crate::win::qs_corner_rounds(&rs, rc) {
+            crate::win::WindowShape::SystemArc8
+        } else {
+            crate::win::WindowShape::PageArc
+        };
+        crate::win::shape_window(&win, shape);
     }
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
@@ -850,6 +854,11 @@ pub fn open_settings(app: &AppHandle) {
 
 fn reveal_settings(app: &AppHandle, win: &WebviewWindow) {
     let _ = win.show();
+    // After `show()`, like the box: tao answers the visible-flag change by
+    // writing its whole style back, caption included, so cleaning while the
+    // window was still hidden is undone a millisecond later.
+    crate::win::shape_window(win, crate::win::WindowShape::InsetCard);
+    crate::win::audit_window_frames(app, "settings shown");
     let _ = win.unminimize();
     let _ = win.set_focus();
     let _ = app.emit_to("settings", "settings://shown", ());
