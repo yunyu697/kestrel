@@ -1890,7 +1890,11 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
                     // changes, so the frame clean has to be repeated, not only
                     // done once at show time. Idempotent: a clean window issues
                     // no call, and a pinned window issues no placement.
-                    crate::win::clean_window_frame(q);
+                    let (rs, rc) = {
+                        let s = state.settings.read();
+                        (s.style.clone(), s.corner_radius)
+                    };
+                    crate::win::clean_window_frame(q, crate::win::qs_corner_rounds(&rs, rc));
                     if !crate::win::is_topmost(q) {
                         n_pin += 1;
                         crate::win::pin_above_all(q);

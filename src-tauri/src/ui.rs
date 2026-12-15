@@ -341,7 +341,7 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // idempotent call, cheap enough to repeat on every show (a clean window
     // issues nothing).
     if let Ok(h) = win.hwnd() {
-        crate::win::clean_window_frame(h.0 as isize);
+        crate::win::clean_window_frame(h.0 as isize, true);
     }
     let _ = win.show();
     crate::debug_log::qs_log_verbose("show: shown");
@@ -536,7 +536,16 @@ pub(crate) fn show_quick_switch_at(
     // millisecond later, which is why the live window still reported
     // `GWL_STYLE=0x14cf0000` after every "fix".
     if let Ok(h) = win.hwnd() {
-        crate::win::clean_window_frame(h.0 as isize);
+        // The box's window rect IS the card, so the corner policy has to follow
+        // the card's own radius: DWM rounds at 8 logical px, which is what the
+        // tight styles use, and 8 px is also the radius the stylesheet puts on
+        // this card. Anything else and either DWM paints its tinted square in
+        // the four corner gaps or its clip chords the card's bigger arc.
+        let (rs, rc) = {
+            let s = state.settings.read();
+            (s.style.clone(), s.corner_radius)
+        };
+        crate::win::clean_window_frame(h.0 as isize, crate::win::qs_corner_rounds(&rs, rc));
     }
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();

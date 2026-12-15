@@ -11,6 +11,7 @@
 )]
 
 use std::ffi::c_void;
+use std::sync::Mutex;
 
 pub type HWND = isize;
 pub type HICON = isize;
@@ -664,7 +665,7 @@ const STRIP_STYLE: isize = 0x00C0_0000 | 0x0004_0000 | 0x0008_0000 | 0x0002_0000
 const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
 
 /// Remove every frame the window manager still paints around a
-/// `decorations(false)` window, and tell DWM not to border or round it.
+/// `decorations(false)` window, and set the corner policy DWM should use.
 ///
 /// tao clears the non-client area but leaves `WS_CAPTION` and `WS_THICKFRAME` in
 /// the window style, plus `WS_EX_WINDOWEDGE` in the extended style. On a
@@ -681,9 +682,37 @@ const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
 /// hand, and a frameless launcher has no edge to grab. So unlike the 1.5.8
 /// version of this function, `WS_THICKFRAME` goes too.
 ///
-/// Idempotent: a style that is already clean issues nothing at all, so this can
-/// be called on every show without repainting the window.
-pub fn clean_window_frame(hwnd: HWND) {
+/// Strictly idempotent: a style that is already clean issues *no* call at all —
+/// not even a DWM attribute write. That matters more than it looks. The
+/// follower calls this every `PIN_CHECK_MS`, and until 1.5.10 the two
+/// `DwmSetWindowAttribute` writes sat *before* the early return, so DWM was
+/// asked to re-evaluate the frame twice a second for as long as a file dialog
+/// was open. A frame re-evaluation is exactly when DWM paints the rectangle
+/// around the window, so the box spent its life flashing a thin accent-tinted
+/// square around the rounded card — "圆角外还显示了一个直角", "对话框上多一条边框",
+/// and, at 2 Hz, one of the "闪" reports.
+///
+/// `DWMWA_BORDER_COLOR` is no longer written at all: a window with no frame
+/// bits left has nothing for DWM to colour, and asking for a custom border is
+/// what makes DWM take ownership of one in the first place.
+///
+/// `round` picks the corner policy, and it is not cosmetic. Measured on this
+/// machine with the box over Illustrator's canvas (corner pixel, top-left):
+///
+/// * `DWMWCP_DONOTROUND` — `b3ceeb` for the first five pixels, i.e. DWM fills
+///   the window's whole square with its own tinted surface, and the card's
+///   rounded corner sits on top of it. That tinted square is exactly the "直角
+///   outside the rounded corner" the user kept reporting; no amount of window
+///   style stripping removes it.
+/// * `DWMWCP_ROUND` — `191919` (the canvas behind) then a clean antialiased
+///   transition into the card. Nothing is painted outside the card.
+///
+/// So a window whose content is already a rounded card must ask DWM to round the
+/// window too, and the two radii have to agree: DWM rounds at 8 logical px, which
+/// is also what the tight styles use. When the design asks for a bigger radius
+/// (`apple` 14, `material` 20) the system clip would cut a flat chord across the
+/// card's arc, so those keep `DONOTROUND` and shape the silhouette themselves.
+pub fn clean_window_frame(hwnd: HWND, round: bool) {
     const GWL_STYLE: i32 = -16;
     const GWL_EXSTYLE: i32 = -20;
     const SWP_NOSIZE: u32 = 0x0001;
@@ -692,36 +721,33 @@ pub fn clean_window_frame(hwnd: HWND) {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
-    // `DWMWA_BORDER_COLOR` = 34, `DWMWA_COLOR_NONE` = 0xFFFFFFFE.
-    const DWMWA_BORDER_COLOR: u32 = 34;
-    const DWMWA_COLOR_NONE: i32 = -2;
-    // `DWMWA_WINDOW_CORNER_PREFERENCE` = 33, `DWMWCP_DONOTROUND` = 1. The card
-    // draws its own radius from the stylesheet; a second radius from DWM would
-    // clip it at a different value and show the window's corners poking out.
+    // `DWMWA_WINDOW_CORNER_PREFERENCE` = 33, `DWMWCP_DONOTROUND` = 1,
+    // `DWMWCP_ROUND` = 2.
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWCP_DONOTROUND: i32 = 1;
+    const DWMWCP_ROUND: i32 = 2;
+
+    // `(hwnd, 1 = round / 0 = square)` of the last policy actually written, so a
+    // window that is already correct costs a mutex read and nothing else. A
+    // poisoned lock still holds a usable number: recover instead of panicking on
+    // the UI thread.
+    fn applied() -> std::sync::MutexGuard<'static, (HWND, i8)> {
+        static APPLIED: Mutex<(HWND, i8)> = Mutex::new((0, -1));
+        match APPLIED.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        }
+    }
+
+    let want_policy: i8 = i8::from(round);
+    let already = *applied() == (hwnd, want_policy);
 
     unsafe {
-        let color = DWMWA_COLOR_NONE;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &color as *const i32 as *const c_void,
-            4,
-        );
-        let corner = DWMWCP_DONOTROUND;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner as *const i32 as *const c_void,
-            4,
-        );
-
         let style = GetWindowLongW(hwnd, GWL_STYLE);
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
         let want = style & !STRIP_STYLE;
         let want_ex = ex & !STRIP_EXSTYLE;
-        if want == style && want_ex == ex {
+        if want == style && want_ex == ex && already {
             return;
         }
         if want != style {
@@ -730,6 +756,21 @@ pub fn clean_window_frame(hwnd: HWND) {
         if want_ex != ex {
             SetWindowLongW(hwnd, GWL_EXSTYLE, want_ex);
         }
+
+        // Same moment as the strip, and only here: the frame is about to be
+        // recomputed anyway, so the attribute write costs no extra repaint.
+        let corner = if round {
+            DWMWCP_ROUND
+        } else {
+            DWMWCP_DONOTROUND
+        };
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const i32 as *const c_void,
+            4,
+        );
+        *applied() = (hwnd, want_policy);
         SetWindowPos(
             hwnd,
             0,
@@ -760,6 +801,26 @@ pub fn same_process(a: HWND, b: HWND) -> bool {
         GetWindowThreadProcessId(b, &mut pb);
     }
     pa != 0 && pa == pb
+}
+
+/// Does the box's own corner radius match the radius DWM rounds a window to?
+///
+/// Mirrors `QS_RADII` in `src/shared/theme.ts` (fluent 8 / apple 14 /
+/// material 20 / ant 8) scaled by `cornerRadius / 18`, which is how
+/// `applyWindowChrome` turns the setting into `--radius-qs`. Keep the two tables
+/// in step: a mismatch here shows up either as a flat chord across the card's
+/// corner (DWM rounds tighter than the card) or as the tinted square coming back
+/// (DWM not rounding at all).
+pub fn qs_corner_rounds(style: &str, corner_radius: f64) -> bool {
+    /// What DWM itself rounds a Win 11 window to, in logical pixels.
+    const DWM_RADIUS: f64 = 8.0;
+    let base = match style {
+        "apple" => 14.0,
+        "material" => 20.0,
+        _ => 8.0,
+    };
+    let scale = corner_radius.clamp(0.0, 22.0) / 18.0;
+    (base * scale - DWM_RADIUS).abs() <= 0.75
 }
 
 /// Is `hwnd` the window a click somewhere inside it would actually reach?

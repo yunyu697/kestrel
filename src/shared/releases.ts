@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.10",
+    date: "2026-12-15",
+    title: {
+      zh: "快速切换框不再每半秒重算一次边框，圆角外的直角随之消失",
+      en: "The box no longer recomputes its frame twice a second, so the square corner outside the rounding is gone",
+      ja: "枠を毎秒二回計算し直すのをやめ、角丸の外に出ていた直角も消えました",
+      es: "La caja deja de recalcular su marco dos veces por segundo y desaparece la esquina recta exterior",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "框不再每半秒重设一次窗口属性，边框与直角不再反复闪现",
+          en: "The box no longer rewrites its window attributes every half second, so the frame and square corner stop flashing",
+          ja: "0.5 秒ごとのウィンドウ属性の書き直しをやめ、枠と直角がちらつかなくなりました",
+          es: "La caja deja de reescribir sus atributos cada medio segundo, así el marco y la esquina recta dejan de parpadear",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "四角改由系统按卡片半径裁切，圆角外的直角与对话框上多出的边框一起消失",
+          en: "The system now clips the four corners at the card's own radius, so the square outside the rounding and the stray dialog border are both gone",
+          ja: "四隅をカードの半径でシステムに切り取らせ、角丸の外の直角とダイアログ上の余分な枠線が消えました",
+          es: "El sistema recorta las cuatro esquinas con el radio de la tarjeta, así desaparecen la esquina recta y el borde sobrante del diálogo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "边框清理只在样式真的变脏时执行一次，平时完全不触碰窗口",
+          en: "Frame cleanup runs once, only when the style actually went dirty; an idle box is never touched",
+          ja: "枠の整理はスタイルが実際に汚れたときだけ一度実行し、待機中はウィンドウに触れません",
+          es: "La limpieza del marco se ejecuta una sola vez cuando el estilo se ensucia; en reposo no se toca la ventana",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.9",
     date: "2026-12-15",
     title: {

@@ -520,7 +520,9 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
     // some transitions.
     if let Some(win) = app.get_webview_window("launcher") {
         if let Ok(h) = win.hwnd() {
-            crate::win::clean_window_frame(h.0 as isize);
+            // The launcher keeps its own 18–30 px transparent margin, so DWM's
+            // rounding lands in that margin and never touches the card.
+            crate::win::clean_window_frame(h.0 as isize, true);
         }
     }
 
