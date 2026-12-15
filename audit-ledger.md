@@ -290,3 +290,7 @@
 
 | K-80 | P1 | 「本机装过」被当成「已发布」：1.5.10 打包、静默安装、四类实机验证全做完，但从未 `gh release`、main 也没推，远端 Latest 停在 v1.5.9；发 1.5.11 时才发现中间版本断了 | fixed | 1.5.11 | 1.5.11 | — | 发版前先 `git fetch --tags` + `gh release list` 对齐远端，本地 bundle 与安装记录不算发布凭据（DT-893） |
 - 2026-12-15 · 1.5.11 发布：1.5.10 的内容并入本版一并发行，Release 三资产（portable zip 3,617,104 / setup 2,816,287 / msi 4,038,656 字节）已核对与本地一致（K-80） · K-80
+
+
+| K-81 | P1 | 同一条窗口轮廓缺陷在三个窗口上各犯一次，因为清理函数靠「记得调」：`clean_window_frame(hwnd, bool)` 的 `bool` 不解释原因，设置窗口从建窗到显示一次都没调过（实测 `GWL_STYLE=0x14ca0000`，带 `WS_CAPTION`/`WS_THICKFRAME`/`WS_EX_WINDOWEDGE`，圆角策略是系统默认圆角 = 启动器那圈光晕 + 1px 边框的同一套症状）；启动器又只在 `show()` 之前清，实测 1 ms 后 tao 把整份样式写回（`0x14000000` → `0x14cf0000`，caption 回来了），等于没清 | fixed | 未发版（main a7a08d1） | 主干 | — | 已修：`clean_window_frame(hwnd, bool)` 收成唯一入口 `shape_window(win, WindowShape)`，三种形态 `InsetCard`（卡片内缩、留白给投影 → 方窗）/ `SystemArc8`（卡片即矩形、半径 = DWM 8 → 让 DWM 圆）/ `PageArc`（半径 > 8 → 页面自画）；启动器建窗、启动器显示、QS 显示、设置窗建窗、设置窗显示五条路径全部改走它；启动器改成 `show()` 前后各清一次；新增 `audit_window_frames(app, tag)`，建窗/显示各打一行 `frame audit [tag]: label style=… caption=… thick=… windowedge=… corner=…` | `cargo fmt` / `clippy --all-targets -D warnings` / `npm run build` / `npm run app:build` 全过 | 官方 CLI 产物实测：启动器可见态 `0x14000000` caption=false thick=false windowedge=false corner=1；设置窗 created/shown 两次审计均 caption=false corner=1，窗口上沿 y=12 处像素由背景 `#f3f3f3` 平滑过渡到卡片投影 `#f0f0f0→#dddee0`、y=30 起卡片 `#ffffff`，边界无 1px 线；隐藏态启动器仍带 caption=true，下次 show 由两处清理覆盖 |
+- 2026-12-15 · 窗口轮廓收成一个入口（`WindowShape` 三形态）、设置窗补做清理、启动器改为 show 前后双清、加 `frame audit` 日志（K-81） · K-81
