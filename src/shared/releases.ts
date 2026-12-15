@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.12",
+    date: "2026-12-15",
+    title: {
+      zh: "卡片外那圈透明框、设置窗口多出的边框，一起清掉了",
+      en: "The translucent band around the card and the stray border on the settings window are both gone",
+      ja: "カードの外に出ていた半透明の帯と、設定ウィンドウの余分な枠をまとめて解消しました",
+      es: "La banda translúcida alrededor de la tarjeta y el borde sobrante de la ventana de ajustes ya no están",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "启动器卡片外那圈半透明边：窗口改回方窗，只留卡片自己的投影",
+          en: "The translucent band around the launcher card: the window is square again, so only the card's own shadow is left",
+          ja: "ランチャーのカード外に出ていた半透明の帯：ウィンドウを再び角型にし、カード自身の影だけが残ります",
+          es: "La banda translúcida alrededor de la tarjeta del lanzador: la ventana vuelve a ser recta y solo queda la sombra de la tarjeta",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "设置窗口的 1px 边框与四角光晕：此前从未清过，现在去掉了",
+          en: "The 1px border and the corner halos on the settings window: they had never been cleaned, and now they are gone",
+          ja: "設定ウィンドウの 1px の枠と四隅の光：これまで一度も消していませんでしたが、解消しました",
+          es: "El borde de 1px y los halos de las esquinas de la ventana de ajustes: nunca se habían limpiado y ahora ya no están",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "两个窗口的轮廓改走同一套规则，每次显示后再清一次，不再回弹",
+          en: "Both windows now take their frame from one rule and re-apply it after every show, so nothing bounces back",
+          ja: "2 つのウィンドウの輪郭を同じ規則にまとめ、表示のたびに適用するので戻りません",
+          es: "Ambas ventanas usan una sola regla de contorno que se reaplica tras mostrarse, así que nada vuelve",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.11",
     date: "2026-12-15",
     title: {
