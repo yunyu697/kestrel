@@ -592,20 +592,21 @@ pub fn raise_no_activate(hwnd: HWND) {
 ///
 /// Idempotent by construction: the current bit is read from the window, so a
 /// call that asks for the state the window is already in issues nothing at all.
-/// This is the single writer for `WS_EX_TOPMOST` — `ui::set_topmost`, and the
-/// "dialog closed" path all come through here, which is what keeps the bit from
-/// being cached in a second place and drifting. `keep_above` uses it only to
-/// clear the bit: Quick Switch never lives in the topmost band.
+/// This is the single writer for `WS_EX_TOPMOST` — `ui::set_topmost`, the
+/// "dialog closed" path and the box's pin all come through here, which is what
+/// keeps the bit from being cached in a second place and drifting.
 ///
 /// Returns whether the bit actually changed — read back from the window, not
 /// inferred from the request.
 ///
-/// The read-back is the whole point. `SetWindowPos(HWND_TOPMOST)` on this box
-/// reports success (`TRUE`, `GetLastError` clear) and leaves `WS_EX_TOPMOST`
-/// unset: every other window of this process takes the bit, so it is this window
-/// that refuses it. A caller that trusted the return value built a repair loop
-/// out of a request that cannot take — 395 identical log lines a minute, and a
-/// flicker to match.
+/// The read-back still matters (a window can refuse a band change), but the
+/// 1.5.8 conclusion "this window cannot be topmost" was wrong: the bit was
+/// being cleared by this crate's own follower, which called
+/// `set_topmost(box, false)` on every tick because the box was deliberately
+/// kept out of the topmost band. Measured with the follower out of the way:
+/// the bit holds for as long as it is watched (936 ms at 5 ms resolution).
+/// Never conclude "the API refuses" from a probe that runs while our own loop
+/// is undoing it.
 pub fn set_topmost(child: HWND, on: bool) -> bool {
     const HWND_TOPMOST: HWND = -1;
     const HWND_NOTOPMOST: HWND = -2;
@@ -646,28 +647,45 @@ pub fn clear_topmost(hwnd: HWND) {
     set_topmost(hwnd, false);
 }
 
-/// Remove the caption frame the window manager still paints around a
+/// Window style bits a frameless translucent card must never carry.
+///
+/// `WS_CAPTION` (`0x00C0_0000`) is what tao keeps on a `decorations(false)`
+/// window and what Win 11 draws a 1 px border around. `WS_THICKFRAME`
+/// (`0x0004_0000`) is what keeps the size border and its raised edge — the right
+/// angle the user sees poking out around the rounded card, and the rectangle
+/// that reads as "QS drew a frame over the dialog". `WS_SYSMENU` and the two box
+/// bits travel with the caption.
+const STRIP_STYLE: isize = 0x00C0_0000 | 0x0004_0000 | 0x0008_0000 | 0x0002_0000 | 0x0001_0000;
+
+/// The extended bits that draw an outer edge: raised edge, client edge, modal
+/// frame. Measured on the live box as part of `WS_EX=0x00040118` — the `0x100`
+/// in there is `WS_EX_WINDOWEDGE`, which a `decorations(false)` window has no
+/// business keeping.
+const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
+
+/// Remove every frame the window manager still paints around a
 /// `decorations(false)` window, and tell DWM not to border or round it.
 ///
-/// tao clears the non-client area but leaves `WS_CAPTION` in the window style,
-/// and Win 11 draws a 1 px border around any *captioned* top-level window. On a
-/// translucent window whose content is a rounded card with a margin, that line
-/// shows up as a thin rectangle around the box, drawn over whatever is
-/// underneath — the "QS 会在对话框上画一个边框" report, measured on the live
-/// window as `GWL_STYLE=0x14cf0000` (caption + thick frame on a window created
-/// with `decorations(false)`).
+/// tao clears the non-client area but leaves `WS_CAPTION` and `WS_THICKFRAME` in
+/// the window style, plus `WS_EX_WINDOWEDGE` in the extended style. On a
+/// translucent window whose content is a rounded card those produce a thin
+/// rectangle around the box — `GWL_STYLE=0x14cf0000` for the caption variant,
+/// `0x14040000` once only the caption was stripped. The user's report named both
+/// halves: "QS 会在对话框上画一个边框" (the rectangle drawn over the dialog) and
+/// "圆角外还显示了一个直角" (the right angle poking out around the rounded card).
+/// `WS_THICKFRAME` is what the second one is: DWM keeps drawing the size border
+/// and its edge for a thick-framed window even when the caption is gone.
 ///
-/// `WS_THICKFRAME` is deliberately kept: it is what makes the resize borders
-/// hit-testable, which the box still needs.
+/// The box does not need the size border: its geometry is computed from the
+/// dialog on every tick (`monitor::compute_qs_geometry`), nothing resizes it by
+/// hand, and a frameless launcher has no edge to grab. So unlike the 1.5.8
+/// version of this function, `WS_THICKFRAME` goes too.
 ///
 /// Idempotent: a style that is already clean issues nothing at all, so this can
 /// be called on every show without repainting the window.
 pub fn clean_window_frame(hwnd: HWND) {
     const GWL_STYLE: i32 = -16;
-    const WS_CAPTION: isize = 0x00C0_0000;
-    const WS_SYSMENU: isize = 0x0008_0000;
-    const WS_MINIMIZEBOX: isize = 0x0002_0000;
-    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    const GWL_EXSTYLE: i32 = -20;
     const SWP_NOSIZE: u32 = 0x0001;
     const SWP_NOMOVE: u32 = 0x0002;
     const SWP_NOZORDER: u32 = 0x0004;
@@ -700,11 +718,18 @@ pub fn clean_window_frame(hwnd: HWND) {
         );
 
         let style = GetWindowLongW(hwnd, GWL_STYLE);
-        let want = style & !(WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
-        if want == style {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let want = style & !STRIP_STYLE;
+        let want_ex = ex & !STRIP_EXSTYLE;
+        if want == style && want_ex == ex {
             return;
         }
-        SetWindowLongW(hwnd, GWL_STYLE, want);
+        if want != style {
+            SetWindowLongW(hwnd, GWL_STYLE, want);
+        }
+        if want_ex != ex {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, want_ex);
+        }
         SetWindowPos(
             hwnd,
             0,
@@ -715,6 +740,26 @@ pub fn clean_window_frame(hwnd: HWND) {
             SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
     }
+}
+
+/// Do two windows belong to the same process?
+///
+/// The question the follower actually has to answer is "is the user still in the
+/// app this box belongs to". A dialog is one window of that app: clicking
+/// Illustrator's canvas, or its dialog's title bar, hands the foreground to a
+/// *different window of the same process*, and the box must survive that. Only a
+/// different process means the user left.
+pub fn same_process(a: HWND, b: HWND) -> bool {
+    if a == 0 || b == 0 {
+        return false;
+    }
+    let mut pa: u32 = 0;
+    let mut pb: u32 = 0;
+    unsafe {
+        GetWindowThreadProcessId(a, &mut pa);
+        GetWindowThreadProcessId(b, &mut pb);
+    }
+    pa != 0 && pa == pb
 }
 
 /// Is `hwnd` the window a click somewhere inside it would actually reach?
@@ -753,97 +798,33 @@ pub fn window_is_front(hwnd: HWND) -> bool {
     })
 }
 
-/// Keep `child` on the same z-order level as `anchor`, sitting directly above it.
+/// Pin the box in the topmost band, for as long as it is attached.
 ///
-/// The Quick Switch box is a top-level window glued to a dialog we do not own,
-/// so "same level" has to be maintained by hand. Two things must hold:
+/// This replaces the whole "glue the box directly above the dialog" scheme that
+/// 1.3.x–1.5.8 were built on. That scheme cannot work, and the failure is not a
+/// tuning problem:
 ///
-/// 1. the box lives in the dialog's band — the plain band for a plain dialog;
-/// 2. the box sits directly above the dialog, with nothing but invisible helpers
-///    in between.
+/// * A dialog's own band is *below* every other window of the app it belongs
+///   to. Clicking Illustrator's canvas raises the main window, which is opaque
+///   and covers the dialog's rectangle — and the box with it. The user's three
+///   triggers ("点对话框标题栏 / 拖动对话框 / 点对话框外") are all just "some
+///   window above the box got raised", measured as `hitBox=false` while
+///   `IsWindowVisible=true`: the whole box is behind an opaque window.
+/// * Re-placing the box above the dialog cannot fix it either, because the box
+///   is still below whatever was raised last. Each attempt is one `SetWindowPos`
+///   on a translucent window, so the repair loop is itself the high-frequency
+///   flash, and the "repair does not stick -> pause" branch is the box
+///   disappearing for a second or eight.
 ///
-/// (2) is a *local* relation, and that is what makes it stable: if the user
-/// activates another app, that app rises above the pair and the box is still the
-/// next window above its dialog. The pair stays glued while being covered
-/// together. What used to break it is the band: leaving the topmost band with
-/// `HWND_NOTOPMOST` parks the window at the *top* of the normal band, i.e. above
-/// the very app the user just switched to, so the box hung in the air with its
-/// dialog (and that app) stacked underneath it — measured: after the switch the
-/// box is still above an untouched window. That is the "QS and the dialog are
-/// not on the same level, another window shows up between them" report.
+/// The topmost band is the one place a click on a dialog cannot climb past, and
+/// it is available: see `set_topmost`. Nothing is re-placed here — an
+/// already-pinned box costs one `GetWindowLongW` and issues no window call at
+/// all, which is what makes the blink structurally impossible rather than
+/// merely rare.
 ///
-/// Direction is easy to get backwards: `SetWindowPos`'s `hWndInsertAfter` names
-/// the window that ends up *above* the moved one (measured: passing the dialog
-/// drops the box behind it), so "put the box above the dialog" means passing the
-/// window currently above the *dialog*.
-///
-/// Idempotent by construction: the current order is read first, so a tick that
-/// finds the pair already glued issues no `SetWindowPos` at all. That matters —
-/// this is a translucent layered window and every placement repaints it, which
-/// is exactly the 1.3.14 storm.
-///
-/// Returns whether the z-order changed at all.
-pub fn keep_above(child: HWND, anchor: HWND) -> bool {
-    const SWP_NOSIZE: u32 = 0x0001;
-    const SWP_NOMOVE: u32 = 0x0002;
-    const SWP_NOACTIVATE: u32 = 0x0010;
-    const SWP_NOOWNERZORDER: u32 = 0x0200;
-    const HWND_TOPMOST: HWND = -1;
-
-    // The box takes the dialog's band, never one of its own: an Explorer dialog is
-    // a plain window, so the box is plain too, and it only joins the topmost band
-    // if the dialog it is glued to is already there.
-    let anchor_topmost = is_topmost(anchor);
-    let changed = set_topmost(child, anchor_topmost);
-
-    // Nothing to do when the box is already the window the user sees at its own
-    // rectangle: a placement here would be a full repaint of a translucent
-    // window for a relation that already holds. This is also what keeps the slot
-    // walk below from ever seeing this process's IME helper as a violation.
-    if window_is_front(child) {
-        return changed;
-    }
-    if sits_right_above(child, anchor) {
-        return changed;
-    }
-    // Insert below whatever sits above the anchor. Two band edges need care: with
-    // no neighbour at all the anchor is the highest window of its band, so the box
-    // goes on top of that band (or of the topmost band, if the dialog is there);
-    // and a topmost neighbour must not be used for a plain dialog, because
-    // inserting below it would drag the box into the topmost band and the next
-    // tick would drag it back out — a 150 ms fight.
-    let above = unsafe { GetWindow(anchor, GW_HWNDPREV) };
-    let neighbour = if above != 0 {
-        Some((above, is_topmost(above)))
-    } else {
-        None
-    };
-    let after = insert_after(anchor_topmost, neighbour);
-    // `SWP_NOREDRAW | SWP_NOCOPYBITS` on purpose: the re-place exists to change
-    // the *order*, not the pixels. Without them Windows invalidates the whole
-    // window and repaints a translucent WebView surface — measured on this
-    // machine as the visible blink every time a click raised the dialog over the
-    // box, i.e. once per click. The content is unchanged, and DWM still has its
-    // surface, so skipping the repaint is safe as well as invisible.
-    const SWP_NOREDRAW: u32 = 0x0008;
-    const SWP_NOCOPYBITS: u32 = 0x0100;
-    unsafe {
-        SetWindowPos(
-            child,
-            after,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOSIZE
-                | SWP_NOMOVE
-                | SWP_NOACTIVATE
-                | SWP_NOOWNERZORDER
-                | SWP_NOREDRAW
-                | SWP_NOCOPYBITS,
-        );
-    }
-    true
+/// Returns whether the band actually changed.
+pub fn pin_above_all(child: HWND) -> bool {
+    set_topmost(child, true)
 }
 
 /// Move and resize a window from another thread, *synchronously*.
@@ -875,32 +856,6 @@ pub fn set_bounds(hwnd: HWND, x: i32, y: i32, w: u32, h: u32) -> bool {
     ok != 0
 }
 
-/// Which handle to pass as `hWndInsertAfter` when re-placing the box, given the
-/// anchor's band and the window currently sitting above the anchor.
-///
-/// Split out as a pure function on purpose: the band edges are what turn a
-/// one-off placement into a 150 ms fight when they are wrong, and that is worth
-/// asserting in tests rather than re-learning on a live desktop.
-fn insert_after(anchor_topmost: bool, neighbour: Option<(HWND, bool)>) -> HWND {
-    const HWND_TOPMOST: HWND = -1;
-    const HWND_TOP: HWND = 0;
-    match neighbour {
-        // The neighbour is above the anchor, so inserting below it puts the box
-        // directly above the anchor — in whatever band that neighbour lives.
-        Some((h, _)) if anchor_topmost => h,
-        Some((h, false)) => h,
-        // Neighbour is topmost but the dialog is not: inserting below it would
-        // drag the box into the topmost band and the next tick would pull it out
-        // again. The top of the plain band is the same slot.
-        Some((_, true)) => HWND_TOP,
-        None if anchor_topmost => HWND_TOPMOST,
-        None => HWND_TOP,
-    }
-}
-
-/// `GW_HWNDPREV` — the window immediately *above* the given one in z-order.
-const GW_HWNDPREV: u32 = 3;
-
 /// A window's current screen rectangle as `(x, y, width, height)`.
 ///
 /// The follower compares this against the geometry it computed instead of
@@ -924,132 +879,25 @@ pub fn window_rect(hwnd: HWND) -> Option<(i32, i32, u32, u32)> {
     Some((r.left, r.top, w, h))
 }
 
-/// Whether the box is already where the user needs it: unobstructed at its own
-/// rectangle, or (failing that) sitting in the slot directly above the dialog.
-///
-/// Split from `keep_above` so the caller can wait for a violation to persist
-/// before acting on it. A translucent window repaints on every placement, so a
-/// relation that reads wrong for a single frame must not turn into a placement.
-///
-/// The *first* test is a hit test, not a slot count, and that ordering is the
-/// fix for the storm measured on Illustrator's `#32770`: the slot walk counted
-/// any *visible* window parked between the box and the dialog — including this
-/// very process's IME helper window (`Default IME`, `WS_VISIBLE`, re-created
-/// around every focus change) — as a violation. The box was on top and usable,
-/// the walk still said "broken", and the repair re-placed the translucent window
-/// seven times a second for seven minutes. "A click at the box's centre lands on
-/// the box" is the question the user is actually asking; helper windows cannot
-/// make it false.
-///
-/// A box that has been lifted into the topmost band while its dialog stays in
-/// the plain band also counts as correct: nothing the dialog can do reaches above
-/// it.
-pub fn qs_z_ok(child: HWND, anchor: HWND) -> bool {
-    if window_is_front(child) {
-        return true;
-    }
-    if is_topmost(child) && !is_topmost(anchor) {
-        return true;
-    }
-    is_topmost(child) == is_topmost(anchor) && sits_right_above(child, anchor)
-}
-
-/// Carry out [`keep_above`] and report whether the order actually reads correct
-/// afterwards — not merely whether a `SetWindowPos` was issued.
-///
-/// `keep_above` cannot know: it returns as soon as the call has been made, and
-/// `SetWindowPos` fails silently in several ordinary situations (a topmost
-/// neighbour forces the plain band, a window with the same owner refuses to be
-/// rearranged, the target was destroyed between the read and the write). A
-/// caller that treats "I asked" as "it happened" then retries the same placement
-/// on every tick. On a translucent layered window every placement is a full
-/// repaint, so that retry loop is a visible flicker at the check rate — the
-/// 7.2 Hz "the box keeps blinking" report of 2026-12-09, 6519 identical log
-/// lines and no way to tell from them *why* it never took.
-pub fn keep_above_verified(child: HWND, anchor: HWND) -> bool {
-    keep_above(child, anchor);
-    qs_z_ok(child, anchor)
-}
-
-/// What actually sits between `child` and `anchor` right now, as
-/// `class[:hidden]` joined by `>`. Empty when they are adjacent.
-///
-/// Only called when a repair failed to stick: the answer is the difference
-/// between "the placement was refused" and "another window legitimately owns
-/// that slot", and it is the one thing the old log line never recorded — 6519
-/// "re-attached" entries with no measurement of what they were fighting.
-pub fn z_gap(child: HWND, anchor: HWND) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut cur = anchor;
-    for _ in 0..8 {
-        cur = unsafe { GetWindow(cur, GW_HWNDPREV) };
-        if cur == 0 || cur == child {
-            break;
-        }
-        let visible = unsafe { IsWindowVisible(cur) } != 0;
-        let class = crate::win::class_name(cur);
-        parts.push(if visible {
-            format!("{class}({cur:#x})")
-        } else {
-            format!("{class}({cur:#x},hidden)")
-        });
-    }
-    parts.join(" > ")
-}
-
-/// Is the first *visible* window above `anchor` the `child`?
-///
-/// Invisible helper windows (IME, tooltip owners, the dialog's own hidden
-/// siblings) are routinely parked in the gap, so a plain neighbour comparison
-/// would report a broken order that the user cannot see and re-place the box on
-/// every tick. Walking a bounded number of slots and skipping hidden windows
-/// measures what is actually on screen.
-fn sits_right_above(child: HWND, anchor: HWND) -> bool {
-    let mut cur = anchor;
-    for _ in 0..12 {
-        cur = unsafe { GetWindow(cur, GW_HWNDPREV) };
-        if cur == 0 {
-            return false;
-        }
-        if cur == child {
-            return true;
-        }
-        if unsafe { IsWindowVisible(cur) } != 0 {
-            return false;
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
-    use super::insert_after;
+    use super::{STRIP_EXSTYLE, STRIP_STYLE};
 
-    const HWND_TOP: isize = 0;
-    const HWND_TOPMOST: isize = -1;
+    const WS_VISIBLE: isize = 0x1000_0000;
+    const WS_CLIPSIBLINGS: isize = 0x0400_0000;
 
     #[test]
-    fn plain_dialog_inserts_below_the_window_above_it() {
-        assert_eq!(insert_after(false, Some((42, false))), 42);
+    fn a_tao_frameless_window_keeps_only_visible_after_the_clean() {
+        // Measured on the live box before any clean: caption + thick frame.
+        assert_eq!(0x14cf_0000 & !STRIP_STYLE, WS_VISIBLE | WS_CLIPSIBLINGS);
+        // 1.5.8 stripped the caption only. The thick frame survived and is the
+        // right angle the user still sees around the rounded card.
+        assert_eq!(0x1404_0000 & !STRIP_STYLE, WS_VISIBLE | WS_CLIPSIBLINGS);
     }
 
     #[test]
-    fn plain_dialog_never_inserts_below_a_topmost_neighbour() {
-        // The 150 ms fight: under a topmost window the box would join the topmost
-        // band, the next tick would clear the bit, and the two would trade places
-        // forever on a translucent window.
-        assert_eq!(insert_after(false, Some((42, true))), HWND_TOP);
-    }
-
-    #[test]
-    fn topmost_dialog_keeps_the_box_in_its_band() {
-        assert_eq!(insert_after(true, Some((42, true))), 42);
-        assert_eq!(insert_after(true, Some((42, false))), 42);
-        assert_eq!(insert_after(true, None), HWND_TOPMOST);
-    }
-
-    #[test]
-    fn without_a_neighbour_the_box_takes_the_top_of_the_anchor_band() {
-        assert_eq!(insert_after(false, None), HWND_TOP);
+    fn the_outer_edge_bits_are_stripped_and_the_rest_survives() {
+        // Measured `WS_EX=0x00040118`: APPWINDOW | WINDOWEDGE | ACCEPTFILES.
+        assert_eq!(0x0004_0118 & !STRIP_EXSTYLE, 0x0004_0018);
     }
 }

@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.9",
+    date: "2026-12-15",
+    title: {
+      zh: "快速切换框钉在最上层，点标题栏、拖动、点画布外都不再消失",
+      en: "The box is pinned above everything, so it survives a title-bar click, a drag, a canvas click",
+      ja: "ボックスを最上位に固定し、タイトルバーのクリック、ドラッグ、キャンバスのクリックでも消えません",
+      es: "La caja queda fijada arriba, así sobrevive al clic en la barra de título, al arrastre y al clic en el lienzo",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "框钉进最上层：点标题栏、拖动对话框、点画布外都不再整块消失",
+          en: "Pinned in the topmost band: a title-bar click, a drag or a canvas click no longer wipes the box out",
+          ja: "最上位に固定し、タイトルバーのクリック、ドラッグ、キャンバスのクリックでも消えなくなりました",
+          es: "Fijada en la banda superior: el clic en la barra de título, el arrastre o el clic en el lienzo ya no la borran",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "去掉圆角外露出的直角，以及对话框上多出来的那条边框",
+          en: "The square corner outside the rounded one and the stray border on the dialog are gone",
+          ja: "角丸の外に出ていた直角と、ダイアログに余分に出ていた枠線を削除しました",
+          es: "Se eliminan la esquina recta fuera del redondeo y el borde sobrante del diálogo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "别的应用抢到前台时框自动让位，不再浮在别人窗口上面",
+          en: "When another app comes to the front the box steps aside instead of floating over it",
+          ja: "他のアプリが前面に出たらボックスは退き、その上に浮かびません",
+          es: "Si otra aplicación pasa al frente, la caja se aparta en vez de flotar encima",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "诊断摘要改记被钉回的次数，便于分辨是抢层还是重新显示",
+          en: "The periodic summary counts pin-backs, which tells a layer fight apart from a re-show",
+          ja: "定期サマリーは固定し直した回数を記録し、階層争いか再表示かを見分けられます",
+          es: "El resumen periódico cuenta las fijaciones, lo que distingue una pelea de capas de un re-mostrado",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.8",
     date: "2026-12-15",
     title: {

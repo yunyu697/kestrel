@@ -46,7 +46,7 @@ fn mark_shown() {
 /// Three threads can ask for it: the serial foreground-event worker, the
 /// follower (modal answered, dialog restored) and the hotkey worker (Ctrl+G).
 /// Without a lock two of them run the whole show path at once — two mode
-/// events, two `show()` calls, two `keep_above` placements — and the user sees
+/// events, two `show()` calls, two geometry passes — and the user sees
 /// the box drawn twice.
 static ATTACH_LOCK: once_cell::sync::Lazy<parking_lot::Mutex<()>> =
     once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(()));
@@ -406,7 +406,7 @@ pub(crate) fn show_quick_switch_at(
             &style,
         );
         if let Ok(h) = win.hwnd() {
-            crate::win::keep_above(h.0 as isize, hwnd);
+            crate::win::pin_above_all(h.0 as isize);
         }
         crate::debug_log::qs_log(&format!(
             "show_qs hwnd={hwnd:#x} already attached -> reposition only"
@@ -459,16 +459,22 @@ pub(crate) fn show_quick_switch_at(
         return;
     };
     crate::debug_log::qs_log(&format!("show_qs hwnd={hwnd:#x} geom=({x},{y},{w},{h})"));
-    // Leave the topmost band *before* the window appears.
+    // Take the topmost band *before* the window appears.
     //
-    // The window is created with `always_on_top` for the global launcher, and a
-    // launcher show sets the bit again, so the box used to appear in the
-    // topmost band — over everything — and drop to the dialog's band one frame
-    // later. Both frames are visible: the box flashes on top and then sinks.
-    // Clearing the bit while it is still hidden makes the first painted frame
-    // the final one.
+    // The box is a palette for a dialog whose own app can raise opaque windows
+    // over it: Illustrator's canvas covers the dialog's rectangle, so any click
+    // outside the dialog buried the whole box (measured: `hitBox=false` with
+    // `IsWindowVisible=true`), and the follower then spent its time re-placing a
+    // translucent window above a dialog that was itself buried — the flash, and
+    // the "disappears for a while" pause when the repair could not stick.
+    //
+    // The topmost band is the only band a click cannot climb out of, and it is
+    // available on this window (`set_topmost`). Setting it while the window is
+    // still hidden means the first painted frame is already the final one: doing
+    // it after `show()` leaves a frame in the normal band, i.e. underneath the
+    // dialog the user is clicking.
     if let Ok(q) = win.hwnd() {
-        crate::win::set_topmost(q.0 as isize, false);
+        crate::win::pin_above_all(q.0 as isize);
     }
     let _ = win.set_min_size(Some(tauri::LogicalSize::new(260.0, 140.0)));
     // One synchronous move while still hidden, so the first frame is already at
@@ -534,18 +540,11 @@ pub(crate) fn show_quick_switch_at(
     }
     // Cancels a dismissal still pending from the launcher that just closed.
     mark_shown();
-    // Z-order: the box must live on the dialog's level — visible right above it,
-    // and covered together with it when the user switches elsewhere.
-    //
-    // This used to be expressed as "topmost while the dialog has the foreground".
-    // That leaves two holes: clicking into the box itself hands *us* the
-    // foreground and dropped the bit, and clearing the bit parks a window at the
-    // top of the normal band, i.e. above the app the user just switched to. The
-    // box then hung in the air with the dialog underneath someone else's window.
-    // `keep_above` now pins the box directly above the anchor instead and never
-    // uses the topmost band for Quick Switch.
+    // Re-assert the band after the style clean: `SetWindowLongW` +
+    // `SWP_FRAMECHANGED` is a window change like any other, and tao answers it
+    // from its own cache. Cheap (a read, no window call when it already holds).
     if let Ok(h) = win.hwnd() {
-        crate::win::keep_above(h.0 as isize, hwnd);
+        crate::win::pin_above_all(h.0 as isize);
     }
     if take_focus {
         let _ = win.set_focus();
@@ -612,7 +611,7 @@ pub fn retarget_quick_switch(app: &AppHandle, state: &Arc<AppState>, hwnd: isize
     // Re-pin the box on the new dialog's level right away; the follower tick
     // keeps checking it.
     if let Ok(h) = win.hwnd() {
-        crate::win::keep_above(h.0 as isize, hwnd);
+        crate::win::pin_above_all(h.0 as isize);
     }
     crate::debug_log::qs_log(&format!("retarget_qs -> {hwnd:#x}"));
 }
@@ -716,9 +715,9 @@ fn raise_launcher(app: &AppHandle, state: &Arc<AppState>) {
     match dialog {
         Some(d) if unsafe { crate::win::IsWindow(d) } != 0 => {
             crate::win::window::activate(d);
-            crate::win::keep_above(q, d);
+            crate::win::pin_above_all(q);
             crate::debug_log::qs_log(&format!(
-                "hotkey: box was behind a window -> dialog {d:#x} and box raised"
+                "hotkey: box was behind a window -> dialog {d:#x} raised and box pinned on top"
             ));
         }
         _ => {

@@ -563,10 +563,10 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
             AttachAction::Refresh => {
                 // Same dialog already served: refresh position but NEVER steal
                 // focus back — otherwise the dialog could never be closed.
-                // Coming back to the dialog means Windows just raised it to
-                // the top of the normal band, which pushes the box behind it:
-                // put the box back one slot above, still in the same band.
-                crate::ui::set_topmost(app, false);
+                // Coming back to the dialog means Windows just raised it, and
+                // the box has to stay above it: the band is what does that now,
+                // so this is a read plus (at most) one band change, never a
+                // placement.
                 if let Some(win) = crate::ui::launcher(app) {
                     let s = state.settings.read();
                     let rows = s.qs_visible_rows;
@@ -574,7 +574,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
                     drop(s);
                     let scale = crate::ui::launcher_scale(state);
                     if let Ok(h) = win.hwnd() {
-                        crate::win::keep_above(h.0 as isize, hwnd);
+                        crate::win::pin_above_all(h.0 as isize);
                     }
                     position_for_dialog(win, hwnd, rows, scale, &style);
                 }
@@ -1394,26 +1394,19 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
 /// real modal question stays up for far longer.
 const MODAL_STEP_ASIDE_MS: u64 = 120;
 
-/// How often the follower re-measures the z-order relation. A few times a
-/// second is enough to catch a window wedged in between, and rare enough that
-/// a misread frame cannot turn into a repaint at the tick rate.
-const Z_CHECK_MS: u64 = 60;
+/// How often the follower re-reads the box's band. A read, not a placement: an
+/// already-pinned box costs nothing, so this can run often enough to notice a
+/// window that got re-created with a fresh style.
+const PIN_CHECK_MS: u64 = 500;
 
-/// How long a repair that did not take is left alone before it is tried again.
+/// How long a *foreign* application has to own the foreground before the box
+/// steps aside.
 ///
-/// A relation that cannot be satisfied — the dialog's own floating palette or a
-/// topmost neighbour owns the slot directly above it — used to be re-placed on
-/// every pair of checks: 7.2 placements a second, each one a full repaint of a
-/// translucent layered window, which is exactly what "QS 框一直在闪" looks like.
-/// Eight seconds per attempt keeps the same relation from producing a rhythm at
-/// all, while still recovering on its own when the intruder goes away.
-const Z_HOLD_MS: u64 = 8_000;
-
-/// The shorter pause used when the repair *worked* and the dialog took the slot
-/// straight back. That is a click raising the dialog over the box, and the user
-/// is still working in the dialog: eight seconds with the box behind it would
-/// read as "the box disappeared", while a second is one beat the eye forgives.
-const Z_REVERT_HOLD_MS: u64 = 1_200;
+/// A taskbar click, an alt-tab, a UAC prompt stealing focus for a frame — all of
+/// them read "another app" for a moment. Hiding on the first sample would make
+/// the box blink on every app switch, which is the class of bug this build is
+/// removing, not adding.
+const FOREIGN_STEP_MS: u64 = 300;
 
 fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
     crate::supervise_forever("kestrel-qs-follow", move || {
@@ -1457,30 +1450,20 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // disabled sample turned folder browsing into a blink: hide, come back,
         // hide again. Only a question that stays up counts.
         let mut disabled_since: Option<Instant> = None;
-        // Z-order watchdog: checked a few times a second, acted on only when
-        // the violation survives two checks (see below).
-        let mut last_z_check = Instant::now() - Duration::from_secs(1);
-        let mut z_strikes = 0u8;
-        // Repairs that were carried out but did not change the measured order,
-        // and how long they are left alone afterwards. See the z-order block
-        // below: repeating an action that provably has no effect is the flicker.
-        let mut z_repairs = 0u8;
-        let mut z_hold_until: Option<Instant> = None;
-        // Whether the current pause is the short one (a dialog that re-raises
-        // itself) or the long one (a repair that cannot take).
-        let mut z_hold_short = false;
-        // 0 = no repair pending verification, 1 = the last repair verified and
-        // the next check decides whether it survived.
-        //
-        // A dialog that re-raises itself on every click makes the pair read
-        // broken again right after a repair that worked. Trading places at the
-        // click rate is the blink, so the second repair inside one check
-        // interval earns a short pause instead. The topmost band is *not* an
-        // option here: measured on this machine, `SetWindowPos(HWND_TOPMOST)`
-        // on this very window reports success and leaves `WS_EX_TOPMOST` clear
-        // (every other window of the same process takes the bit), so a
-        // "promotion" would only produce a repair loop that cannot end.
-        let mut z_reverts = 0u8;
+        // Band watchdog. Quick Switch lives in the topmost band while it is
+        // attached (see `win::pin_above_all`); this reads the bit a few times a
+        // second and only spends a window call when it is actually gone. The
+        // whole "glue the box above the dialog" repair machinery that used to
+        // live here is gone on purpose: every one of its placements was a
+        // repaint of a translucent window, and the repair loop *was* the flash.
+        let mut last_pin_check = Instant::now() - Duration::from_secs(1);
+        // Set while the box is off screen because a *different application*
+        // owns the foreground, so it can come back when the dialog's app does.
+        // Deliberately not "another window of the same app": clicking the
+        // canvas or the dialog's title bar is exactly the case the box has to
+        // survive.
+        let mut stepped_aside_foreign = false;
+        let mut foreign_since: Option<Instant> = None;
         // Handle-recycling watchdog, sampled once a second.
         let mut last_class_check = Instant::now() - Duration::from_secs(1);
         // Field diagnostic: how often the box was placed, re-placed or
@@ -1490,7 +1473,7 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
         // "a placement 60 times a second while nothing moves" (the bug).
         let mut last_summary = Instant::now();
         let mut n_geom = 0u32;
-        let mut n_zfix = 0u32;
+        let mut n_pin = 0u32;
         let mut n_show = 0u32;
         let mut n_hide = 0u32;
         let mut was_visible = false;
@@ -1536,12 +1519,12 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
             if last_summary.elapsed() >= Duration::from_secs(5) {
                 last_summary = Instant::now();
-                if n_geom + n_zfix + n_show + n_hide > 0 {
+                if n_geom + n_pin + n_show + n_hide > 0 {
                     crate::debug_log::qs_log(&format!(
-                        "qs 5s: geom={n_geom} zfix={n_zfix} show={n_show} hide={n_hide}"
+                        "qs 5s: geom={n_geom} pin={n_pin} show={n_show} hide={n_hide}"
                     ));
                     n_geom = 0;
-                    n_zfix = 0;
+                    n_pin = 0;
                     n_show = 0;
                     n_hide = 0;
                 }
@@ -1567,7 +1550,8 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             // B — clearing the user's query and grabbing focus.
             if Some(h) != last_h {
                 last_h = Some(h);
-                z_reverts = 0;
+                stepped_aside_foreign = false;
+                foreign_since = None;
                 hidden_since = None;
                 hidden_for_iconic = false;
                 stepped_aside_for_modal = false;
@@ -1822,109 +1806,97 @@ fn spawn_follower(app: AppHandle, state: Arc<AppState>) {
             }
 
             if !crate::ui::launcher_visible(&state) {
-                // Off screen: every show re-establishes the order it wants, and
-                // a held repair belongs to a session that no longer exists.
-                z_reverts = 0;
+                // Off screen: nothing to hold in band, and a pending step-aside
+                // belongs to a session that is no longer up.
+                stepped_aside_foreign = false;
+                foreign_since = None;
                 continue;
             }
 
             let qs_hwnd = win.hwnd().ok().map(|q| q.0 as isize);
 
-            // Z-order: keep the box on the dialog's level, directly above it.
+            // Band and foreground policy. This replaces the whole repair engine
+            // that used to live here (strikes, holds, re-placements): every one
+            // of its placements repainted a translucent window, and the repair
+            // loop *was* the flash.
             //
-            // `keep_above` is a state check, not an action: it reads the window
-            // currently sitting above the box and re-places the box only when a
-            // *visible* window has been wedged in between (or when the topmost
-            // bit is still set from an older build/session).
-            //
-            // Two guards keep it from becoming a repaint loop. The check runs a
-            // few times a second instead of on every tick, and a violation has
-            // to survive two checks before it is acted on: the relation is
-            // measured across processes, one frame can read wrong (an IME
-            // window sliding through the gap, the dialog being re-raised), and
-            // a placement of a translucent window is a visible repaint.
+            // 1. While attached, the box sits in the topmost band. The three
+            //    triggers the user reported — clicking the dialog's title bar,
+            //    dragging the dialog, clicking outside it — all raise windows of
+            //    the dialog's own app, and those windows are opaque: measured as
+            //    `hitBox=false` with `IsWindowVisible=true`, i.e. the whole box
+            //    buried. No amount of re-ordering inside the plain band can climb
+            //    out of that; the topmost band can.
+            // 2. The box only makes sense while its dialog's app is what the user
+            //    is looking at. A *different application* in front makes it step
+            //    aside instead of floating over that app. Another window of the
+            //    same app does not count — that is the canvas click the box has
+            //    to survive.
             if let Some(q) = qs_hwnd {
-                // Only while the pair can be seen. A box whose dialog sits
-                // behind another application's window is not worth a placement
-                // nobody watches, and enforcing the relation there is what made
-                // the box follow a dialog the user had already switched away
-                // from.
                 let fg = unsafe { crate::win::GetForegroundWindow() };
-                let pair_in_front = fg != 0
-                    && (fg == h
-                        || fg == q
-                        || unsafe { crate::win::GetAncestor(fg, crate::win::GA_ROOT) } == q);
-                if pair_in_front && last_z_check.elapsed() >= Duration::from_millis(Z_CHECK_MS) {
-                    last_z_check = Instant::now();
-                    // While a repair is known not to stick, only measure. A
-                    // placement that changes nothing still repaints the whole
-                    // translucent window, so repeating it is the flicker, not
-                    // the fix — however many strikes or however long the interval.
-                    let hold_ms = if z_hold_short {
-                        Z_REVERT_HOLD_MS
-                    } else {
-                        Z_HOLD_MS
+                let same_app = fg == 0
+                    || fg == h
+                    || fg == q
+                    || unsafe { crate::win::GetAncestor(fg, crate::win::GA_ROOT) } == q
+                    || crate::win::same_process(fg, h);
+
+                if stepped_aside_foreign {
+                    if !same_app {
+                        continue;
+                    }
+                    stepped_aside_foreign = false;
+                    foreign_since = None;
+                    last = None;
+                    last_rect = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
                     };
-                    let holding = match z_hold_until {
-                        Some(t) if t.elapsed() < Duration::from_millis(hold_ms) => true,
-                        Some(_) => {
-                            z_hold_until = None;
-                            z_hold_short = false;
-                            false
-                        }
-                        None => false,
-                    };
-                    // tao leaves `WS_CAPTION` in the style of a
-                    // `decorations(false)` window, and Win 11 paints a 1 px DWM
-                    // border around any captioned top-level window — the thin
-                    // rectangle the user sees drawn over the dialog, most
-                    // visible on the frame where the box is re-placed. It is
-                    // re-applied by tao whenever a window flag changes, so the
-                    // clean-up is repeated here instead of only once at show
-                    // time. Idempotent: a clean style issues no call.
+                    last_rows = u32::MAX;
+                    crate::debug_log::qs_log("follower: dialog's app back in front -> box back");
+                    crate::ui::resume_quick_switch(&app, &state, false);
+                    continue;
+                }
+
+                if !same_app {
+                    // Debounced: a taskbar click or an alt-tab reads "foreign"
+                    // for a frame or two, and stepping aside on the first sample
+                    // would make the box blink on every app switch.
+                    let since = *foreign_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= Duration::from_millis(FOREIGN_STEP_MS) {
+                        stepped_aside_foreign = true;
+                        foreign_since = None;
+                        last = None;
+                        last_rect = RECT {
+                            left: 0,
+                            top: 0,
+                            right: 0,
+                            bottom: 0,
+                        };
+                        last_rows = u32::MAX;
+                        crate::debug_log::qs_log(
+                            "follower: another app in front -> box steps aside",
+                        );
+                        crate::ui::hide_launcher(&app);
+                    }
+                    continue;
+                }
+                foreign_since = None;
+
+                if last_pin_check.elapsed() >= Duration::from_millis(PIN_CHECK_MS) {
+                    last_pin_check = Instant::now();
+                    // tao re-applies its own style whenever a window flag
+                    // changes, so the frame clean has to be repeated, not only
+                    // done once at show time. Idempotent: a clean window issues
+                    // no call, and a pinned window issues no placement.
                     crate::win::clean_window_frame(q);
-                    if crate::win::qs_z_ok(q, h) {
-                        z_strikes = 0;
-                        z_repairs = 0;
-                        z_reverts = 0;
-                        z_hold_until = None;
-                    } else if !holding && z_strikes >= 1 {
-                        z_strikes = 0;
-                        if z_reverts >= 1 {
-                            // The repair verified and the dialog took the slot
-                            // back within one check interval: this is a click
-                            // raising the dialog over the box, and repairing on
-                            // that rhythm is the blink. Pause briefly instead of
-                            // trading places — a second of the box sitting a
-                            // little lower is cheaper than a strobe.
-                            z_reverts = 0;
-                            z_hold_until = Some(Instant::now());
-                            z_hold_short = true;
-                            crate::debug_log::qs_log(
-                                "follower: dialog re-raised over the box -> repair paused",
-                            );
-                        } else if crate::win::keep_above_verified(q, h) {
-                            // Verified, not fire-and-forget: only a repair that
-                            // the order actually reflects counts as one. The
-                            // next check decides whether it survived.
-                            n_zfix += 1;
-                            z_repairs = 0;
-                            z_reverts = 1;
-                            crate::debug_log::qs_log("follower: z-order re-attached above dialog");
-                        } else {
-                            z_repairs += 1;
-                            if z_repairs >= 2 {
-                                z_hold_until = Some(Instant::now());
-                                z_hold_short = false;
-                                crate::debug_log::qs_log(&format!(
-                                    "follower: z-order repair does not stick -> accepted for {}s, gap={:?}",
-                                    Z_HOLD_MS / 1000,
-                                    crate::win::z_gap(q, h)
-                                ));
-                            }
-                        }
-                    } else if !holding {
-                        z_strikes = 1;
+                    if !crate::win::is_topmost(q) {
+                        n_pin += 1;
+                        crate::win::pin_above_all(q);
+                        crate::debug_log::qs_log(
+                            "follower: box left the topmost band -> pinned back",
+                        );
                     }
                 }
             }
