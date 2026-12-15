@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.11",
+    date: "2026-12-15",
+    title: {
+      zh: "点对话框、拖动、按热键，快速切换框都不再消失",
+      en: "Clicking the dialog, dragging it or pressing the hotkey no longer makes the box vanish",
+      ja: "ダイアログのクリック、ドラッグ、ホットキーでも枠が消えなくなりました",
+      es: "Hacer clic en el diálogo, arrastrarlo o pulsar la tecla rápida ya no hace desaparecer la caja",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "闪烁真因：别的窗口抢到前台时置顶被撤，半秒后才钉回",
+          en: "The real cause of the flicker: another window taking the foreground dropped the box from the topmost band until the half-second re-pin",
+          ja: "ちらつきの真因：他のウィンドウが前面に出ると最上位固定が外れ、0.5 秒後の再固定まで沈んでいました",
+          es: "Causa real del parpadeo: al pasar otra ventana al frente la caja perdía la fijación superior hasta el siguiente reanclaje",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "热键不再关掉框：抬到最前、光标回输入框、内容保留",
+          en: "The hotkey no longer closes the box: it is raised, the caret returns to the input, and typed text is kept",
+          ja: "ホットキーで枠が閉じなくなりました。最前面に上げ、カーソルを入力欄に戻し、入力内容は保持します",
+          es: "La tecla rápida ya no cierra la caja: se eleva, el cursor vuelve al campo y lo escrito se conserva",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "对话框上多出的那圈 1px 边框与直角已去掉",
+          en: "The extra 1px frame on the dialog, and the square corner it produced, are gone",
+          ja: "ダイアログに余分に出ていた 1px の枠と、それに伴う直角を解消しました",
+          es: "El marco de 1px que sobraba en el diálogo y su esquina recta ya no están",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "从资源管理器切回对话框，目录又自动跳转了",
+          en: "Auto-jump works again when returning from Explorer: the window search stopped at 64 entries and never reached the target",
+          ja: "エクスプローラーから戻るとフォルダ移動が再び働きます。検索が 64 件で打ち切られ、対象に届いていませんでした",
+          es: "El salto automático vuelve al regresar del Explorador: la búsqueda se cortaba en 64 ventanas y no llegaba al objetivo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "让位后回来不再抢焦点，输入内容保留",
+          en: "Coming back after stepping aside no longer steals focus, and the input is preserved",
+          ja: "退避から戻るときにフォーカスを奪わず、入力内容を保ちます",
+          es: "Al volver tras apartarse ya no se roba el foco y se conserva lo escrito",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.10",
     date: "2026-12-15",
     title: {
