@@ -692,9 +692,15 @@ const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
 /// square around the rounded card — "圆角外还显示了一个直角", "对话框上多一条边框",
 /// and, at 2 Hz, one of the "闪" reports.
 ///
-/// `DWMWA_BORDER_COLOR` is no longer written at all: a window with no frame
-/// bits left has nothing for DWM to colour, and asking for a custom border is
-/// what makes DWM take ownership of one in the first place.
+/// `DWMWA_BORDER_COLOR` is set to `DWMWA_COLOR_NONE`, once, in the same write
+/// as the corner policy. The first 1.5.10 build dropped that write on the theory
+/// that a window with no frame bits left has nothing for DWM to colour. The live
+/// box proved otherwise: DWM still drew its own border along the clipped
+/// silhouette — 1 logical px, so 2 physical px at 200% — and against the dark
+/// backdrop that is a hard dark rim on every straight edge (`3f3f3f`) where the
+/// card's own `--line` hairline should be. Measured on the same window, only the
+/// attribute changed: straight edge `3f3f3f 3f3f3f fdfdfd` → `e8e8e9 e8e8e9
+/// fdfdfd`, and the corner antialias `171717 ×4 494a4b eaeaeb ffffff`.
 ///
 /// `round` picks the corner policy, and it is not cosmetic. Measured on this
 /// machine with the box over Illustrator's canvas (corner pixel, top-left):
@@ -768,6 +774,18 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
             &corner as *const i32 as *const c_void,
+            4,
+        );
+
+        // `DWMWA_BORDER_COLOR` = 34, `DWMWA_COLOR_NONE` = 0xFFFF_FFFE. Without
+        // it DWM draws its own 1 px border along the clipped silhouette, which
+        // over a dark backdrop is a dark rim on every straight edge.
+        const DWMWA_BORDER_COLOR: u32 = 34;
+        const DWMWA_COLOR_NONE: i32 = -2;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &DWMWA_COLOR_NONE as *const i32 as *const c_void,
             4,
         );
         *applied() = (hwnd, want_policy);
