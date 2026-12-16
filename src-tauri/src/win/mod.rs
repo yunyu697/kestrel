@@ -272,6 +272,13 @@ extern "system" {
     pub fn DefWindowProcW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
     pub fn FindWindowExW(parent: HWND, after: HWND, class: *const u16, title: *const u16) -> HWND;
     pub fn GetWindowRect(hwnd: HWND, rect: *mut RECT) -> BOOL;
+    /// Client rect, in client coordinates (origin always 0,0). Compared against
+    /// [`GetWindowRect`] through [`ClientToScreen`] it is the only trustworthy
+    /// answer to "does this window have a title bar *right now*" — style bits
+    /// lie, because whoever last wrote `WS_CAPTION` may not have asked for a
+    /// frame recompute.
+    pub fn GetClientRect(hwnd: HWND, rect: *mut RECT) -> BOOL;
+    pub fn ClientToScreen(hwnd: HWND, point: *mut POINT) -> BOOL;
     pub fn GetParent(hwnd: HWND) -> HWND;
     pub fn GetWindow(hwnd: HWND, cmd: u32) -> HWND;
     pub fn GetTopWindow(hwnd: HWND) -> HWND;
@@ -313,6 +320,12 @@ extern "system" {
     ) -> BOOL;
     pub fn GetAncestor(hwnd: HWND, flags: u32) -> HWND;
     pub fn GetSystemMetrics(index: i32) -> i32;
+    /// Repaint the frame and the client without waiting for the next paint
+    /// cycle. `RDW_FRAME` is the part that matters here: it is the only flag
+    /// that makes DWM throw away what it has already composed into the window's
+    /// surface along the window rectangle — the 1 px rim, and the caption below.
+    pub fn RedrawWindow(hwnd: HWND, rect: *const RECT, region: isize, flags: u32) -> BOOL;
+    pub fn InvalidateRect(hwnd: HWND, rect: *const RECT, erase: BOOL) -> BOOL;
     pub fn LoadImageW(
         hinst: HINSTANCE,
         name: *const u16,
@@ -427,6 +440,43 @@ extern "system" {
 extern "system" {
     pub fn DwmSetWindowAttribute(hwnd: HWND, attr: u32, value: *const c_void, size: u32) -> i32;
     pub fn DwmGetWindowAttribute(hwnd: HWND, attr: u32, value: *mut c_void, size: u32) -> i32;
+}
+
+/// A window-procedure chain entry, `SUBCLASSPROC` from commctrl.h.
+pub type SUBCLASSPROC = extern "system" fn(HWND, u32, WPARAM, LPARAM, usize, usize) -> LRESULT;
+
+// Subclassing, i.e. putting our own proc in front of the window's own.
+//
+// This is the load-bearing piece of [`install_card_subclass`]: unlike a
+// `SetWindowLongW(GWLP_WNDPROC)` swap it chains cleanly with tao's proc and
+// uninstalls itself when the window dies, and the commctrl implementation
+// keeps one entry per `(hwnd, id)`, so installing twice is a no-op.
+#[link(name = "comctl32")]
+extern "system" {
+    fn SetWindowSubclass(hwnd: HWND, proc: SUBCLASSPROC, id: usize, ref_data: usize) -> BOOL;
+    fn DefSubclassProc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT;
+}
+
+/// Classic window procedure, for the swap that `SetWindowSubclass` could not do.
+pub type WNDPROC = extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+// `GWLP_WNDPROC`, and the two calls around a plain proc swap. Needed because
+// `SetWindowSubclass` refuses some windows outright — measured: `FAILED` for
+// the settings window (built on a worker thread, `0x70bea`) on every retry,
+// which is exactly the window whose caption came back. The settings window was
+// created before common controls were initialised on that thread, and
+// commctrl's subclassing has no time for that. A `GWLP_WNDPROC` swap has no
+// such prerequisite: it is the mechanism tao itself uses.
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowLongPtrW(hwnd: HWND, index: i32, value: isize) -> isize;
+    fn CallWindowProcW(
+        prev: isize,
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT;
 }
 
 pub mod icon;
@@ -665,6 +715,9 @@ const STRIP_STYLE: isize = 0x00C0_0000 | 0x0004_0000 | 0x0008_0000 | 0x0002_0000
 /// business keeping.
 const STRIP_EXSTYLE: isize = 0x0000_0001 | 0x0000_0100 | 0x0000_0200;
 
+/// `GWLP_WNDPROC` — the index that swaps a window's procedure in place.
+const GWLP_WNDPROC: i32 = -4;
+
 /// Remove every frame the window manager still paints around a
 /// `decorations(false)` window, and set the corner policy DWM should use.
 ///
@@ -741,6 +794,11 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
     const SWP_NOACTIVATE: u32 = 0x0010;
     const SWP_FRAMECHANGED: u32 = 0x0020;
 
+    // Before anything else, and even on the already-clean early return: the
+    // strip below is a snapshot of one instant, the subclass is what holds for
+    // the window's whole life.
+    install_card_subclass(hwnd);
+
     // `DWMWA_WINDOW_CORNER_PREFERENCE` = 33, `DWMWCP_DONOTROUND` = 1,
     // `DWMWCP_ROUND` = 2.
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
@@ -802,7 +860,57 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
             &DWMWA_COLOR_NONE as *const i32 as *const c_void,
             4,
         );
+
+        // `DWMWA_CAPTION_COLOR` = 35, `DWMWA_TEXT_COLOR` = 36, both to
+        // `DWMWA_COLOR_NONE` (-2): on Windows 11 these are the two knobs the
+        // shell hands out for a caption's fill and its title text. Set to NONE,
+        // a caption DWM composes for this window has no fill and no text, i.e.
+        // the white band with the window title in it cannot be drawn *whatever*
+        // the style bits or the non-client area say at that moment — it is the
+        // one lever that acts on the band itself instead of on the state that
+        // produces it. Unknown attribute on Windows 10: the call just fails and
+        // costs nothing.
+        const DWMWA_CAPTION_COLOR: u32 = 35;
+        const DWMWA_TEXT_COLOR: u32 = 36;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            &DWMWA_COLOR_NONE as *const i32 as *const c_void,
+            4,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TEXT_COLOR,
+            &DWMWA_COLOR_NONE as *const i32 as *const c_void,
+            4,
+        );
+
+        // `DWMWA_NCRENDERING_POLICY` = 2, `DWMNCRP_DISABLED` = 1. DWM must not
+        // compose the non-client area into this window at all. This is not
+        // cosmetic: while the window is hidden tao puts `WS_CAPTION` back
+        // (measured `0x04CF0000` on the launcher, `0x04CA0000` on settings) and
+        // DWM then bakes a caption — white band plus the window title — into
+        // the window's own surface. The client is transparent and the card is
+        // inset, so that baked caption stays *visible* in the margin, under the
+        // card, after the window is shown again: "卡片上方一条白条写着 Kestrel",
+        // and on a window that moved in between, the same title twice.
+        const DWMWA_NCRENDERING_POLICY: u32 = 2;
+        const DWMNCRP_DISABLED: i32 = 1;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &DWMNCRP_DISABLED as *const i32 as *const c_void,
+            4,
+        );
         *applied() = (hwnd, want_policy);
+        // `SWP_ASYNCWINDOWPOS` only for a window this thread does not own: the
+        // settings window is built from a worker thread but belongs to the main
+        // one, and a synchronous frame recompute from the wrong thread is what
+        // wedged the app (see `redraw_frame`). Queued, the same call cannot
+        // block.
+        let owner = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let foreign = owner != 0 && owner != GetCurrentThreadId();
+        const SWP_ASYNCWINDOWPOS: u32 = 0x4000;
         SetWindowPos(
             hwnd,
             0,
@@ -810,8 +918,444 @@ pub fn clean_window_frame(hwnd: HWND, round: bool) {
             0,
             0,
             0,
-            SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            SWP_NOSIZE
+                | SWP_NOMOVE
+                | SWP_NOZORDER
+                | SWP_NOACTIVATE
+                | SWP_FRAMECHANGED
+                | if foreign { SWP_ASYNCWINDOWPOS } else { 0 },
         );
+        // Frame recomputed is not the same as frame repainted: anything DWM
+        // already baked into the surface survives `SWP_FRAMECHANGED`. Measured
+        // on the settings window with the caption band on screen — the strip plus
+        // an attribute write left it untouched, this call removed it.
+        redraw_frame(hwnd);
+    }
+}
+
+/// Throw away what DWM has already composed into a window's surface, frame
+/// included, and repaint now.
+///
+/// The one flag that matters is `RDW_FRAME`: without it a layered window keeps
+/// showing whatever it composited earlier in the area its content does not
+/// cover — which for Kestrel is the whole 18–48 px margin the card's shadow
+/// lives in.
+///
+/// Deliberately no `DwmFlush` around it. It was there to make sure the repaint
+/// landed *after* the composition that baked the caption in, but `DwmFlush`
+/// waits for the desktop compositor to present a frame **for this window**, and
+/// a window that is hidden never presents one: called from the hide path on the
+/// UI thread it blocked there for good. Measured 10:33 — one tray click
+/// (`hide_launcher`, then the settings window is built on a worker thread that
+/// needs the UI pump) and the whole app stopped answering: no tray, no hotkey,
+/// `window 'settings' creating (attempt 1)` and nothing after it. `RDW_FRAME`
+/// on its own is what cleared the band in the earlier probe, and it cannot
+/// block.
+pub fn redraw_frame(hwnd: HWND) {
+    const RDW_INVALIDATE: u32 = 0x0001;
+    const RDW_UPDATENOW: u32 = 0x0100;
+    const RDW_FRAME: u32 = 0x0400;
+    if hwnd == 0 {
+        return;
+    }
+    // No `RDW_ALLCHILDREN`, deliberately. What has to be thrown away is the
+    // *window's own* surface — the caption DWM composed into it, not anything
+    // the webview drew. Including the children forced WebView2 to repaint its
+    // whole 1560×1080 composition on every show (and four more times from
+    // `repaint_after_present`), and a webview repaint starts from its default
+    // background: one or two frames of white behind the card, i.e. the white
+    // band the user saw blink on every open. The child repaints itself when it
+    // has something new; it does not need to be pushed.
+    unsafe {
+        // `RDW_UPDATENOW` is a *synchronous* paint: it sends WM_NCPAINT/WM_PAINT
+        // and waits for them. Sending it to a window another thread owns blocks
+        // this thread until that thread pumps, and the one caller that did it —
+        // `ensure_settings_window` shaping the freshly built settings window
+        // from its worker thread, while the main thread was still inside the
+        // `--settings` message handler — never got an answer: the settings
+        // window existed, invisible, and the app looked hung ("点托盘图标打不开
+        // 设置"). Queue an ordinary invalidate for a foreign window instead; the
+        // owner paints it on its own next turn.
+        let owner = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        if owner != 0 && owner != GetCurrentThreadId() {
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            return;
+        }
+        RedrawWindow(
+            hwnd,
+            std::ptr::null(),
+            0,
+            RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME,
+        );
+    }
+}
+
+/// How many pixels the rectangle DWM treats as a window's visible frame
+/// (`DWMWA_EXTENDED_FRAME_BOUNDS`, 9) reaches above `GetWindowRect`.
+///
+/// Kept as a log column only — it is **not** a caption detector, which is worth
+/// recording because it looks like one. A window created with `WS_CAPTION`,
+/// answering `WM_NCCALCSIZE` with "client is the whole window", still reports
+/// zero here (probe 12:18, `repro-caption.ps1`: `cap=0px style=0x14c80000`
+/// while the caption style was set). Whatever composes the white band, it does
+/// not move this rectangle, so nothing may be branched on it.
+pub fn caption_px(hwnd: HWND) -> i32 {
+    if hwnd == 0 {
+        return 0;
+    }
+    let mut wr = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let mut ext = wr;
+    unsafe {
+        if GetWindowRect(hwnd, &mut wr) == 0 {
+            return 0;
+        }
+        let hr = DwmGetWindowAttribute(
+            hwnd,
+            9,
+            &mut ext as *mut RECT as *mut c_void,
+            std::mem::size_of::<RECT>() as u32,
+        );
+        if hr != 0 {
+            return 0;
+        }
+    }
+    // Only the top edge matters: a composed caption sits above the client rect,
+    // and DWM may also grow the other three edges by its 1 px rim, which is not
+    // a caption.
+    (wr.top - ext.top).max(0)
+}
+
+/// Repaint the frame, densely, until the composition has settled.
+///
+/// The show path cleans and repaints the frame, then hands the window back to
+/// tao, which writes its style once more and lets DWM compose — *after* the
+/// repaint. So the caption is composed after whatever repaint the show path
+/// issued, and survives it.
+///
+/// The old schedule (120/300/600/900 ms) was timed against the launcher's first
+/// present. The settings window presents much later — it is 2096×1424 with a
+/// whole second page to lay out — so on 2026-12-16 the caption landed after the
+/// last repaint and stayed on screen for the rest of the window's life ("设置窗
+/// 的白条一直显示"). The band is not a transient, it is *whatever the last
+/// repaint left behind*, so the only schedule that cannot miss it is one that
+/// keeps repainting well past the slowest first present, and a burst fast
+/// enough that a caption composed late is wiped within a frame or two instead
+/// of being seen.
+///
+/// 25 repaints in the first 500 ms, then 10 more out to 4.2 s. `RDW_FRAME` on a
+/// window with no non-client area paints nothing — this is a DWM surface
+/// refresh, not a repaint of the card and never of the webview.
+pub fn repaint_after_present(hwnd: HWND) {
+    if hwnd == 0 {
+        return;
+    }
+    std::thread::spawn(move || {
+        const BURST_MS: [u64; 34] = [
+            0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 180, 200, 220, 240, 264, 288, 320, 360,
+            400, 450, 500, 600, 720, 860, 1000, 1200, 1450, 1750, 2100, 2500, 3000, 3600, 4200,
+        ];
+        let start = std::time::Instant::now();
+        for at in BURST_MS {
+            let waited = start.elapsed().as_millis() as u64;
+            if at > waited {
+                std::thread::sleep(std::time::Duration::from_millis(at - waited));
+            }
+            redraw_frame(hwnd);
+        }
+    });
+}
+
+/// `WM_NCCALCSIZE` — "compute my non-client area". Sent whenever the frame is
+/// about to be laid out, including every time somebody touches the window style.
+const WM_NCCALCSIZE: u32 = 0x0083;
+/// `WM_STYLECHANGED` — "somebody just wrote my style". Sent once per
+/// `SetWindowLongW` on `GWL_STYLE` / `GWL_EXSTYLE`.
+const WM_STYLECHANGED: u32 = 0x007D;
+
+/// The window procedure Kestrel puts in front of every card window.
+///
+/// Two answers, and between them they close the whole "窗口自己画出来的框"
+/// family instead of one instance of it:
+///
+/// * `WM_NCCALCSIZE` with `wParam = TRUE` returns 0, i.e. "the client area is
+///   the whole window". A window with no non-client area has nowhere to put a
+///   caption, a 1 px border, a size edge or a menu bar, so none of them can be
+///   painted whatever `WS_CAPTION` / `WS_THICKFRAME` / `WS_EX_WINDOWEDGE` say
+///   at that moment. That is the difference between this and every previous
+///   attempt: `clean_window_frame` asks for the bits to be gone *once*, and tao
+///   (or Windows itself, on a DPI change or a restore) can write them back a
+///   millisecond later — the caption then reappears with nothing to catch it.
+///   Here the bits stop mattering.
+/// * `WM_STYLECHANGED` re-strips the bits anyway, so the *style* stays honest
+///   too (the audit line, `frame_report`, and every DWM decision read it), and
+///   the frame is recomputed immediately rather than at the next show.
+///
+/// Both windows in the app carry this: the launcher (one white strip reading
+/// "Kestrel" above the card) and settings (a second title bar above the card's
+/// own "Kestrel 设置" row) were reported with a caption at the same time, which
+/// is what a shared window style being written back looks like.
+extern "system" fn card_subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    if let Some(answer) = card_pre_message(hwnd, msg, wparam, lparam) {
+        return answer;
+    }
+    let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    if msg == WM_STYLECHANGED {
+        strip_style_now(hwnd);
+    }
+    result
+}
+
+// The same two answers, for a window that `SetWindowSubclass` would not take.
+// `CallWindowProcW` on the stored previous proc is the equivalent of
+// `DefSubclassProc`: tao's proc still runs, ours just gets first refusal.
+static PREV_PROC: Mutex<Vec<(HWND, isize)>> = Mutex::new(Vec::new());
+
+extern "system" fn card_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if let Some(answer) = card_pre_message(hwnd, msg, wparam, lparam) {
+        return answer;
+    }
+    let prev = match PREV_PROC.lock() {
+        Ok(guard) => guard
+            .iter()
+            .rev()
+            .find(|(h, _)| *h == hwnd)
+            .map(|(_, proc)| *proc)
+            .unwrap_or(0),
+        Err(poisoned) => poisoned
+            .into_inner()
+            .iter()
+            .rev()
+            .find(|(h, _)| *h == hwnd)
+            .map(|(_, proc)| *proc)
+            .unwrap_or(0),
+    };
+    let result = if prev == 0 {
+        0
+    } else {
+        unsafe { CallWindowProcW(prev, hwnd, msg, wparam, lparam) }
+    };
+    if msg == WM_STYLECHANGED {
+        strip_style_now(hwnd);
+    }
+    result
+}
+
+/// The messages both procs answer identically.
+///
+/// `WM_NCCALCSIZE` with `wParam = TRUE` returns 0, i.e. "the client area is the
+/// whole window". A window with no non-client area has nowhere to put a
+/// caption, a 1 px border, a size edge or a menu bar, so none of them can be
+/// painted whatever `WS_CAPTION` / `WS_THICKFRAME` / `WS_EX_WINDOWEDGE` say at
+/// that moment. That is the difference between this and every previous attempt:
+/// `clean_window_frame` asks for the bits to be gone *once*, and tao (or
+/// Windows itself, on a DPI change or a restore) can write them back a
+/// millisecond later — the caption then reappears with nothing to catch it.
+/// Here the bits stop mattering.
+///
+/// `WM_STYLECHANGING` is the earlier of the two style messages: it arrives
+/// *before* the new style takes effect, with the proposed value writable in
+/// lParam. Stripping the caption there means the window is never captioned for
+/// even one frame, so DWM never has a caption to compose into the window's own
+/// surface — which is what the white strip reading "Kestrel" above the card
+/// was, and why repainting afterwards kept missing it.
+fn card_pre_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    if msg == WM_NCCALCSIZE && wparam != 0 {
+        return Some(0);
+    }
+    // `WM_ERASEBKGND`. A window class carries a background brush and Windows
+    // erases with it before the content paints — white, for a window whose
+    // content is a translucent card. Every `RedrawWindow`/`SWP_FRAMECHANGED` on
+    // the show path ran that erase, and the card does not cover the 18–30 px
+    // margin, so the erase stayed on screen as a band across the top of the
+    // window and flashed on every show: "白条在闪". Nothing here needs erasing —
+    // the webview paints every pixel, and the margin is meant to stay
+    // transparent — so claim the message and paint nothing.
+    if msg == 0x0014 {
+        return Some(1);
+    }
+    if msg == 0x007C && lparam != 0 {
+        // `STYLESTRUCT` is two `LONG`s, and for `GWL_EXSTYLE` Windows passes
+        // four: `{ styleOld, styleNew, exStyleOld, exStyleNew }`.
+        let fields = lparam as *mut u32;
+        unsafe {
+            let style_new = *fields.add(1);
+            let ex_new = *fields.add(3);
+            let style_clean = style_new & !(STRIP_STYLE as u32);
+            let ex_clean = ex_new & !(STRIP_EXSTYLE as u32);
+            if style_clean != style_new || ex_clean != ex_new {
+                crate::debug_log::qs_log(&format!(
+                    "frame guard: style write {hwnd:#x} {style_new:#010x}/{ex_new:#010x} \
+                     -> {style_clean:#010x}/{ex_clean:#010x}"
+                ));
+                *fields.add(1) = style_clean;
+                *fields.add(3) = ex_clean;
+            }
+        }
+        return Some(0);
+    }
+    None
+}
+
+/// Re-strip [`STRIP_STYLE`] / [`STRIP_EXSTYLE`] if anything wrote them back.
+///
+/// Cheap enough to sit on `WM_STYLECHANGED`: two `GetWindowLongW` reads and no
+/// window calls at all when the style is already clean, which is the normal
+/// case (our own strip triggers the message once more and then stops).
+fn strip_style_now(hwnd: HWND) {
+    use std::cell::Cell;
+    const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
+
+    // Our own `SetWindowLongW` comes straight back in as another
+    // `WM_STYLECHANGED`; without this the two would ping-pong.
+    thread_local! {
+        static BUSY: Cell<bool> = const { Cell::new(false) };
+    }
+    if BUSY.with(|busy| busy.replace(true)) {
+        return;
+    }
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let want = style & !STRIP_STYLE;
+        let want_ex = ex & !STRIP_EXSTYLE;
+        if want != style {
+            SetWindowLongW(hwnd, GWL_STYLE, want);
+        }
+        if want_ex != ex {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, want_ex);
+        }
+        if want != style || want_ex != ex {
+            SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            redraw_frame(hwnd);
+        }
+    }
+    BUSY.with(|busy| busy.set(false));
+}
+
+/// Put [`card_subclass_proc`] on a window, once.
+///
+/// Idempotent through a small list of hwnds rather than by asking commctrl: a
+/// second `SetWindowSubclass` with the same id would replace the first
+/// silently, which is fine, but the list also keeps the `Mutex` traffic to one
+/// `contains` per show. Called from [`clean_window_frame`], so every window that
+/// gets a frame gets the subclass with it — there is no second thing to
+/// remember.
+pub fn install_card_subclass(hwnd: HWND) {
+    /// `KS` — arbitrary, unique per window.
+    const SUBCLASS_ID: usize = 0x4B53;
+    if hwnd == 0 {
+        return;
+    }
+    static INSTALLED: Mutex<Vec<HWND>> = Mutex::new(Vec::new());
+    let mut installed = match INSTALLED.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if installed.contains(&hwnd) {
+        return;
+    }
+    unsafe {
+        crate::debug_log::qs_log(&format!("frame guard: arming {hwnd:#x}"));
+        let ok = SetWindowSubclass(hwnd, card_subclass_proc, SUBCLASS_ID, 0);
+        if ok != 0 {
+            crate::debug_log::qs_log(&format!("frame guard: subclass {hwnd:#x} armed"));
+            installed.push(hwnd);
+            return;
+        }
+        // Refused. The settings window is built on a worker thread and
+        // `SetWindowSubclass` answers FALSE there on every retry (measured:
+        // `0x70bea`, sixteen attempts, all FAILED) — and that is the window
+        // whose caption kept coming back untouched. Swap the proc instead;
+        // it needs nothing initialised on the calling thread.
+        let err = GetLastError();
+        let prev = SetWindowLongPtrW(
+            hwnd,
+            GWLP_WNDPROC,
+            card_wndproc as *const () as usize as isize,
+        );
+        if prev == 0 {
+            crate::debug_log::qs_log(&format!(
+                "frame guard: subclass {hwnd:#x} FAILED (err={err}), wndproc swap FAILED (err={})",
+                GetLastError()
+            ));
+            return;
+        }
+        match PREV_PROC.lock() {
+            Ok(mut guard) => guard.push((hwnd, prev)),
+            Err(poisoned) => poisoned.into_inner().push((hwnd, prev)),
+        }
+        // The swap clears the caption that was already on the window (it was
+        // there from creation, before any proc of ours could refuse it) and
+        // asks for the frame to be recomputed under the new proc.
+        strip_style_now(hwnd);
+        crate::debug_log::qs_log(&format!(
+            "frame guard: subclass {hwnd:#x} refused (err={err}) -> wndproc swap armed (prev={prev:#x})"
+        ));
+        installed.push(hwnd);
+    }
+}
+
+/// Non-client thickness of a live window, in physical pixels:
+/// `(left, top, right, bottom)`.
+///
+/// Zero on all four sides means the client area covers the window rect, i.e.
+/// there is no title bar and no border to see. This is the measurement a
+/// screenshot is worth replacing with: it is taken from the window itself, so
+/// it answers for the binary that is actually on screen, which style bits do
+/// not (they can carry `WS_CAPTION` while no frame has been computed since).
+pub fn nc_inset(hwnd: HWND) -> (i32, i32, i32, i32) {
+    unsafe {
+        let mut window = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let mut client = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut window) == 0 || GetClientRect(hwnd, &mut client) == 0 {
+            return (0, 0, 0, 0);
+        }
+        let mut origin = POINT { x: 0, y: 0 };
+        ClientToScreen(hwnd, &mut origin);
+        let right = origin.x + (client.right - client.left);
+        let bottom = origin.y + (client.bottom - client.top);
+        (
+            origin.x - window.left,
+            origin.y - window.top,
+            window.right - right,
+            window.bottom - bottom,
+        )
     }
 }
 
@@ -858,6 +1402,16 @@ pub fn shape_window(win: &tauri::WebviewWindow, shape: WindowShape) {
     }
 }
 
+/// The same, for a plain window handle.
+///
+/// `on_window_event` hands out `tauri::Window`, not `WebviewWindow`, and the
+/// blur handler has to clean the frame from there.
+pub fn shape_window_handle(win: &tauri::Window, shape: WindowShape) {
+    if let Ok(h) = win.hwnd() {
+        clean_window_frame(h.0 as isize, shape.round());
+    }
+}
+
 /// What the OS currently has on a window: `(style, ex_style, corner_pref)`.
 /// `corner_pref` is -1 when DWM will not answer (pre-Win 11, dead hwnd).
 pub fn frame_report(hwnd: HWND) -> (u32, u32, i32) {
@@ -890,10 +1444,26 @@ pub fn audit_window_frames(app: &tauri::AppHandle, tag: &str) {
     const WS_EX_WINDOWEDGE: u32 = 0x0000_0100;
     for (label, win) in app.webview_windows() {
         let Ok(h) = win.hwnd() else { continue };
-        let (style, ex, corner) = frame_report(h.0 as isize);
+        let hwnd = h.0 as isize;
+        let (style, ex, corner) = frame_report(hwnd);
+        let (left, top, right, bottom) = nc_inset(hwnd);
+        // A non-zero inset is the only state in which a title bar can be on
+        // screen, so it is stated as a violation instead of left for the reader
+        // to compare against zero.
+        let violation = if left == 0 && top == 0 && right == 0 && bottom == 0 {
+            ""
+        } else {
+            " VIOLATION=nc-area"
+        };
+        // `cap=` is the composed-frame delta, not the band. It is here because
+        // it is the only "what does DWM think of this window" number that was
+        // never in the log, and the band's cause is still open — see
+        // `caption_px`, which records why it must not be branched on.
+        let cap = caption_px(hwnd);
         crate::debug_log::qs_log(&format!(
             "frame audit [{tag}]: {label} style={style:#010x} ex={ex:#010x} \
-             caption={} thick={} windowedge={} corner={corner}",
+             caption={} thick={} windowedge={} corner={corner} \
+             nc={left}/{top}/{right}/{bottom} cap={cap}{violation}",
             style & WS_CAPTION != 0,
             style & WS_THICKFRAME != 0,
             ex & WS_EX_WINDOWEDGE != 0,

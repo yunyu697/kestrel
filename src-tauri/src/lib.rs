@@ -98,7 +98,11 @@ pub fn run() {
     // instance by appending the argument.
     let handoff = restart::pending();
     let successor = handoff && args.iter().any(|a| a == "--no-single-instance");
-    if !instance::acquire(successor) {
+    // `--settings`: reach the settings window without the tray icon. On a first
+    // launch it opens right after setup; on a later launch the running copy gets
+    // a message (see `instance::WM_KESTREL_SETTINGS`) and opens it there.
+    let settings_flag = args.iter().any(|a| a == "--settings");
+    if !instance::acquire(successor, settings_flag) {
         debug_log::qs_log("instance: another copy owns the session, leaving");
         return;
     }
@@ -119,7 +123,11 @@ pub fn run() {
         // either side — the clipboard, shell and relaunch paths are native.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            debug_log::qs_log("setup: begin");
+            // The version belongs in the first line of the log: every frame
+            // report below describes *this* binary, and a log that cannot say
+            // which build wrote it is how a stale process on a machine got
+            // mistaken for the build under test.
+            debug_log::qs_log(&format!("setup: begin v{}", env!("CARGO_PKG_VERSION")));
             let handle = app.handle().clone();
 
             let data_dir = handle
@@ -177,6 +185,22 @@ pub fn run() {
             // handle"), which used to abort the whole app (闪退).
             create_windows(&handle)?;
             debug_log::qs_log("setup: windows ok");
+            // Park the handle for the background watchers (the foreground hook
+            // outlives this scope).
+            ui::remember_app(&handle);
+            // `kestrel.exe --settings` opens the settings window straight away.
+            // Added for headed verification of the window's frame (the settings
+            // window used to be reachable only by clicking the tray, which made
+            // it impossible to measure without touching the mouse), and kept
+            // because it is the one way to get to settings without the tray.
+            if std::env::args().any(|a| a == "--settings") {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || ui::open_settings(&h2));
+                });
+            }
             // Tell a predecessor (privilege change) that our webviews exist, so
             // it can let go of the shared WebView2 browser process.
             if restart::arrived() {
@@ -310,6 +334,21 @@ pub fn run() {
             }
             WindowEvent::Focused(false) if window.label() == "launcher" => {
                 if let Some(state) = window.app_handle().try_state::<Arc<AppState>>() {
+                    // Deactivation is the moment Windows composes the *inactive*
+                    // frame, caption included, into the window surface. Clean
+                    // here, before any of the gates below decide whether to
+                    // hide: a window that stays on screen (or comes back) must
+                    // not carry that composed caption in its margin.
+                    crate::win::shape_window_handle(window, crate::win::WindowShape::InsetCard);
+                    if let Ok(h) = window.hwnd() {
+                        crate::win::redraw_frame(h.0 as isize);
+                        crate::win::repaint_after_present(h.0 as isize);
+                    }
+                    crate::debug_log::qs_log(&format!(
+                        "blur event: qs_active={} grace={}",
+                        state.qs_active.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::ui::in_show_grace()
+                    ));
                     // An attached Quick Switch session survives focus loss:
                     // clicking the dialog must never dismiss the box.
                     if state.qs_active.load(std::sync::atomic::Ordering::Relaxed) {
@@ -491,6 +530,19 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
             .resizable(true)
             .decorations(false)
             .transparent(true)
+            // No GDI redirection surface at all: the window's only content is
+            // the webview's DirectComposition visual. Without this, a
+            // transparent window still gets a backing surface filled with the
+            // class brush — white — and every pixel the page leaves empty shows
+            // that white: the band in the 18/22/30 px shadow margin. Documented
+            // on `transparent` as the way to avoid exactly this.
+            .no_redirection_bitmap(true)
+            // Transparent window *and* transparent webview canvas. `transparent`
+            // only tells Windows the window may be see-through; the pixels the
+            // page leaves empty are filled with the controller's background
+            // colour, which defaults to opaque white — that is the white band in
+            // the shadow margin.
+            .background_color(tauri::window::Color(0, 0, 0, 0))
             .shadow(false)
             // Not topmost at creation: one window serves two roles, and the
             // Quick Switch box must never sit in the topmost band (it belongs
@@ -605,11 +657,15 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
     // original size, which clips the right edge of the UI (the favourite
     // rows lost their toggle/路径 buttons on 1366x768 @150%).
     let (avail_w, avail_h) = crate::win::work_area_logical();
+    debug_log::qs_log(&format!(
+        "window 'settings' steps: work area {avail_w}x{avail_h}"
+    ));
     let style = {
         let state = app.state::<std::sync::Arc<AppState>>();
         let s = state.settings.read();
         s.style.clone()
     };
+    debug_log::qs_log("window 'settings' steps: style read");
     let (want_w, want_h) = settings_metrics(&style);
     let w = want_w.min(avail_w - 24.0).max(560.0) + SETTINGS_PAD_W;
     let h = want_h.min(avail_h - 24.0).max(420.0) + SETTINGS_PAD_H;
@@ -633,6 +689,8 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
                 // 8 px and everything outside the CSS arc showed the webview's
                 // white canvas as a wedge in each corner.
                 .transparent(true)
+                .no_redirection_bitmap(true)
+                .background_color(tauri::window::Color(0, 0, 0, 0))
                 .shadow(false)
                 .visible(false)
                 .skip_taskbar(false);
@@ -642,6 +700,10 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
             }
         }
         let built = b.build();
+        debug_log::qs_log(&format!(
+            "window 'settings' steps: build returned ok={}",
+            built.is_ok()
+        ));
         match built {
             Ok(win) => {
                 // The settings window is the same shape as the launcher: the
@@ -651,8 +713,21 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
                 // paints a 1 px accent border along the rect) and the default
                 // corner policy (DWM's round halo inside that empty margin) —
                 // the same two artifacts the launcher had, never applied here.
-                win::shape_window(&win, win::WindowShape::InsetCard);
-                debug_log::qs_log(&format!("window 'settings' created (attempt {attempt})"));
+                //
+                // Posted, not called: `build()` hands back a window owned by the
+                // main thread even when it was requested from here, and shaping
+                // it from this worker means sending synchronous paint and frame
+                // messages across threads. That was the hang on every open after
+                // startup — the window was built, never shown, tray and hotkey
+                // dead. `reveal_settings` shapes it again on the main thread
+                // right before showing.
+                let g = win.clone();
+                let posted = a
+                    .run_on_main_thread(move || win::shape_window(&g, win::WindowShape::InsetCard))
+                    .is_ok();
+                debug_log::qs_log(&format!(
+                    "window 'settings' created (attempt {attempt}), shaping posted={posted}"
+                ));
                 win::audit_window_frames(app, "settings created");
                 return Ok(());
             }

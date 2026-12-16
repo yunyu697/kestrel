@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.13",
+    date: "2026-12-16",
+    title: {
+      zh: "白带与标题残影一并清掉，快速切换记住刚打开的目录",
+      en: "The white band and the stray caption are gone, and quick switch remembers the folder just opened",
+      ja: "白い帯とタイトルの残像を解消し、クイック切替は開いたばかりのフォルダーを覚えます",
+      es: "La franja blanca y el resto del título desaparecen, y el cambio rápido recuerda la carpeta recién abierta",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "卡片外那条白带不再出现，标题栏也画不出来了",
+          en: "The white band around the card is gone, and no title bar can be drawn",
+          ja: "カード外の白い帯は現れず、タイトルバーも描かれません",
+          es: "La franja blanca alrededor de la tarjeta desaparece y no se puede dibujar un título",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "点托盘图标能正常打开设置窗口，不再没反应",
+          en: "Clicking the tray icon opens the settings window again instead of doing nothing",
+          ja: "トレイアイコンから設定画面が再び開き、無反応になくなりました",
+          es: "El icono de la bandeja vuelve a abrir Ajustes en lugar de quedarse sin respuesta",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换的目录列表包含刚在资源管理器里进入的目录",
+          en: "The quick-switch list now includes a folder just opened in Explorer",
+          ja: "クイック切替の一覧に、エクスプローラーで開いたばかりのフォルダーが並びます",
+          es: "La lista del cambio rápido incluye la carpeta recién abierta en el Explorador",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "从别的目录切回对话框时，目录会自动跳到位",
+          en: "Coming back to a dialog from another folder jumps to that folder again",
+          ja: "別のフォルダーからダイアログに戻ると、そのフォルダーへ自動で移動します",
+          es: "Al volver a un diálogo desde otra carpeta, salta a esa carpeta de nuevo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "面板不再持续闪烁：去掉了反复重排窗口边框的定时动作",
+          en: "The panel stops flickering: a timer that kept re-laying the window frame is gone",
+          ja: "パネルのちらつきが止みました。枠を組み直し続けるタイマーを取り除いています",
+          es: "El panel deja de parpadear: se eliminó un temporizador que rehacía el marco sin parar",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.12",
     date: "2026-12-15",
     title: {

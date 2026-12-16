@@ -7,6 +7,81 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+/// The one handle the background watchers need.
+///
+/// The foreground hook and the frame guard run on their own threads, started
+/// before any window exists. They still have to be able to hide a window or
+/// clean a frame, so the app handle is parked here once at setup instead of
+/// being threaded through `AppState` (which is read from everywhere and does
+/// not need to know about the shell).
+static APP: once_cell::sync::OnceCell<AppHandle> = once_cell::sync::OnceCell::new();
+
+pub fn remember_app(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+}
+
+fn app() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
+/// Hide the launcher when the foreground has moved to another application.
+///
+/// `WindowEvent::Focused(false)` is the primary signal and stays the primary
+/// signal, but it is an event on *our* window procedure: when activation moves
+/// in a way that never reaches it (measured on this machine — the launcher was
+/// on screen, a Qt application took the foreground, no blur event arrived, and
+/// the box stayed up), the window outlives its own focus. The foreground hook
+/// sees that move regardless of who reports it, so it is the backstop.
+pub fn hide_if_launcher_blurred(why: &str) {
+    let Some(app) = app() else { return };
+    let Some(state) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    if state.qs_active.load(Ordering::Relaxed) {
+        return; // an attached Quick Switch session owns the window
+    }
+    let Some(win) = launcher(app) else { return };
+    if !win.is_visible().unwrap_or(false) {
+        return;
+    }
+    let fg = crate::win::window::foreground();
+    if fg != 0 && same_window(fg, &win) {
+        return; // still ours (the webview host can own the foreground)
+    }
+    // The same shell bounce a blur has to tolerate: Windows hands the
+    // foreground to the desktop for a moment right after a show.
+    if shown_recently(SHELL_SETTLE_MS) {
+        if fg == 0 {
+            return;
+        }
+        let class = crate::win::class_name(fg);
+        if SHELL_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c)) {
+            return;
+        }
+    }
+    crate::debug_log::qs_log(&format!("foreground moved away ({why}) -> close_launcher"));
+    // Window calls belong on the event loop thread; the hook that calls this
+    // runs on its own.
+    let _ = app.run_on_main_thread(move || {
+        let Some(app) = self::app().cloned() else {
+            return;
+        };
+        let Some(state) = app.try_state::<Arc<AppState>>() else {
+            return;
+        };
+        let Some(win) = launcher(&app) else { return };
+        // Clean before hiding: the caption DWM composed into the surface while
+        // the window was deactivating is still in the shadow margin, and a
+        // hidden window keeps showing it on the next show otherwise.
+        crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
+        if let Ok(h) = win.hwnd() {
+            crate::win::redraw_frame(h.0 as isize);
+            crate::win::repaint_after_present(h.0 as isize);
+        }
+        close_launcher(&app, &state);
+    });
+}
+
 /// When the shared window was last shown, and how many times.
 ///
 /// The launcher is shown by a global shortcut, which is delivered while
@@ -350,8 +425,26 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
     // the visible-flag change by writing its whole style. Both calls are no-ops
     // when the style already matches.
     crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
+    // The webview's default background must be transparent, not white: the page
+    // leaves the whole shadow margin empty and those pixels composite against
+    // whatever the controller was created with. `transparent(true)` sets it
+    // once at creation; re-applying it on every show is what makes the open
+    // independent of a creation path that ended up opaque (measured: a settings
+    // window created after startup showed a white margin with the card's shadow
+    // painted on it, 252→234 over #fff).
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     let _ = win.show();
     crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
+    // Same reason as the settings window: repaint now, so nothing DWM composed
+    // while the window was hidden (its caption) is left in the shadow margin.
+    if let Ok(h) = win.hwnd() {
+        crate::win::redraw_frame(h.0 as isize);
+        crate::win::repaint_after_present(h.0 as isize);
+    }
+    // Every launcher show leaves one line: style, caption bits, corner policy
+    // and the measured non-client thickness. The thickness is what a title bar
+    // would be, so a regression is readable in the log without a screenshot.
+    crate::win::audit_window_frames(app, "launcher shown");
     crate::debug_log::qs_log_verbose("show: shown");
     let _ = win.set_focus();
     crate::debug_log::qs_log_verbose("show: focused");
@@ -654,6 +747,11 @@ pub fn hide_launcher(app: &AppHandle) {
     if let Some(win) = launcher(app) {
         let _ = app.emit("launcher://hiding", ());
         let _ = win.hide();
+        // tao answers the hide by writing the whole style back, `WS_CAPTION`
+        // included (measured `0x04CF0000`). Stripping it here means the window
+        // never sits hidden in a captioned state, which is the state DWM
+        // composes a caption into the surface from.
+        crate::win::shape_window(&win, crate::win::WindowShape::InsetCard);
     }
 }
 
@@ -839,6 +937,7 @@ pub fn open_settings(app: &AppHandle) {
     }
     let handle = app.clone();
     std::thread::spawn(move || {
+        crate::debug_log::qs_log("open_settings: worker start");
         let res = crate::ensure_settings_window(&handle);
         OPENING.store(false, std::sync::atomic::Ordering::SeqCst);
         match res {
@@ -852,12 +951,38 @@ pub fn open_settings(app: &AppHandle) {
     });
 }
 
+/// Open settings from the single-instance message window (`--settings` on a
+/// second launch). Runs on the main thread; before setup has stored the handle
+/// there is nothing to open yet, so the request is simply dropped.
+pub fn open_settings_now() {
+    if let Some(app) = app() {
+        open_settings(app);
+    }
+}
+
 fn reveal_settings(app: &AppHandle, win: &WebviewWindow) {
+    // Before showing: the webview's default background has to be transparent.
+    // `transparent(true)` sets that once, when the controller is created; the
+    // worker-thread creation of this window finishes with an opaque *white*
+    // webview background, and every pixel the page leaves empty — the whole
+    // 18/22/30 px margin the card's shadow lives in — then composites white
+    // instead of showing the desktop. Re-applying it here, on every reveal,
+    // costs one attribute write and makes the show independent of whatever the
+    // creation path ended up with.
+    let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
     let _ = win.show();
     // After `show()`, like the box: tao answers the visible-flag change by
     // writing its whole style back, caption included, so cleaning while the
     // window was still hidden is undone a millisecond later.
     crate::win::shape_window(win, crate::win::WindowShape::InsetCard);
+    // And repaint the frame: the strip is idempotent, so a window whose style is
+    // already clean issues no call at all — while the caption DWM baked into the
+    // surface while the window was hidden is still there, showing in the
+    // transparent margin above the card. This is the call that clears it.
+    if let Ok(h) = win.hwnd() {
+        crate::win::redraw_frame(h.0 as isize);
+        crate::win::repaint_after_present(h.0 as isize);
+    }
     crate::win::audit_window_frames(app, "settings shown");
     let _ = win.unminimize();
     let _ = win.set_focus();

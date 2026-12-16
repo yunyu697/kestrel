@@ -10,8 +10,9 @@
 
 use crate::state::{AppState, ExplorerRecord};
 use crate::win::{
-    class_name, EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    IsIconic, IsWindow, IsWindowEnabled, IsWindowVisible, BOOL, HWND, LPARAM, MSG, RECT,
+    class_name, EnumWindows, GetAncestor, GetForegroundWindow, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowEnabled, IsWindowVisible, BOOL, GA_ROOT,
+    HWND, LPARAM, MSG, RECT,
 };
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -32,11 +33,40 @@ static CTX: Mutex<Option<(AppHandle, Arc<AppState>)>> = Mutex::new(None);
 /// the ordering the same as the event ordering.
 static QUEUE: std::sync::OnceLock<std::sync::mpsc::Sender<HWND>> = std::sync::OnceLock::new();
 
-/// When the currently bound dialog took focus. A folder recorded *before* this
-/// point says nothing about this dialog: the user was elsewhere when they
-/// looked at it. Auto jump needs the record to be newer than the dialog, which
-/// is exactly "the user left this dialog, browsed, and came back".
-static DIALOG_SINCE: Mutex<(HWND, u64)> = Mutex::new((0, 0));
+/// When each bound dialog took focus. A folder recorded *before* this point says
+/// nothing about that dialog: the user was elsewhere when they looked at it.
+/// Auto jump needs the record to be newer than the dialog, which is exactly "the
+/// user left this dialog, browsed, and came back".
+///
+/// Per dialog, not one shared slot. With two dialogs open (an open dialog and a
+/// save dialog is the common pair) the second one used to overwrite the first
+/// one's timestamp, and returning to the first then compared the Explorer visit
+/// against the *other* dialog's takeover — either side of it is wrong, so that
+/// jump silently stopped working for the rest of the session.
+static DIALOG_SINCE: Mutex<Vec<(HWND, u64)>> = Mutex::new(Vec::new());
+
+/// Record that `hwnd` has just taken over. Its first takeover is the one that
+/// counts, so an existing entry is kept.
+fn note_dialog_since(hwnd: HWND, ts: u64) {
+    let mut m = DIALOG_SINCE.lock();
+    // HWNDs are recycled; a stale entry must not lend its timestamp to a new
+    // dialog that inherited the handle.
+    m.retain(|(h, _)| *h != hwnd && unsafe { IsWindow(*h) } != 0);
+    m.push((hwnd, ts));
+    if m.len() > 8 {
+        m.remove(0);
+    }
+}
+
+/// When `hwnd` took over, or 0 when it never did.
+fn dialog_since_of(hwnd: HWND) -> u64 {
+    DIALOG_SINCE
+        .lock()
+        .iter()
+        .find(|(h, _)| *h == hwnd)
+        .map(|(_, ts)| *ts)
+        .unwrap_or(0)
+}
 
 /// What kind of window took the foreground last time. Auto jump reads this when
 /// a dialog comes back: only a return *directly* from Explorer (or from our own
@@ -53,6 +83,15 @@ enum FgSource {
 }
 
 static LAST_FG: Mutex<FgSource> = Mutex::new(FgSource::Other);
+
+/// The Explorer window the user was last looking at.
+///
+/// Kept so the auto jump can ask the shell for that window's folder *at the
+/// moment the user returns to a dialog*, instead of trusting whatever the
+/// watcher last polled. Clicking back into a dialog within one watch tick of a
+/// folder change was otherwise enough to jump to the previous folder — the
+/// "sometimes it does not follow" report.
+static LAST_EXPLORER: Mutex<HWND> = Mutex::new(0);
 
 /// Last jump we performed. Applying a path calls `activate(dialog)`, which
 /// fires *another* foreground event for the same dialog; without this guard
@@ -110,6 +149,13 @@ pub fn start(app: AppHandle, state: Arc<AppState>) {
             }
         }
     }
+
+    // Navigation *inside* an Explorer window never reaches the foreground hook —
+    // the window is already in front, only its folder changed. Watch it
+    // separately, or the folder the user just opened is missing from the Quick
+    // Switch list and the auto-jump record still points at where they were
+    // before.
+    spawn_explorer_watch(state.clone());
 
     let (tx, rx) = std::sync::mpsc::channel::<HWND>();
     let _ = QUEUE.set(tx);
@@ -337,6 +383,9 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
     }
     let class = class_name(hwnd);
     crate::debug_log::qs_log(&format!("fg hwnd={hwnd:#x} pid={pid} class={class:?}"));
+    // Anybody else taking the foreground means the launcher no longer has the
+    // user's attention. This is the backstop for a missing window blur event.
+    crate::ui::hide_if_launcher_blurred(&class);
     // Read before any branch overwrites: the dialog's return is judged against
     // whichever window had the foreground immediately before it.
     let came_from = *LAST_FG.lock();
@@ -344,25 +393,23 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
 
     // Explorer window: remember its folder (powers history + auto jump).
     if is_explorer_class(&class) {
-        *LAST_FG.lock() = FgSource::Explorer;
-        // Win11 reports the XAML island that hosts the tab strip / navigation
-        // pane as the foreground window whenever the user clicks that part of
-        // an Explorer window. Attributing those activations to their
-        // CabinetWClass sibling matters: ignoring them meant the *first*
-        // Explorer visit produced no record at all.
-        let target = if class == "CabinetWClass" || class == "ExploreWClass" {
-            Some(hwnd)
-        } else {
-            topmost_explorer_window(pid)
-        };
-        let Some(target) = target else {
+        // Resolve the real window before anything is recorded. Win11 reports the
+        // XAML island that hosts the tab strip / navigation pane as the
+        // foreground window whenever the user clicks that part of an Explorer
+        // window — but the shell's own surfaces (Start menu, tray flyouts) use
+        // the same class. Only an island whose *root* is an Explorer window is a
+        // browse trip; treating a flyout as one recorded whatever Explorer window
+        // happened to exist and made the dialog jump on a Start-menu click.
+        let Some(win) = explorer_window_of(hwnd, &class) else {
             crate::debug_log::qs_log(&format!(
-                "explorer island {hwnd:#x}: no CabinetWClass sibling for pid {pid}"
+                "explorer island {hwnd:#x}: root is not an Explorer window, ignored"
             ));
             return;
         };
-        match explorer_location(target) {
-            Some((_, path)) => {
+        *LAST_FG.lock() = FgSource::Explorer;
+        *LAST_EXPLORER.lock() = win;
+        match explorer_folder_for(win) {
+            Some(path) => {
                 // Libraries, search results and shell: folders resolve to a
                 // .library-ms / .search-ms pseudo path. Writing one of those
                 // into a dialog navigates nowhere, so the jump looked broken.
@@ -557,7 +604,7 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
         // Remember when this dialog took over: auto jump only accepts a folder
         // the user looked at *after* this moment (see `maybe_auto_jump`).
         if !already || action == AttachAction::Retarget {
-            *DIALOG_SINCE.lock() = (hwnd, now_ms());
+            note_dialog_since(hwnd, now_ms());
         }
         // Only a *new* dialog contributes its folder to the history. Reading
         // it on every focus change rewrote the JSON file and shuffled the
@@ -782,46 +829,122 @@ fn is_explorer_class(class: &str) -> bool {
         || class.starts_with("XamlExplorerHostIslandWindow")
 }
 
-static SCAN_PID: AtomicU32 = AtomicU32::new(0);
-static SCAN_HIT: AtomicIsize = AtomicIsize::new(0);
-
-extern "system" fn scan_explorer_cb(hwnd: HWND, _l: LPARAM) -> BOOL {
-    if SCAN_HIT.load(Ordering::Relaxed) != 0 {
-        return 0; // already found: stop
-    }
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-    if pid != SCAN_PID.load(Ordering::Relaxed) {
-        return 1;
-    }
-    if class_name(hwnd) != "CabinetWClass" {
-        return 1;
-    }
-    if unsafe { IsWindowVisible(hwnd) } == 0 {
-        return 1;
-    }
-    SCAN_HIT.store(hwnd, Ordering::Relaxed);
-    0 // stop enumerating
-}
-
-/// Topmost visible Explorer window belonging to `pid`.
+/// The Explorer window `hwnd` belongs to.
 ///
-/// EnumWindows walks in z-order, so the first match is the one the user is
-/// actually looking at.
-fn topmost_explorer_window(pid: u32) -> Option<HWND> {
-    if pid == 0 {
+/// `CabinetWClass` / `ExploreWClass` are it. Everything else that
+/// `is_explorer_class` accepts is a XAML island, and an island only belongs to
+/// an Explorer window when its root is one: the shell's Start menu and tray
+/// flyouts use the same class, with the desktop or the tray as root.
+///
+/// Resolving the root instead of searching for a `CabinetWClass` sibling of the
+/// same process matters twice over. The old sibling search failed outright on
+/// this machine (`explorer island 0x6305fc: no CabinetWClass sibling` — with a
+/// CabinetWClass *present* in that process), so those clicks recorded no folder
+/// at all; and when it did match, it recorded a window the user was not looking
+/// at.
+fn explorer_window_of(hwnd: HWND, class: &str) -> Option<HWND> {
+    if matches!(class, "CabinetWClass" | "ExploreWClass") {
+        return Some(hwnd);
+    }
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    if root == 0 || root == hwnd {
         return None;
     }
-    SCAN_PID.store(pid, Ordering::Relaxed);
-    SCAN_HIT.store(0, Ordering::Relaxed);
-    unsafe { EnumWindows(scan_explorer_cb, 0) };
-    let hit = SCAN_HIT.load(Ordering::Relaxed);
-    if hit != 0 {
-        Some(hit)
-    } else {
-        None
+    match class_name(root).as_str() {
+        "CabinetWClass" | "ExploreWClass" => Some(root),
+        _ => None,
     }
 }
+
+/// Follow navigation inside the Explorer window that is already in front.
+///
+/// `EVENT_SYSTEM_FOREGROUND` fires when a window is *activated*, never when the
+/// folder inside it changes. Every navigation past that point — the address bar,
+/// a double click, back / forward, a tab switch — therefore reached neither the
+/// Quick Switch history (the folder the user had just opened was simply absent
+/// from the list) nor `state.explorer_path` (the record still named the folder
+/// from before the trip, or had already been spent by an earlier jump, which is
+/// why the auto jump "sometimes" did nothing).
+///
+/// The poll is cheap and does nothing while another app is in front: one
+/// `GetForegroundWindow` plus one class read per tick, and a single shell
+/// round trip only while an Explorer window owns the foreground.
+fn spawn_explorer_watch(state: Arc<AppState>) {
+    crate::supervise_forever("kestrel-explorer-watch", move || {
+        crate::debug_log::qs_log(&format!(
+            "explorer watch: armed, {}ms tick",
+            EXPLORER_WATCH_MS
+        ));
+        // Remembered so an unchanged folder costs one comparison, not a JSON
+        // rewrite: the shell reports the same path on every tick otherwise.
+        let mut last = String::new();
+        // Consecutive failed lookups. One line per stretch, not one per tick:
+        // a window whose shell view never answers is worth a single report.
+        let mut misses = 0u32;
+        loop {
+            std::thread::sleep(Duration::from_millis(EXPLORER_WATCH_MS));
+            let fg = window::foreground();
+            if fg == 0 {
+                continue;
+            }
+            // Real Explorer windows only. An island in front is the Start menu or
+            // a flyout as often as it is a tab strip, and the poller has no
+            // "came back from here" intent to weigh — recording from a flyout
+            // would be pure noise.
+            let class = class_name(fg);
+            crate::debug_log::qs_log_verbose(&format!(
+                "explorer watch: fg={fg:#x} class={class:?}"
+            ));
+            if !matches!(class.as_str(), "CabinetWClass" | "ExploreWClass") {
+                misses = 0;
+                continue;
+            }
+            let Some(path) = explorer_folder_for(fg) else {
+                misses += 1;
+                if misses == 6 {
+                    crate::debug_log::qs_log(&format!(
+                        "explorer watch: no location for {fg:#x} ({class}) after {misses} ticks"
+                    ));
+                }
+                continue;
+            };
+            misses = 0;
+            *LAST_EXPLORER.lock() = fg;
+            if path.eq_ignore_ascii_case(&last) {
+                continue;
+            }
+            last = path.clone();
+            if !std::path::Path::new(&path).is_dir() {
+                // Libraries and search results: unusable in a dialog, and not a
+                // place the user can be returned to.
+                continue;
+            }
+            let already = state
+                .explorer_path
+                .lock()
+                .as_ref()
+                .map(|r| r.path.eq_ignore_ascii_case(&path))
+                .unwrap_or(false);
+            if already {
+                continue;
+            }
+            *state.explorer_path.lock() = Some(ExplorerRecord {
+                path: path.clone(),
+                at: now_ms(),
+                ours: false,
+            });
+            crate::debug_log::qs_log(&format!("explorer nav: {path}"));
+            state.push_qs_dir(path);
+        }
+    });
+}
+
+/// How often the Explorer window in front is asked where it is. 300 ms keeps a
+/// folder change inside the gap between a double click and clicking back into a
+/// dialog, and costs nothing while another window is in front. The auto jump
+/// does not depend on this rate at all — it reads the folder directly when the
+/// user comes back (see `maybe_auto_jump`); this is what fills the history.
+const EXPLORER_WATCH_MS: u64 = 300;
 
 /// Whether coming back to a dialog from `src` counts as a shell round trip.
 ///
@@ -865,19 +988,35 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
             return;
         }
     }
-    let since = {
-        let g = *DIALOG_SINCE.lock();
-        if g.0 == dialog {
-            g.1
-        } else {
-            0
+    let since = dialog_since_of(dialog);
+    // Ask the shell where the Explorer window stands *now*, whenever that is
+    // where the user came back from. The watcher polls on its own clock, so
+    // clicking back into the dialog within one tick of a folder change used to
+    // pair the dialog with the folder before it — the "sometimes it does not
+    // follow" report. A direct read has no such gap, and it also covers a
+    // navigation no tick ever saw (a drag-and-drop, a slow network view).
+    let fresh = if came_from == FgSource::Explorer {
+        let h = *LAST_EXPLORER.lock();
+        match unsafe { IsWindow(h) } {
+            0 => None,
+            _ => explorer_folder_for(h).filter(|p| std::path::Path::new(p).is_dir()),
         }
+    } else {
+        None
     };
     // Peek, then decide, then consume. Taking the record up front burned it on
     // jumps that had nothing to do (most often "you are already there"), which
     // is why the feature looked random: the visit was spent, so the trip that
     // mattered found no record.
-    let record = state.explorer_path.lock().clone();
+    let record = match fresh {
+        Some(path) => Some(ExplorerRecord {
+            path,
+            // Recorded now, so it is by construction newer than the dialog.
+            at: now_ms(),
+            ours: false,
+        }),
+        None => state.explorer_path.lock().clone(),
+    };
     let Some(rec) = record else {
         crate::debug_log::qs_log("auto-jump skipped: no explorer record");
         // Worth a word only when Explorer really was in front: the user made
@@ -985,6 +1124,34 @@ pub fn note_explorer_target(state: &Arc<AppState>, path: &str) {
 
 /// Active folder of an Explorer window, via IShellWindows / IWebBrowser2.
 fn explorer_location(target: HWND) -> Option<(isize, String)> {
+    shell_location(0, target)
+}
+
+/// Active folder of *any* shell view owned by `pid`, newest first.
+///
+/// The fallback for a window the shell does not report under the handle we have:
+/// Win11 hosts the tab strip and the navigation pane in their own windows, so an
+/// exact-handle lookup on one of those finds no document at all.
+fn explorer_location_by_pid(pid: u32) -> Option<(isize, String)> {
+    shell_location(pid, 0)
+}
+
+/// The folder a window is showing.
+///
+/// Exact handle first, process second. Both are reads of the shell's own view;
+/// neither guesses a path.
+fn explorer_folder_for(win: HWND) -> Option<String> {
+    if let Some((_, path)) = explorer_location(win) {
+        return Some(path);
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(win, &mut pid) };
+    explorer_location_by_pid(pid).map(|(_, path)| path)
+}
+
+/// One walk of `IShellWindows`: `target` matches an exact window handle, `pid`
+/// matches any window of that process. Exactly one of them is non-zero.
+fn shell_location(pid: u32, target: HWND) -> Option<(isize, String)> {
     use windows::core::Interface;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER,
@@ -1030,7 +1197,14 @@ fn explorer_location(target: HWND) -> Option<(isize, String)> {
                 };
                 let Ok(h) = wb.HWND() else { continue };
                 let hwnd = h.0;
-                if hwnd != target {
+                let matches = if target != 0 {
+                    hwnd == target
+                } else {
+                    let mut owner = 0u32;
+                    GetWindowThreadProcessId(hwnd, &mut owner);
+                    owner == pid
+                };
+                if !matches {
                     continue;
                 }
                 let url = wb.LocationURL().map(|s| s.to_string()).unwrap_or_default();
@@ -1044,7 +1218,7 @@ fn explorer_location(target: HWND) -> Option<(isize, String)> {
             // searched so a lookup that never reaches the target is visible in
             // the log instead of being blamed on timing.
             crate::debug_log::qs_log_verbose(&format!(
-                "explorer location: {n} shell windows searched, no match for {target:#x}"
+                "explorer location: {n} shell windows searched, no match for hwnd {target:#x} pid {pid}"
             ));
             None
         })();
@@ -1428,7 +1602,12 @@ fn end_session(app: &AppHandle, state: &Arc<AppState>) {
         crate::win::restore_window_border(d);
     }
     *state.dialog.lock() = None;
-    *DIALOG_SINCE.lock() = (0, 0);
+    // Only the departed dialog's takeover is forgotten, never a live one's: the
+    // timestamps are per dialog now, and the pointer above only names the one
+    // this session was serving.
+    DIALOG_SINCE
+        .lock()
+        .retain(|(h, _)| unsafe { IsWindow(*h) } != 0);
     // An Explorer folder browsed for a dialog that is now gone has no target
     // left, and auto jump would otherwise pair it with the next dialog that
     // takes focus — a different question the user never answered.

@@ -34,6 +34,12 @@ const WINDOW_NAME: &str = "KestrelSingleInstance";
 /// Posted by a second launch: claims the instance and asks it to show.
 const WM_KESTREL_SHOW: u32 = WM_APP + 1;
 
+/// Posted by a second launch that carried `--settings`: open settings directly.
+/// Same "already running, do the thing" behaviour as the show message, so the
+/// window can be reached by starting the exe again instead of by clicking the
+/// tray icon.
+const WM_KESTREL_SETTINGS: u32 = WM_APP + 2;
+
 // WM_APP + 1 .. 0xBFFF is the range reserved for applications; below 0x8000
 // would collide with a real Windows message. Checked at compile time because
 // the value is a constant — a test for it could only ever pass.
@@ -55,7 +61,7 @@ static PENDING_SHOW: AtomicBool = AtomicBool::new(false);
 /// Returns `false` when another copy owns it; the caller must then leave
 /// without touching any UI. `successor` marks the elevated (or de-elevated)
 /// hand-off, whose predecessor is still holding the mutex while it starts.
-pub fn acquire(successor: bool) -> bool {
+pub fn acquire(successor: bool, settings: bool) -> bool {
     let name = wide(MUTEX_NAME);
     // bInitialOwner = TRUE: the winner owns it from the moment of creation, so
     // two launches cannot both see "not taken" and both proceed.
@@ -68,7 +74,11 @@ pub fn acquire(successor: bool) -> bool {
     }
     let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     if taken && !successor {
-        request_show();
+        request(if settings {
+            WM_KESTREL_SETTINGS
+        } else {
+            WM_KESTREL_SHOW
+        });
         return false;
     }
     // The handle is deliberately leaked: the OS drops it when the process
@@ -95,7 +105,7 @@ pub fn take_pending_show() -> bool {
 /// A second launch used to be silent — the app was already in the tray and the
 /// double-click appeared to do nothing. Sending the request makes it behave
 /// like the icon does.
-fn request_show() {
+fn request(cmd: u32) {
     let class = wide(CLASS_NAME);
     let title = wide(WINDOW_NAME);
     let deadline = Instant::now() + Duration::from_millis(FIND_TIMEOUT_MS);
@@ -107,7 +117,7 @@ fn request_show() {
             unsafe {
                 SendMessageTimeoutW(
                     hwnd,
-                    WM_KESTREL_SHOW,
+                    cmd,
                     0,
                     0,
                     SMTO_ABORTIFHUNG,
@@ -180,6 +190,10 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
         // Runs on the main thread inside Tauri's own message loop, which is
         // where every other UI event is handled — safe to touch the window.
         show_now();
+        return 0;
+    }
+    if msg == WM_KESTREL_SETTINGS {
+        crate::ui::open_settings_now();
         return 0;
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
