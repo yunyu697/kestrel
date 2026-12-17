@@ -246,6 +246,12 @@ pub struct DialogShape {
     /// The combo that holds the file name: `ComboBoxEx32` on the common
     /// dialog, a plain `ComboBox` in the Save dialog's variant.
     pub has_name_combo: bool,
+    /// The shell's own folder picker. `SHBrowseForFolder` with
+    /// `BIF_NEWDIALOGSTYLE` hosts its namespace tree in a
+    /// `SHBrowseForFolder ShellNameSpace Control` — a window class only
+    /// shell32 creates, which is the one marker that cannot be faked by an
+    /// app dialog that merely shows a tree.
+    pub has_shell_namespace: bool,
     /// The shell view that lists the files: `SHELLDLL_DefView` (classic) or
     /// `DUIViewWndClassName` (DirectUI hosted).
     pub has_shell_view: bool,
@@ -281,6 +287,8 @@ impl DialogShape {
         } else if class.eq_ignore_ascii_case("Edit") {
             self.has_edit = true;
             self.edits += 1;
+        } else if class.eq_ignore_ascii_case("SHBrowseForFolder ShellNameSpace Control") {
+            self.has_shell_namespace = true;
         } else if class.eq_ignore_ascii_case("SHELLDLL_DefView")
             || class.eq_ignore_ascii_case("DUIViewWndClassName")
         {
@@ -312,6 +320,21 @@ impl DialogShape {
     /// dialog.
     pub fn is_file_dialog(&self) -> bool {
         self.has_name_combo && self.has_shell_view
+    }
+
+    /// The shell's own folder picker (`SHBrowseForFolder`, new style).
+    ///
+    /// This is the dialog Acrobat puts up for "extract to…": a namespace tree
+    /// under `SHBrowseForFolder ShellNameSpace Control`, a `文件夹(&F):` label,
+    /// one plain `Edit` and Make-New-Folder / OK / Cancel. Both older rules
+    /// missed it — it is no file dialog (no shell item view, no name combo) and
+    /// no app folder dialog either (its field is a bare `Edit`, not an editable
+    /// combo), so it fell all the way through to "no writable folder field".
+    ///
+    /// The marker is a class shell32 creates and nothing else does, so this
+    /// needs no title guessing and no text reads.
+    pub fn is_shell_folder_picker(&self) -> bool {
+        self.has_shell_namespace
     }
 
     /// A dialog that chooses a **folder** without hosting the shell's item
@@ -586,6 +609,12 @@ fn qs_decision(f: &DialogFacts) -> QsDecision {
     if f.shape.is_file_dialog() {
         return Attach("shell file dialog");
     }
+    // 1b. The shell's own folder picker. Same standing as rule 1: it is a
+    //     system dialog that asks one question — which folder — and the only
+    //     thing that identifies it is a class shell32 creates.
+    if f.shape.is_shell_folder_picker() {
+        return Attach("shell folder picker");
+    }
     // 2. A wizard is never a folder picker, whatever it happens to display.
     if is_setup_or_uninstall(f) {
         return Skip("installer / uninstaller / wizard");
@@ -757,7 +786,7 @@ pub fn is_manual_quick_switch_target(hwnd: HWND) -> bool {
     if is_setup_or_uninstall(&facts) || facts.shape.is_form() || facts.saw_url {
         return false;
     }
-    facts.has_folder_edit || facts.shape.is_folder_dialog()
+    facts.has_folder_edit || facts.shape.is_folder_dialog() || facts.shape.is_shell_folder_picker()
 }
 
 /// The text field of an app dialog that holds a folder path.
@@ -864,6 +893,28 @@ fn dialog_shape(hwnd: HWND) -> Option<DialogShape> {
     Some(shape)
 }
 
+/// The first writable `Edit` that is a *direct* child of the dialog.
+///
+/// The shell's folder picker keeps its "Folder:" field right there, one level
+/// down from the `#32770`. A search that goes deep finds the address band
+/// inside the rebar first, and that band navigates the view instead of
+/// answering the question the dialog is asking.
+fn direct_child_edit(hwnd: HWND) -> Option<HWND> {
+    const GWL_STYLE: i32 = -16;
+    const ES_READONLY: isize = 0x0800;
+
+    let mut child = unsafe { GetWindow(hwnd, GW_CHILD) };
+    while child != 0 {
+        if class_name(child).eq_ignore_ascii_case("Edit")
+            && unsafe { GetWindowLongPtrW(child, GWL_STYLE) } & ES_READONLY == 0
+        {
+            return Some(child);
+        }
+        child = unsafe { GetWindow(child, GW_HWNDNEXT) };
+    }
+    None
+}
+
 /// The text field that holds a path, if any.
 ///
 /// On a shell dialog that is the "File name" box; on an app's own folder
@@ -874,6 +925,17 @@ pub fn dialog_edit(hwnd: HWND) -> Option<HWND> {
     // is already on screen must still be able to reach its path field.
     if !is_manual_quick_switch_target(hwnd) {
         return None;
+    }
+    // The shell's folder pickers keep their "Folder:" field as a plain `Edit`
+    // that is a direct child of the dialog. Ask for that one first: the combo
+    // search below would otherwise find the address band, which navigates
+    // instead of answering "which folder".
+    if let Some(shape) = dialog_shape(hwnd) {
+        if shape.is_shell_folder_picker() {
+            if let Some(edit) = direct_child_edit(hwnd) {
+                return Some(edit);
+            }
+        }
     }
     // Prefer an Edit nested in a ComboBox (that is the filename field).
     if let Some(combo) = find_child_deep(hwnd, "ComboBox") {
@@ -1392,6 +1454,12 @@ pub fn apply_folder(dialog: HWND, path: &str) -> bool {
     if shape.is_file_dialog() {
         return navigate_to_folder(dialog, path);
     }
+    if shape.is_shell_folder_picker() {
+        // The "文件夹:" field takes a whole path and the dialog resolves it on
+        // OK. The tree next to it is the shell's namespace control: it is
+        // driven by display names, not by paths, so the field is the way in.
+        return fill_path_field(dialog, path);
+    }
     if shape.is_folder_dialog() {
         if super::tree::select_folder(dialog, path) {
             activate(dialog);
@@ -1834,6 +1902,25 @@ mod tests {
     /// SHBrowseForFolder's tree picker: no shell view, no file name combo.
     const FOLDER_PICKER: &[&str] = &["Button", "Static", "Static", "SysTreeView32"];
 
+    /// `SHBrowseForFolder` with `BIF_NEWDIALOGSTYLE`: the "浏览文件夹" dialog
+    /// Acrobat puts up behind "提取". Captured live on 2026-12-17 — a namespace
+    /// control wrapping the tree, a `文件夹(&F):` label, one bare `Edit`, the
+    /// Make-New-Folder button, OK and Cancel.
+    const SHELL_FOLDER_PICKER: &[&str] = &[
+        "Static",
+        "Static",
+        "SHBrowseForFolder ShellNameSpace Control",
+        "Static",
+        "SysTreeView32",
+        "Static",
+        "Edit",
+        "Static",
+        "Button",
+        "Button",
+        "Button",
+        "ScrollBar",
+    ];
+
     /// `IFileOpenDialog` with `FOS_PICKFOLDERS` (the "choose a folder" dialog
     /// Windows shows today). Captured with tools/probe-dialogs.rs — it is a
     /// full shell dialog, so the file-dialog rule already covered it.
@@ -1951,8 +2038,162 @@ mod tests {
     }
 
     #[test]
+    fn recognises_the_shell_folder_picker() {
+        // The dialog Acrobat/Office show for "extract to…". It is no file
+        // dialog (no name combo, no shell item view) and no app folder dialog
+        // either (its field is a bare Edit), which is why it used to fall
+        // through every rule and get no Quick Switch at all.
+        let s = shape_of(SHELL_FOLDER_PICKER);
+        assert!(s.has_shell_namespace && s.has_tree_view);
+        assert!(!s.is_file_dialog(), "no name combo, no shell item view");
+        assert!(!s.is_folder_dialog(), "its field is a bare Edit");
+        assert!(s.is_shell_folder_picker());
+    }
+
+    #[test]
+    fn the_shell_folder_picker_attaches_whatever_its_field_holds() {
+        // The field shows the *display name* of the folder being browsed, never
+        // an absolute path, so the path test that guards app dialogs can never
+        // pass here. The class marker is what decides.
+        let mut f = facts(
+            "Acrobat.exe",
+            "浏览文件夹",
+            &["新建文件夹(&M)", "确定", "取消"],
+        );
+        f.has_folder_edit = false;
+        f.shape.has_tree_view = true;
+        f.shape.has_shell_namespace = true;
+        assert!(matches!(
+            qs_decision(&f),
+            QsDecision::Attach("shell folder picker")
+        ));
+    }
+
+    #[test]
+    fn a_field_and_a_tree_are_not_enough_on_their_own() {
+        // `SHBrowseForFolder` + `BIF_EDITBOX` without the new style is exactly
+        // one edit plus one tree — and so is WinRAR's "archive name" box, which
+        // must never be written into. Without the namespace control there is
+        // no structural way to tell them apart, so this shape is left out and
+        // only a real path in the field carries it (rule 5).
+        let mut f = facts("oldtool.exe", "浏览文件夹", &["确定", "取消"]);
+        f.has_folder_edit = false;
+        f.shape.has_tree_view = true;
+        assert!(matches!(qs_decision(&f), QsDecision::Skip(_)));
+
+        // The same dialog with a real path in the field is the 7-Zip case.
+        let mut g = facts("7zFM.exe", "解压到", &["确定", "取消"]);
+        g.shape.has_tree_view = true;
+        assert!(matches!(qs_decision(&g), QsDecision::Attach(_)));
+    }
+
+    /// Ask the shell for its own folder picker and let the real window go
+    /// through the whole pipeline. Ignored by default: it puts a modal dialog
+    /// on the desktop. Run it with
+    /// `cargo test --lib -- --ignored recognises_a_live_shell_folder_picker`.
+    #[test]
+    #[ignore = "puts the real shell folder picker on screen"]
+    fn recognises_a_live_shell_folder_picker() {
+        use std::sync::atomic::{AtomicIsize, Ordering};
+
+        const BIF_RETURNONLYFSDIRS: u32 = 0x0000_0001;
+        const BIF_NEWDIALOGSTYLE: u32 = 0x0000_0040;
+        const WM_CLOSE: u32 = 0x0010;
+        type CVoid = std::ffi::c_void;
+
+        #[repr(C)]
+        struct BrowseInfo {
+            owner: isize,
+            root: *mut CVoid,
+            display: *mut u16,
+            title: *const u16,
+            flags: u32,
+            callback: isize,
+            lparam: isize,
+            image: i32,
+        }
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHBrowseForFolderW(info: *mut BrowseInfo) -> *mut CVoid;
+        }
+
+        static FOUND: AtomicIsize = AtomicIsize::new(0);
+
+        extern "system" fn note_picker(hwnd: HWND, _: LPARAM) -> BOOL {
+            if super::scan_dialog_children(hwnd).has_shell_namespace {
+                FOUND.store(hwnd, Ordering::SeqCst);
+                return 0;
+            }
+            1
+        }
+
+        let title: Vec<u16> = "解压到\0".encode_utf16().collect();
+        let picker = std::thread::spawn(move || {
+            let mut display = [0u16; 512];
+            let mut info = BrowseInfo {
+                owner: 0,
+                root: std::ptr::null_mut(),
+                display: display.as_mut_ptr(),
+                title: title.as_ptr(),
+                flags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+                callback: 0,
+                lparam: 0,
+                image: 0,
+            };
+            // Null means the dialog was cancelled, which is what closing it does.
+            unsafe { SHBrowseForFolderW(&mut info).is_null() }
+        });
+
+        let mut hwnd = 0;
+        for _ in 0..60 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            unsafe { EnumWindows(note_picker, 0) };
+            hwnd = FOUND.load(Ordering::SeqCst);
+            if hwnd != 0 {
+                break;
+            }
+        }
+        assert_ne!(hwnd, 0, "the shell never put its folder picker up");
+
+        let shape = super::scan_dialog_children(hwnd);
+        assert!(shape.has_shell_namespace, "live shape: {shape:?}");
+        assert!(
+            super::is_quick_switch_target(hwnd),
+            "the live picker is not a target: {shape:?}"
+        );
+        let edit = super::dialog_edit(hwnd).expect("no folder field on the live picker");
+        assert_eq!(
+            super::class_name(edit).to_ascii_lowercase(),
+            "edit",
+            "the field handed out is not a text box"
+        );
+
+        // The quick switch must be able to deliver a folder into it, not just
+        // attach to it.
+        let target = "C:\\Windows\\System32";
+        assert!(
+            super::apply_folder(hwnd, target),
+            "the live picker refused the folder"
+        );
+        assert_eq!(
+            super::get_text(super::dialog_edit(hwnd).expect("the field disappeared")),
+            target,
+            "the live picker did not take the path"
+        );
+
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        assert!(
+            picker.join().expect("the picker thread panicked"),
+            "closing the picker should cancel it"
+        );
+    }
+
+    #[test]
     fn rejects_the_folder_picker() {
         // The legacy SHBrowseForFolder tree has nothing to put a path into:
+        // no combo, no address bar, and its selection is not readable. The
+        // Quick Switch has no business attaching to it.
         // no combo, no address bar, and its selection is not readable. The
         // Quick Switch has no business attaching to it.
         let s = shape_of(FOLDER_PICKER);
