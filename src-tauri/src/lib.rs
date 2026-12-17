@@ -1,6 +1,7 @@
 //! Kestrel — instant file search and launcher.
 
 mod apps;
+mod autostart;
 mod calc;
 mod clipboard;
 mod commands;
@@ -227,8 +228,31 @@ pub fn run() {
 
             commands::settings::apply_side_effects(&handle, &state);
             debug_log::qs_log("setup: side effects ok");
-            ui::setup_tray(&handle)?;
-            debug_log::qs_log("setup: tray ok");
+            // A tray icon can be refused during sign-in (Explorer not ready
+            // yet). This used to be a `?`: the whole app exited, the watchdog
+            // restarted it, and the next attempt hit the same wall — a 3 s
+            // restart storm, with no sign-in launch to speak of.
+            if let Err(e) = ui::setup_tray(&handle) {
+                debug_log::qs_log(&format!(
+                    "setup: tray FAILED ({e}) — retrying in the background"
+                ));
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    for attempt in 1..=12 {
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        if h.tray_by_id("main").is_some() {
+                            return;
+                        }
+                        if ui::setup_tray(&h).is_ok() {
+                            debug_log::qs_log(&format!("setup: tray ok on retry {attempt}"));
+                            return;
+                        }
+                    }
+                    debug_log::qs_log("setup: tray still unavailable after retries");
+                });
+            } else {
+                debug_log::qs_log("setup: tray ok");
+            }
             hotkeys::install_hook(handle.clone(), state.clone());
             debug_log::qs_log("setup: hotkeys ok");
             win::monitor::start(handle.clone(), state.clone());

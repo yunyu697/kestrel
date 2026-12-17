@@ -162,6 +162,15 @@ pub fn read_string(root: Root, sub: &str, name: &str) -> Option<String> {
     }
 }
 
+/// One value's raw bytes, whatever its type. `StartupApproved` keeps a binary
+/// marker (first byte even = enabled), so it cannot go through `read_string`.
+pub fn read_raw(root: Root, sub: &str, name: &str) -> Option<Vec<u8>> {
+    let key = open(root, sub, KEY_QUERY_VALUE)?;
+    let raw = query_raw(key, name);
+    unsafe { RegCloseKey(key) };
+    raw
+}
+
 /// Every value in a key as (name, string), skipping non-string types.
 ///
 /// `Shell Folders` stores the names the shell understands ("Startup",
@@ -206,8 +215,8 @@ pub fn values(root: Root, sub: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Create (or open) a key and set one string value in it.
-pub fn write_string(root: Root, sub: &str, name: &str, value: &str) -> bool {
+/// Create (or open) a key for writing.
+fn create(root: Root, sub: &str, sam: u32) -> Option<HKEY> {
     let sub_w = wide(sub);
     let mut key: HKEY = 0;
     let mut disposition: u32 = 0;
@@ -218,15 +227,24 @@ pub fn write_string(root: Root, sub: &str, name: &str, value: &str) -> bool {
             0,
             ptr::null(),
             0,
-            KEY_WRITE | KEY_QUERY_VALUE,
+            sam,
             ptr::null(),
             &mut key,
             &mut disposition,
         )
     };
-    if rc != 0 || key == 0 {
-        return false;
+    if rc == 0 && key != 0 {
+        Some(key)
+    } else {
+        None
     }
+}
+
+/// Create (or open) a key and set one string value in it.
+pub fn write_string(root: Root, sub: &str, name: &str, value: &str) -> bool {
+    let Some(key) = create(root, sub, KEY_WRITE | KEY_QUERY_VALUE) else {
+        return false;
+    };
     let name_w = wide(name);
     // The length includes the terminator, exactly as the shell stores it.
     let data: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
@@ -239,6 +257,28 @@ pub fn write_string(root: Root, sub: &str, name: &str, value: &str) -> bool {
             REG_SZ,
             data.as_ptr() as *const u8,
             bytes as u32,
+        )
+    };
+    unsafe { RegCloseKey(key) };
+    rc == 0
+}
+
+const REG_BINARY: u32 = 3;
+
+/// Create (or open) a key and set one binary value in it.
+pub fn write_bytes(root: Root, sub: &str, name: &str, value: &[u8]) -> bool {
+    let Some(key) = create(root, sub, KEY_WRITE | KEY_QUERY_VALUE) else {
+        return false;
+    };
+    let name_w = wide(name);
+    let rc = unsafe {
+        RegSetValueExW(
+            key,
+            name_w.as_ptr(),
+            0,
+            REG_BINARY,
+            value.as_ptr(),
+            value.len() as u32,
         )
     };
     unsafe { RegCloseKey(key) };

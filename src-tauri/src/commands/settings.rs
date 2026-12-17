@@ -5,7 +5,6 @@ use crate::model::{AppEntry, BuildInfo, ClipboardItem, Settings};
 use crate::state::AppState;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, Arc<AppState>>) -> Settings {
@@ -28,13 +27,11 @@ pub fn apply_side_effects(app: &AppHandle, state: &Arc<AppState>) {
         crate::hotkeys::release_toggle_shortcut(app);
     }
 
-    let autolaunch = app.autolaunch();
-    let enabled = autolaunch.is_enabled().unwrap_or(false);
-    if s.launch_at_startup && !enabled {
-        let _ = autolaunch.enable();
-    } else if !s.launch_at_startup && enabled {
-        let _ = autolaunch.disable();
-    }
+    // Sign-in: an installed copy owns the entry and repairs it; a portable copy
+    // leaves it alone. `reconcile` reads the registry back and logs the truth,
+    // which is what the old `let _ = autolaunch.enable()` never did.
+    let line = crate::autostart::reconcile(app, s.launch_at_startup);
+    crate::debug_log::qs_log(&line);
 }
 
 /// The built-in exclusions, grouped and resolved for display.
@@ -65,6 +62,15 @@ pub fn save_settings(
     // able to drop them or clear their enabled flag.
     crate::model::normalize_favorites(&mut settings.favorites);
     crate::model::ensure_fixed_favorites(&mut settings.favorites, &settings.language);
+    // Turning sign-in on is an explicit request, so it also has to clear the
+    // "disabled" marker Windows keeps in StartupApproved — otherwise the entry
+    // exists, the switch reads on, and Explorer still refuses to run it.
+    if settings.launch_at_startup
+        && !state.settings.read().launch_at_startup
+        && crate::autostart::unblock()
+    {
+        crate::debug_log::qs_log("autostart: cleared the StartupApproved block");
+    }
     *state.settings.write() = settings.clone();
     state.save_settings();
     apply_side_effects(&app, state.inner());
