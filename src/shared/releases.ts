@@ -27,6 +27,75 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.15",
+    date: "2026-12-17",
+    title: {
+      zh: "开机启动按系统真实状态对账",
+      en: "Launch at sign-in is reconciled against what the system really has",
+      ja: "サインイン時の起動設定を OS の実際の状態と突き合わせます",
+      es: "El arranque al iniciar sesión se contrasta con lo que el sistema tiene de verdad",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "勾了开机启动却没启动时，按注册表真实状态自动修复",
+          en: "When the sign-in launch stops working, the entry is repaired from the real registry state",
+          ja: "サインイン時の起動が効かないとき、レジストリの実際の状態から自動で修復します",
+          es: "Si el arranque al iniciar sesión deja de funcionar, la entrada se repara según el estado real del registro",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "便携版不再把开机启动项改指向临时目录",
+          en: "A portable copy no longer repoints the sign-in entry at a temporary folder",
+          ja: "ポータブル版がサインイン時の起動先を一時フォルダーへ書き換えることはなくなりました",
+          es: "Una copia portátil ya no redirige la entrada de inicio de sesión a una carpeta temporal",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每次启动记下自启条目的原值与真正做了什么",
+          en: "Every launch records the raw sign-in entry and what was actually done to it",
+          ja: "起動のたびに、サインイン項目の元の値と実際に行った内容を記録します",
+          es: "Cada arranque anota el valor original de la entrada y lo que realmente se hizo con ella",
+        },
+      },
+    ],
+  },
+  {
+    version: "1.5.14",
+    date: "2026-12-17",
+    title: {
+      zh: "选文件夹的对话框也能唤出快速切换",
+      en: "Folder-picking dialogs can summon quick switch too",
+      ja: "フォルダー選択ダイアログでもクイック切替を呼び出せます",
+      es: "Los diálogos para elegir carpeta también abren el cambio rápido",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "「浏览文件夹」对话框（Adobe 提取等）现在能唤出快速切换",
+          en: "The Browse For Folder dialog (Adobe export and others) now summons quick switch",
+          ja: "「フォルダーの参照」ダイアログ（Adobe の書き出しなど）でもクイック切替を呼び出せます",
+          es: "El diálogo Examinar carpeta (exportación de Adobe y otros) ya abre el cambio rápido",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "选中文件夹后直接写进路径栏，回车确认即可",
+          en: "A chosen folder is written straight into the path field, ready to confirm",
+          ja: "選んだフォルダーはパス欄に直接入り、そのまま確定できます",
+          es: "La carpeta elegida se escribe directamente en el campo de ruta, lista para confirmar",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.13",
     date: "2026-12-16",
     title: {
