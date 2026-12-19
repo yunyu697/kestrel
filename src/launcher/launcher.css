@@ -310,6 +310,11 @@
   overflow-x: hidden;
   padding: var(--sp-2) 0;
   scroll-behavior: auto;
+  /* Column so the empty state can claim the leftover height and centre in it;
+     `.list` itself stays content-sized (see `flex: none` below) and the wrap
+     keeps doing the scrolling. */
+  display: flex;
+  flex-direction: column;
 }
 /* Quick Switch is sized in Rust to bar + header + exactly `rows` result rows.
    The 8px top/bottom padding above is breathing room in the big launcher, but
@@ -331,6 +336,22 @@
 .list {
   position: relative;
   padding: 0 6px;
+  /* Never shrink: a shrinking flex item would clip rows instead of letting
+     `.list-wrap` scroll them. */
+  flex: none;
+}
+/* Empty state: 100% height of a content-sized `.list` used to resolve to its
+   own text height, so "没有匹配的结果" sat in the top quarter of the pane and
+   the space below it read as a layout bug. When the list holds nothing but the
+   empty block, both `.list` and the block take the leftover height. */
+.list:has(> .empty) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.list:has(> .empty) > .empty {
+  flex: 1;
+  height: auto;
 }
 /* One container column for the list area: `.fav-block` and `.list` are
    siblings inside `.list-wrap`, so the favourites strip and the result rows
@@ -565,6 +586,17 @@
 }
 .empty kbd {
   margin: 0 2px;
+}
+/* The three filter examples are one row, not inline text: inline they wrapped
+   2+1 in the launcher's list width and the lone chip on the second line read
+   as a broken sentence rather than as an example. */
+.empty .examples {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
 }
 
 /* ---------------- preview ---------------- */

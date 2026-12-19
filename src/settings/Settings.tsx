@@ -121,6 +121,16 @@ function applyTheme(s: Settings) {
   root.setAttribute("data-anim", s.animations ? "on" : "off");
 }
 
+/* One timestamp format for the whole settings window. The build stamp comes
+   from `scripts/build-info.mjs` as `YYYY-MM-DD HH:mm:ss`, while everything
+   rendered from epoch millis went through `toLocaleString()` and printed
+   `2026/12/19 08:45:55` — two separators, one page (About). */
+function stampText(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 export default function Settings() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [active, setActive] = useState("general");
@@ -154,6 +164,22 @@ export default function Settings() {
       el.click();
     }
   };
+  // Keep the active row inside the rail. Switching pages moves the selection,
+  // and at 660×468 the 12 rows still overflow: the browser scrolled just enough
+  // to reveal the row and left the previous group heading sliced at the top
+  // edge. `block: "nearest"` plus the row's own `scroll-margin-block` moves it
+  // only when it is actually out of view, and never past the edge.
+  useEffect(() => {
+    const keepVisible = () => {
+      const el = navRef.current?.querySelector<HTMLButtonElement>('.sb-nav-item[data-active="true"]');
+      el?.scrollIntoView({ block: "nearest" });
+    };
+    keepVisible();
+    // Shrinking the window makes the rail scroll again — the page the user is
+    // already on has to stay reachable after the resize too.
+    window.addEventListener("resize", keepVisible);
+    return () => window.removeEventListener("resize", keepVisible);
+  }, [active]);
   // Re-render every label when the language changes.
   const lang = useLang();
   void lang;
@@ -1768,7 +1794,7 @@ function IndexPane({
 
       <Section title={t("排除目录")}>
         <p className="acc-note">
-          {t("预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。")}
+          {t("预设项不能删除，只能关闭；需要时再打开即可。")}
         </p>
         {groups.map((g) => {
           const rows = presets.filter((p) => p.group === g.id);
@@ -2281,11 +2307,19 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           <Row label={t("计算器")} desc={t("在搜索框直接输入算式，实时得出结果")}>
             <Toggle on={s.calculatorEnabled} onChange={(v) => update("calculatorEnabled", v)} />
           </Row>
+          {/* This sentence used to be a bare `.hint` between two cards: it
+              started 17px left of the card edge and sat on the next card's top
+              border. It is a statement about the feature list, so it belongs in
+              the list — as a row that carries no switch, which is exactly what
+              it says. */}
+          <Row
+            label={t("其它常驻能力")}
+            desc={t("窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。")}
+          >
+            <span className="acc-tag">{t("常驻")}</span>
+          </Row>
         </div>
       </Section>
-      <div className="hint">
-        {t("窗口切换、剪贴板历史、快捷笔记与取色常驻可用，不单独设置开关。")}
-      </div>
 
       <Section title={t("快捷笔记")}>
         <div className="field">
@@ -2369,8 +2403,12 @@ function AppsPane({
           {apps.map((a) => {
             const key = a.target || a.lnk;
             const ico = key ? appIcons[key] : undefined;
+            // The tile used to carry `title={a.target}` only, which is empty for
+            // shortcuts: 30 of 30 tiles truncated their name with no tooltip at
+            // all. The name comes first now — that is the part the column cuts
+            // — and the path follows when there is one.
             return (
-              <div className="app-tile" key={a.id} title={a.target}>
+              <div className="app-tile" key={a.id} title={a.target ? `${a.name}\n${a.target}` : a.name}>
                 {ico ? (
                   <img className="at-ico" src={ico} alt="" />
                 ) : (
@@ -2564,7 +2602,7 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
                   : chkState === "done" && chkResult && !chkResult.hasUpdate
                     ? t("已是最新版本")
                     : lastCheckAt() > 0
-                      ? `${t("上次检查")}: ${new Date(lastCheckAt()).toLocaleString()}`
+                      ? `${t("上次检查")}: ${stampText(lastCheckAt())}`
                       : t("连接 GitHub 查询最新版本")
             }
           >

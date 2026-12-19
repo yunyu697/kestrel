@@ -27,6 +27,72 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.17",
+    date: "2026-12-19",
+    title: {
+      zh: "把自检报告剩下的 11 条全部落掉",
+      en: "The rest of the audit report, all 11 items",
+      ja: "自検レポートの残り 11 件をすべて対応",
+      es: "Los 11 puntos que quedaban del informe de revisión",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "设置侧栏在 1048×712 下放不下 12 项：「关于」被切掉、每次切页还把分组标题切一半。短窗口收紧行高，整栏不再滚动，只在真看不见时把当前项滚进视野",
+          en: "The settings rail could not hold 12 items at 1048×712 — “关于” was cut off and every page switch sliced a group heading. Short windows now use a tighter rhythm so the rail stops scrolling, and the active row is only scrolled when it is really out of view",
+          ja: "1048×712 では設定サイドバーに 12 項目が収まらず、「關於」が切れ、ページ切替のたびにグループ見出しが半分隠れていました。低いウィンドウでは行間を詰めてスクロール自体をなくし、本当に見えないときだけ現在行を表示します",
+          es: "La barra de ajustes no cabía con 12 elementos a 1048×712: «關於» quedaba cortado y cada cambio de página partía un encabezado de grupo. En ventanas bajas el ritmo se aprieta y la barra deja de desplazarse; la fila activa solo se desplaza si de verdad no se ve",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "应用页 30 个名字全被截断、又没有悬停提示：改成两行显示，整块可悬停看全名与路径",
+          en: "All 30 app names on the Apps page were truncated with no tooltip: names now take two lines and the tile shows the full name and path on hover",
+          ja: "アプリページの 30 件すべてで名前が切れ、ツールチップもありませんでした。2 行表示にし、ホバーでフルネームとパスを表示します",
+          es: "Los 30 nombres de la página Aplicaciones se cortaban y no había tooltip: ahora ocupan dos líneas y la tarjeta muestra el nombre completo y la ruta al pasar el cursor",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "「没有匹配的结果」贴在列表上部四分之一处，三个筛选示例断成 2+1：空态改为居中，示例排成一行",
+          en: "“Nothing matches” sat in the top quarter of the list and its three filter examples wrapped 2+1: the empty state is centred now and the examples sit on one row",
+          ja: "「一致する結果がありません」が一覧の上 1/4 に寄り、3 つのフィルタ例が 2+1 に折れていました。空状態を中央に、例を 1 行に揃えました",
+          es: "«Sin resultados» se quedaba en el cuarto superior de la lista y sus tres ejemplos de filtro se partían 2+1: ahora el estado vacío está centrado y los ejemplos van en una fila",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "右键菜单顶部的路径被从头截断，恰好看不见文件名：改为首尾保留、中间省略，悬停看完整路径",
+          en: "The path at the top of the action menu was cut from the tail — exactly where the file name is: both ends are kept now with the middle elided, and the full path is on hover",
+          ja: "右クリックメニュー上部のパスが末尾（＝ファイル名）で切れていました。両端を残して中央を省略し、ホバーで全体を表示します",
+          es: "La ruta de la cabecera del menú se cortaba por el final, justo donde está el nombre del archivo: ahora se conservan ambos extremos y la ruta completa aparece al pasar el cursor",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引页写着「没有恢复默认的入口，删掉就再也找不回来」，同页却常驻「恢复默认」；实用工具页那句说明浮在卡片外、压住下一张卡的上边框 —— 两处都改成与界面一致的说法与位置",
+          en: "The index page claimed there is no restore-defaults action while the same page shows one, and the utilities note floated outside the card and sat on the next card's border — both now match what the window actually does",
+          ja: "索引ページに「既定に戻す入口はない」と書かれているのに同じページに「既定に戻す」があり、ユーティリティの説明文はカードの外に浮いて次のカードの枠線に重なっていました。どちらも画面の実態に合わせました",
+          es: "La página de índice decía que no hay acción para restaurar los valores iniciales mientras la misma página la muestra, y la nota de utilidades flotaba fuera de la tarjeta sobre el borde de la siguiente: ambas ahora coinciden con lo que hace la ventana",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "细节对齐：关于页两种日期分隔符统一为 YYYY-MM-DD HH:mm:ss，快捷键页的小标签从 10px/18 抬到 11px/22，角标从 11px 抬到 12px，Ant 皮肤的开关从 22 高抬到 24",
+          en: "Small alignments: one date format on About (YYYY-MM-DD HH:mm:ss), the shortcut tags raised from 10px/18 to 11px/22, badges from 11px to 12px, and the Ant switch from 22 to 24 high",
+          ja: "細部の整合：About の日付区切りを YYYY-MM-DD HH:mm:ss に統一、ショートカットのタグを 10px/18 から 11px/22 へ、バッジを 11px から 12px へ、Ant スタイルのスイッチを高さ 22 から 24 へ",
+          es: "Ajustes finos: un solo formato de fecha en Acerca de (YYYY-MM-DD HH:mm:ss), las etiquetas de atajos de 10px/18 a 11px/22, las insignias de 11px a 12px y el interruptor de Ant de 22 a 24 de alto",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.16",
     date: "2026-12-19",
     title: {

@@ -264,9 +264,13 @@ const en: Dict = {
     "Folders added by hand, removable at any time. Projects on other drives and download folders belong here.",
   "共 {n} 项": "{n} entries",
   "已启用 {m}/{n}": "{m} of {n} on",
-  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
-    "Built-in entries can be switched off but not deleted, because there is no restore-defaults action to bring one back.",
+  "预设项不能删除，只能关闭；需要时再打开即可。":
+    "Built-in entries cannot be deleted, only switched off; switch one back on whenever you need it.",
+  "其它常驻能力": "Also always on",
+  "常驻": "Always on",
   "版本": "Version",
+  "安装程序已启动，Kestrel 会自动退出": "The installer has started; Kestrel will close itself.",
+  "下载完成": "Download complete",
   "用于高亮、开关与主按钮": "Used for highlights, switches and primary buttons",
   "用记事本编辑": "Edit in Notepad",
   "界面语言": "Interface language",
@@ -871,9 +875,13 @@ const ja: Dict = {
     "自分で追加したフォルダー。いつでも削除できます。別ドライブのプロジェクトやダウンロード先はここへ。",
   "共 {n} 项": "{n} 件",
   "已启用 {m}/{n}": "{n} 件中 {m} 件が有効",
-  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
-    "プリセットは削除できず、オフにするだけです。既定に戻す入口がないため、削除すると復元できません。",
+  "预设项不能删除，只能关闭；需要时再打开即可。":
+    "プリセットは削除できず、オフにするだけです。必要なときに再びオンにできます。",
+  "其它常驻能力": "その他の常時機能",
+  "常驻": "常時",
   "版本": "バージョン",
+  "安装程序已启动，Kestrel 会自动退出": "インストーラーが起動しました。Kestrel は自動的に終了します。",
+  "下载完成": "ダウンロード完了",
   "用于高亮、开关与主按钮": "ハイライト、スイッチ、主要ボタンに使用",
   "用记事本编辑": "メモ帳で編集",
   "界面语言": "表示言語",
@@ -1489,9 +1497,13 @@ const es: Dict = {
     "Carpetas añadidas a mano, que puedes quitar cuando quieras. Los proyectos de otros discos y las descargas van aquí.",
   "共 {n} 项": "{n} entradas",
   "已启用 {m}/{n}": "{m} de {n} activas",
-  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
-    "Las entradas predefinidas se pueden desactivar, pero no borrar: no hay acción para restaurar los valores iniciales.",
+  "预设项不能删除，只能关闭；需要时再打开即可。":
+    "Las entradas predefinidas no se borran, solo se desactivan; puedes volver a activarlas cuando quieras.",
+  "其它常驻能力": "Otras funciones permanentes",
+  "常驻": "Permanente",
   "版本": "Versión",
+  "安装程序已启动，Kestrel 会自动退出": "El instalador se ha iniciado; Kestrel se cerrará.",
+  "下载完成": "Descarga completada",
   "用于高亮、开关与主按钮":
     "Se usa en resaltados, interruptores y botones principales",
   "用记事本编辑": "Editar con el Bloc de notas",
@@ -2100,9 +2112,13 @@ const zhTW: Dict = {
     "你自己加入的目錄，可以隨時移除；其它磁碟上的專案、下載目錄適合放這裡。",
   "共 {n} 项": "共 {n} 項",
   "已启用 {m}/{n}": "已啟用 {m}/{n}",
-  "预设项不能删除，只能关闭：应用没有恢复默认的入口，删掉就再也找不回来。":
-    "預設項不能刪除，只能關閉：應用程式沒有恢復預設的入口，刪掉就再也找不回來。",
+  "预设项不能删除，只能关闭；需要时再打开即可。":
+    "預設項不能刪除，只能關閉；需要時再開啟即可。",
+  "其它常驻能力": "其它常駐能力",
+  "常驻": "常駐",
   "版本": "版本",
+  "安装程序已启动，Kestrel 会自动退出": "安裝程式已啟動，Kestrel 會自動結束。",
+  "下载完成": "下載完成",
   "用于高亮、开关与主按钮": "用於高亮、開關與主按鈕",
   "用记事本编辑": "用記事本編輯",
   "界面语言": "介面語言",

@@ -85,6 +85,22 @@ const STYLE_ROW_H: Record<StyleId, number> = {
   ant: 40,
 };
 
+/* A path in the action header is cut at the tail by `text-overflow`, i.e. at
+   exactly the segment that names the file (measured: 605px of text in a 356px
+   box, "…\Adobe\Acrobat DC\Acrobat\Acrobat.exe" reduced to "…\Adobe\Acrobat
+   DC\Acrobat"). Keep both ends and drop the middle instead; the untouched value
+   stays on `title`, so nothing is lost.
+   The budget is in characters because the box is in pixels: 44 chars of the
+   menu's 12px mono face is ~317px, which fits the 356px header of the 420px
+   menu. Longer budgets produced a second, CSS-made ellipsis at the tail, which
+   is the defect being fixed. */
+function midEllipsis(s: string, max = 44): string {
+  if (s.length <= max) return s;
+  const head = Math.ceil((max - 1) * 0.4);
+  const tail = max - 1 - head;
+  return `${s.slice(0, head)}…${s.slice(s.length - tail)}`;
+}
+
 function canRunAsAdmin(hit: SearchHit): boolean {
   // A Store app is addressed by its package id: there is no image to elevate.
   if (hit.kind === "app") return hit.meta?.source !== "uwp";
@@ -1465,7 +1481,14 @@ export default function Launcher() {
                     ) : query ? (
                       <>
                         <div className="big">{t("没有匹配的结果")}</div>
-                        <div className="small">{t("试试更简短的关键词，或使用筛选语法：")}<kbd>ext:pdf</kbd> <kbd>dm:today</kbd> <kbd>in:Documents</kbd></div>
+                        <div className="small">
+                          {t("试试更简短的关键词，或使用筛选语法：")}
+                          <span className="examples">
+                            <kbd>ext:pdf</kbd>
+                            <kbd>dm:today</kbd>
+                            <kbd>in:Documents</kbd>
+                          </span>
+                        </div>
                       </>
                     ) : (
                       <>
@@ -1831,7 +1854,9 @@ export default function Launcher() {
               <div className="ico">{action.hit.path && icons[action.hit.path] ? <img src={icons[action.hit.path]} alt="" /> : <Icon name={glyphFor(action.hit)} size={18} />}</div>
               <div className="t">
                 <div className="n">{action.hit.title}</div>
-                <div className="p">{action.hit.path || action.hit.subtitle}</div>
+                <div className="p" title={action.hit.path || action.hit.subtitle}>
+                  {midEllipsis(action.hit.path || action.hit.subtitle || "")}
+                </div>
               </div>
             </div>
             <div className="items">
@@ -1854,7 +1879,7 @@ export default function Launcher() {
               <div className="ico"><Icon name="window" size={18} /></div>
               <div className="t">
                 <div className="n">{winMenu.info.title}</div>
-                <div className="p">{winMenu.info.process}</div>
+                <div className="p" title={winMenu.info.process}>{midEllipsis(winMenu.info.process || "")}</div>
               </div>
             </div>
             <div className="items">

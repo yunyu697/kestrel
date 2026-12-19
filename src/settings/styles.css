@@ -678,11 +678,13 @@
 
 [data-style="ant"] .switch {
   width: 44px;
-  height: 22px;
+  /* 22px was the only control in the app under the 24px vertical target; the
+     row around it is 40px so nothing reflows. Thumb follows the track. */
+  height: 24px;
 }
 [data-style="ant"] .switch::after {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   top: 2px;
   left: 2px;
 }
