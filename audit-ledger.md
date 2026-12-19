@@ -341,3 +341,12 @@
 - 2026-12-19 · 末行（U-10）复核误判，未加渐隐（K-96） · K-96
 - 2026-12-19 · 顺带修复 `check-i18n`：`安装程序已启动，Kestrel 会自动退出`、`下载完成` 两条从 1.5.14 起就缺（`UpdateActions.tsx:302/316` 在用），四语补齐后 `555 keys, missing 0 [ok]`；`check-dead-controls` → `no dead controls` · K-95
 - 2026-12-19 · 1.5.17 发布：剩余 11 条（U-08/09/11/12/13/15/16/17/18 修复，U-10 复核误判）+ i18n 门禁补齐；Release `v1.5.17`，三资产 portable 3,776,279（sha256 466D36B7…）/ setup 2,837,403（F8E15577…）/ msi 4,067,328（1BF765A1…），GitHub 侧 asset digest 与本地逐份一致（K-90..K-96） · K-90
+| K-97 | P2 | `--settings` 一直是取证专用口子，对外没有任何命令说明；`--help` / `--version` 不存在，双击运行 `--settings` 也看不出任何反馈 | fixed | 1.5.18 | 1.5.17 | — | 已修：新增 `src-tauri/src/cli.rs`（`Action` / `parse` / `HELP` / `version_text` / `emit`），`lib.rs` 在建窗、抢单实例锁、碰索引之前 parse；帮助 > 版本 > 设置；`--open-helper` 等内部参数不进 HELP | 实测（1.5.18 release 产物、无控制台重定向）：`--version` → `Kestrel 1.5.18`；`--help` 全文可见；`-h --settings` 只打印帮助、0 残留进程；`--version --settings` 只打印版本；`--settings` 冷启动开出 `settings.html`（title「Kestrel 设置」、h1「常规」），二次启动 exit 0 且实例数仍为 1 | 发布文案门禁不许出现文件名与 `--xxx`，「新增参数」只能描述行为
+- 2026-12-19 · CLI（K-97）：`--settings` 转正式参数 + `-h/--help` + `-V/--version` · K-97
+
+| K-98 | P1 | 1.5.18 的 `test:releases` 连红七轮：除本条新文案超 40 字、英文第二人称、带文件名 `kestrel.exe`、带 `--settings` 外，**1.5.16 与 1.5.17 历史条目本身就不达标**（1.5.17 六条、#1=77，#5=84，#6=105），且门禁还逐行扫 `README.md` 与 `.tmp/release-notes-*.md`（1.5.15 三处第二人称） | fixed | 1.5.18 | — | — | 已修：1.5.17 六条并五条、1.5.16 六条并五条，全部压到 ≤40 字；1.5.18 三条改成描述行为（不提参数名、不提文件名）；`.tmp/release-notes-1.5.15.md` 三处「你」改第三人称 | 实测门禁输出 `更新日志检查通过：63 版 / 224 条 / README 63 行 / Release 说明 15 份` | 门禁覆盖面比以为的宽：`.tmp/` 下遗留的发版说明也在扫描范围内；1.5.16/1.5.17 发版时只跑过 `npm run build`，所以红了两版没人知道
+- 2026-12-19 · 发布门禁（K-98）：1.5.16/1.5.17/1.5.18 文案按字数与条数上限重写，`.tmp` 说明三处第二人称改口径 · K-98
+
+| K-99 | P1 | GUI 子系统的 `emit()` 只在 `AttachConsole` 成功后写 stdout：父进程没有控制台、而 stdout 已重定向到文件时（脚本/服务里 `> out.txt`），attach 失败直接弹消息框并**无限等待**，输出文件 0 字节、进程挂死 | fixed | 1.5.18 | — | — | 已修：先写继承来的 stdout（重定向即文件或管道），写失败才 attach 父控制台，两者都不成立才弹框；`KESTREL_NO_PROMPT` 仍可抑制弹框 | 实测：`Start-Process -RedirectStandardOutput`（无控制台）下 `--version` 0.16 s 退出、文件 `Kestrel 1.5.18`；修前同姿势挂死，两个进程停在 `UserRequest`、需手动 kill | 无父控制台时 `MessageBoxW` 会一直等人按：无人值守脚本里等于卡死
+- 2026-12-19 · CLI 输出（K-99）：重定向优先，控制台其次，弹框最后 · K-99
+- 2026-12-19 · 1.5.18 发布：CLI 三参数对外化 + 命令行输出三态 + 发版文案门禁收口；Release `v1.5.18`，portable 3,777,593（sha256 49B063F1…）/ setup 2,834,805（011C3C00…）/ msi 4,071,424（0E42D423…），GitHub asset digest 与本地逐份一致（K-97..K-99） · K-97
