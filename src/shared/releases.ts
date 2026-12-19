@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.18",
+    date: "2026-12-19",
+    title: {
+      zh: "命令行成为正式接口：设置窗口可以不开托盘就打开",
+      en: "A real command line: settings without the tray icon",
+      ja: "コマンドラインを正式な入り口に:トレイなしで設定を開く",
+      es: "Una línea de comandos de verdad: ajustes sin el icono de la bandeja",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "设置窗口可以不开托盘直达：命令行加一个参数就能打开",
+          en: "Settings can be opened from the command line, without going through the tray icon",
+          ja: "コマンドラインからトレイを経由せず設定ウィンドウを開けます",
+          es: "Los ajustes se pueden abrir desde la línea de comandos sin pasar por la bandeja",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "命令行能直接查用法与版本号，不必打开设置页",
+          en: "The command line prints the usage and the installed version, no settings page needed",
+          ja: "コマンドラインで使い方とバージョンを確認できます。設定画面を開く必要はありません",
+          es: "La línea de comandos muestra el uso y la versión instalada, sin abrir los ajustes",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "说明与版本号能写进控制台；双击运行时改为弹窗，不会一闪而过",
+          en: "Help output reaches the console; from the desktop it shows in a message box instead",
+          ja: "説明はコンソールに出力。デスクトップから起動したときはメッセージボックスで表示します",
+          es: "La ayuda llega a la consola; desde el escritorio aparece en un cuadro de diálogo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.17",
     date: "2026-12-19",
     title: {
@@ -39,55 +78,46 @@ export const RELEASES: Release[] = [
       {
         kind: "fix",
         text: {
-          zh: "设置侧栏在 1048×712 下放不下 12 项：「关于」被切掉、每次切页还把分组标题切一半。短窗口收紧行高，整栏不再滚动，只在真看不见时把当前项滚进视野",
-          en: "The settings rail could not hold 12 items at 1048×712 — “关于” was cut off and every page switch sliced a group heading. Short windows now use a tighter rhythm so the rail stops scrolling, and the active row is only scrolled when it is really out of view",
-          ja: "1048×712 では設定サイドバーに 12 項目が収まらず、「關於」が切れ、ページ切替のたびにグループ見出しが半分隠れていました。低いウィンドウでは行間を詰めてスクロール自体をなくし、本当に見えないときだけ現在行を表示します",
-          es: "La barra de ajustes no cabía con 12 elementos a 1048×712: «關於» quedaba cortado y cada cambio de página partía un encabezado de grupo. En ventanas bajas el ritmo se aprieta y la barra deja de desplazarse; la fila activa solo se desplaza si de verdad no se ve",
+          zh: "侧栏矮窗收紧行高，整栏不再滚动；切页只把当前项滚进视野",
+          en: "The settings rail stops scrolling in short windows; the active row is scrolled only when out of view",
+          ja: "低いウィンドウでは設定サイドバーの行間を詰めてスクロールをなくし、見えないときだけ現在行を表示します",
+          es: "La barra de ajustes deja de desplazarse en ventanas bajas; la fila activa solo se desplaza si no se ve",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "应用页 30 个名字全被截断、又没有悬停提示：改成两行显示，整块可悬停看全名与路径",
-          en: "All 30 app names on the Apps page were truncated with no tooltip: names now take two lines and the tile shows the full name and path on hover",
-          ja: "アプリページの 30 件すべてで名前が切れ、ツールチップもありませんでした。2 行表示にし、ホバーでフルネームとパスを表示します",
-          es: "Los 30 nombres de la página Aplicaciones se cortaban y no había tooltip: ahora ocupan dos líneas y la tarjeta muestra el nombre completo y la ruta al pasar el cursor",
+          zh: "应用名改两行显示，悬停可看全名与路径",
+          en: "App names take two lines, with the full name and path on hover",
+          ja: "アプリ名は 2 行表示にし、ホバーでフルネームとパスを表示します",
+          es: "Los nombres de las aplicaciones ocupan dos líneas y muestran nombre y ruta al pasar el cursor",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "「没有匹配的结果」贴在列表上部四分之一处，三个筛选示例断成 2+1：空态改为居中，示例排成一行",
-          en: "“Nothing matches” sat in the top quarter of the list and its three filter examples wrapped 2+1: the empty state is centred now and the examples sit on one row",
-          ja: "「一致する結果がありません」が一覧の上 1/4 に寄り、3 つのフィルタ例が 2+1 に折れていました。空状態を中央に、例を 1 行に揃えました",
-          es: "«Sin resultados» se quedaba en el cuarto superior de la lista y sus tres ejemplos de filtro se partían 2+1: ahora el estado vacío está centrado y los ejemplos van en una fila",
+          zh: "空态居中，三个筛选示例排成一行",
+          en: "The empty state is centred and its three filter examples sit on one line",
+          ja: "空状態を中央に寄せ、3 つのフィルタ例を 1 行に並べました",
+          es: "El estado vacío queda centrado y sus tres ejemplos de filtro van en una línea",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "右键菜单顶部的路径被从头截断，恰好看不见文件名：改为首尾保留、中间省略，悬停看完整路径",
-          en: "The path at the top of the action menu was cut from the tail — exactly where the file name is: both ends are kept now with the middle elided, and the full path is on hover",
-          ja: "右クリックメニュー上部のパスが末尾（＝ファイル名）で切れていました。両端を残して中央を省略し、ホバーで全体を表示します",
-          es: "La ruta de la cabecera del menú se cortaba por el final, justo donde está el nombre del archivo: ahora se conservan ambos extremos y la ruta completa aparece al pasar el cursor",
+          zh: "菜单顶部的路径改首尾保留，悬停可看完整路径",
+          en: "The path in the menu header keeps both ends; the full path is on hover",
+          ja: "メニュー上部のパスは両端を残す省略にし、ホバーで全体を表示します",
+          es: "La ruta de la cabecera del menú conserva ambos extremos y el texto completo aparece al pasar el cursor",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "索引页写着「没有恢复默认的入口，删掉就再也找不回来」，同页却常驻「恢复默认」；实用工具页那句说明浮在卡片外、压住下一张卡的上边框 —— 两处都改成与界面一致的说法与位置",
-          en: "The index page claimed there is no restore-defaults action while the same page shows one, and the utilities note floated outside the card and sat on the next card's border — both now match what the window actually does",
-          ja: "索引ページに「既定に戻す入口はない」と書かれているのに同じページに「既定に戻す」があり、ユーティリティの説明文はカードの外に浮いて次のカードの枠線に重なっていました。どちらも画面の実態に合わせました",
-          es: "La página de índice decía que no hay acción para restaurar los valores iniciales mientras la misma página la muestra, y la nota de utilidades flotaba fuera de la tarjeta sobre el borde de la siguiente: ambas ahora coinciden con lo que hace la ventana",
-        },
-      },
-      {
-        kind: "fix",
-        text: {
-          zh: "细节对齐：关于页两种日期分隔符统一为 YYYY-MM-DD HH:mm:ss，快捷键页的小标签从 10px/18 抬到 11px/22，角标从 11px 抬到 12px，Ant 皮肤的开关从 22 高抬到 24",
-          en: "Small alignments: one date format on About (YYYY-MM-DD HH:mm:ss), the shortcut tags raised from 10px/18 to 11px/22, badges from 11px to 12px, and the Ant switch from 22 to 24 high",
-          ja: "細部の整合：About の日付区切りを YYYY-MM-DD HH:mm:ss に統一、ショートカットのタグを 10px/18 から 11px/22 へ、バッジを 11px から 12px へ、Ant スタイルのスイッチを高さ 22 から 24 へ",
-          es: "Ajustes finos: un solo formato de fecha en Acerca de (YYYY-MM-DD HH:mm:ss), las etiquetas de atajos de 10px/18 a 11px/22, las insignias de 11px a 12px y el interruptor de Ant de 22 a 24 de alto",
+          zh: "索引与实用工具两处文案、位置改回与界面一致；日期格式与标签字号一并统一",
+          en: "Two notes in Index and Utilities now match what the page actually does; plus one date format and one label scale",
+          ja: "索引とユーティリティの説明文と位置を画面に合わせ、日付書式とラベルの文字サイズも統一しました",
+          es: "Dos notas de Índice y Utilidades vuelven a coincidir con la interfaz; también se unifican el formato de fecha y la escala de etiquetas",
         },
       },
     ],
@@ -105,46 +135,46 @@ export const RELEASES: Release[] = [
       {
         kind: "fix",
         text: {
-          zh: "右键菜单和确认框里的 Esc、↑↓、↵ 重新生效；关掉浮层后光标自动回到搜索框",
-          en: "Esc, the arrows and Enter work again in the action menu and the confirm sheet, and the caret returns to the search box when a sheet closes",
-          ja: "右クリックメニューと確認ダイアログで Esc・↑↓・↵ が再び効きます。閉じるとカーソルは検索ボックスへ戻ります",
-          es: "Esc, las flechas y Enter vuelven a funcionar en el menú y en el cuadro de confirmación, y el cursor regresa al buscador al cerrarlos",
+          zh: "右键菜单和确认框里的 Esc、↑↓、↵ 重新生效；关掉浮层后光标回到搜索框",
+          en: "Esc, the arrows and Enter work again in the action menu and the confirm sheet, and the caret returns to the search box",
+          ja: "右クリックメニューと確認ダイアログで Esc・↑↓・↵ が再び効き、閉じるとカーソルは検索ボックスへ戻ります",
+          es: "Esc, las flechas y Enter vuelven a funcionar en el menú y en la confirmación, y el cursor regresa al buscador",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "浮层遮罩真正变暗：浅色主题下不再是一层白雾，底下的内容也不该再看得一清二楚",
-          en: "Scrims actually dim now: no more white haze in the light theme, and the list behind them stops reading as if nothing happened",
-          ja: "オーバーレイの幕が本当に暗くなりました。ライトテーマの白い霧はなくなり、背後の一覧も透けて見えません",
-          es: "Las capas de fondo ahora oscurecen de verdad: se acabó la bruma blanca del tema claro y la lista de detrás ya no se lee",
+          zh: "键盘可用：设置侧栏能 Tab 进入，↑↓ 或 Home/End 切页",
+          en: "The settings rail is keyboard reachable: Tab in, arrows or Home/End to switch pages",
+          ja: "設定サイドバーにキーボードで入れます。Tab で入り、↑↓ や Home/End でページを切り替えます",
+          es: "La barra de ajustes se alcanza con el teclado: Tab para entrar, flechas o Inicio/Fin para cambiar de página",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "浮层遮罩真正变暗：浅色主题下不再是一层白雾，底层内容不再一清二楚",
+          en: "The scrim behind sheets is actually dark now: no more white fog in the light theme, and what is underneath no longer stays readable",
+          ja: "シート背面のスクリムが本当に暗くなりました。ライトテーマでも白い霧にならず、下の内容も読めなくなりました",
+          es: "El velo de los paneles se oscurece de verdad: en tema claro ya no es niebla blanca y lo de debajo deja de leerse",
         },
       },
       {
         kind: "fix",
         text: {
           zh: "窄窗口下设置侧栏收成 56px 图标栏（四种皮肤一致），不再把正文挤没",
-          en: "At narrow widths the settings rail folds to a 56px icon strip in all four styles instead of eating the pane",
-          ja: "狭いウィンドウでは設定のサイドバーが 56px のアイコン列に畳まれます（4 スタイル共通）。本文を圧迫しません",
-          es: "En ventanas estrechas la barra de ajustes se pliega a una tira de iconos de 56px en los cuatro estilos, sin comerse el panel",
-        },
-      },
-      {
-        kind: "improve",
-        text: {
-          zh: "设置侧栏可以用键盘进入：Tab 进入，↑↓ 或 Home/End 切换页面，不要再只能靠鼠标",
-          en: "The settings rail is reachable from the keyboard: Tab in, then arrows or Home/End to switch pages",
-          ja: "設定のサイドバーをキーボードで操作できます。Tab で入り、↑↓ または Home/End でページを切り替えます",
-          es: "La barra de ajustes se alcanza con el teclado: Tab para entrar y flechas o Inicio/Fin para cambiar de página",
+          en: "At narrow widths the settings rail collapses to a 56px icon column in all four styles, no longer squeezing the page away",
+          ja: "狭いウィンドウでは設定サイドバーが 56px のアイコン列（4 スキン共通）に畳まれ、本文を押し潰しません",
+          es: "En ventanas estrechas la barra de ajustes se reduce a una columna de iconos de 56px en los cuatro estilos y deja de aplastar el contenido",
         },
       },
       {
         kind: "fix",
         text: {
-          zh: "修掉三处写错的字：标题栏的「Kestrel 设置隼」、关于页的「Windows windows」、剪贴板页把 Ctrl+1 写成 Tab",
-          en: "Three wrong labels fixed: “Kestrel 设置隼” in the title bar, “Windows windows” on About, and the clipboard page calling Ctrl+1 Tab",
-          ja: "3 か所の誤記を修正：タイトルバーの「Kestrel 设置隼」、About の「Windows windows」、クリップボードで Ctrl+1 を Tab と書いていた点",
-          es: "Tres rótulos corregidos: «Kestrel 设置隼» en la barra de título, «Windows windows» en Acerca de y la página del portapapeles llamando Tab a Ctrl+1",
+          zh: "标题栏、系统名与剪贴板快捷键三处文案改回正确写法",
+          en: "Three wrong strings in the title bar, the OS name and the clipboard shortcut are fixed",
+          ja: "タイトルバー・OS 名・クリップボードのショートカットの 3 か所の文言を正しい表記に直しました",
+          es: "Tres textos incorrectos en la barra de título, el nombre del sistema y el atajo del portapapeles quedan corregidos",
         },
       },
     ],

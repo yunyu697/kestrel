@@ -3,6 +3,7 @@
 mod apps;
 mod autostart;
 mod calc;
+mod cli;
 mod clipboard;
 mod commands;
 mod debug_log;
@@ -28,6 +29,22 @@ use tauri_plugin_autostart::MacosLauncher;
 
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+
+    // The public command line, answered before anything is created: `--help`
+    // and `--version` must not build a window, claim the single-instance lock
+    // or touch the index. `--settings` is the only flag that changes how the
+    // app starts (see `cli`).
+    let settings_flag = match cli::parse(&args) {
+        cli::Action::Help => {
+            cli::emit(cli::HELP);
+            return;
+        }
+        cli::Action::Version => {
+            cli::emit(&cli::version_text());
+            return;
+        }
+        cli::Action::Run { settings } => settings,
+    };
 
     // De-elevation helper: a short-lived, non-elevated copy of Kestrel that
     // performs one ShellExecute on behalf of an elevated parent (see
@@ -102,7 +119,6 @@ pub fn run() {
     // `--settings`: reach the settings window without the tray icon. On a first
     // launch it opens right after setup; on a later launch the running copy gets
     // a message (see `instance::WM_KESTREL_SETTINGS`) and opens it there.
-    let settings_flag = args.iter().any(|a| a == "--settings");
     if !instance::acquire(successor, settings_flag) {
         debug_log::qs_log("instance: another copy owns the session, leaving");
         return;
@@ -123,7 +139,7 @@ pub fn run() {
         // three of them (clipboard, opener, process) were never invoked from
         // either side — the clipboard, shell and relaunch paths are native.
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             // The version belongs in the first line of the log: every frame
             // report below describes *this* binary, and a log that cannot say
             // which build wrote it is how a stale process on a machine got
@@ -189,12 +205,13 @@ pub fn run() {
             // Park the handle for the background watchers (the foreground hook
             // outlives this scope).
             ui::remember_app(&handle);
-            // `kestrel.exe --settings` opens the settings window straight away.
-            // Added for headed verification of the window's frame (the settings
-            // window used to be reachable only by clicking the tray, which made
-            // it impossible to measure without touching the mouse), and kept
-            // because it is the one way to get to settings without the tray.
-            if std::env::args().any(|a| a == "--settings") {
+            // `kestrel.exe --settings` (a supported parameter, see `cli`):
+            // open the settings window straight away instead of waiting for a
+            // tray click, so settings is reachable from a shell, a shortcut or
+            // a script. On a later launch the running copy gets the message
+            // instead and opens it there (see `instance`), so this path is only
+            // taken by the first launch.
+            if settings_flag {
                 let h = handle.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(700));
