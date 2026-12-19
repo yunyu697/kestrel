@@ -319,3 +319,25 @@
 - 2026-12-19 · 侧栏键盘可达（U-07）：设置侧栏改 tablist，单 tab 停点 + 方向键切换 + 焦点环（K-89） · K-89
 - 2026-12-19 · 文案三处：标题「Kestrel 设置隼」→「Kestrel 隼」；关于页「Windows windows」→「Windows」；剪贴板页「Tab」→「Ctrl+1」，五语同步 · K-86
 - 2026-12-19 · 1.5.16 发布：键盘 P0（U-01/U-02）+ 遮罩白盖（U-04）+ 窄档断点（U-06）+ 侧栏键盘（U-07）+ 三处文案；Release `v1.5.16`，三资产 portable 3,774,598（sha256 B51DB508…）/ setup 2,837,197（F43B3A26…）/ msi 4,067,328（81ECF01A…），GitHub 侧 asset digest 与本地逐份一致（K-86 / K-87 / K-88 / K-89） · K-86
+| K-90 | P1 | 设置侧栏在 1048×712 的「最小可用」尺寸下本来就不够高：12 行 × 38 + 4 组标题 ≈ 616px，可视区只有 568px，`关于` 被切掉；而且组标题没有 `scroll-margin`，切页时 `scrollIntoView` 会把半个组标题切在边缘上（U-08） | fixed | 1.5.17 | 1.5.16 | — | 已修：`settings.css` 加 `@media (max-height:780px)`：`sb-side` 内距 14→10、组标题 padding 14/6→9/3、`:root[data-style]:not([data-style="material"]) .sb-nav-item` 38→32（0,3,0，压过四套皮肤各自的 0,2,0 行高），Material 的 62px 图标列不参与缩放；另加 `.sb-nav-item{scroll-margin-block:8px}`，`Settings.tsx` 用 `useEffect([active])` 挂 resize 监听做 `scrollIntoView({block:'nearest'})` | 7B54 真机 CDP：1048×712 默认皮肤 `clientHeight 568 = scrollHeight 568`（不再可滚）、`关于` 完整；fluent/apple/ant 同样相等；Material 仍滚（设计如此），点末项后 `scrollTop 0→250` 且可见；660×468 连续切页 `slicedHeads: []` | 侧栏高 568 与 616 的差额、以及四皮肤行高各写一套，都是自检漏掉的量；补了「矮窗档」作为第三个断点 |
+- 2026-12-19 · 侧栏矮窗（U-08）：新增 `max-height:780px` 紧凑节奏（行 32 / 组标题 9-3 / 内距 10），`:root[data-style]` 提权，切页与 resize 时当前项滚进视野（K-90） · K-90
+
+| K-91 | P1 | 应用页 237 个瓦片里 30 个名称被截断且**没有一个有提示**：`title` 取的是 `a.target`，而快捷方式解析出的 target 为空，等于空提示；`.at-name` 单行 `ellipsis`，长名靠 eye 猜（U-09） | fixed | 1.5.17 | 1.5.16 | — | 已修：`.at-name` 改 `-webkit-line-clamp:2` + `overflow-wrap:anywhere`；瓦片 `title` 改成 `a.target ? \`${a.name}\n${a.target}\` : a.name` | 实测 237 瓦片 `tilesWithoutTitle: 0`，名称块高 33px（两行），仍两行截断的 26 个均有 title | 同上：`title` 绑错字段属于「有属性但值是空的」，量化门禁只查 `title` 是否存在，查不出空串 |
+- 2026-12-19 · 应用名（U-09）：两行 clamp + `title` 改绑「名称+路径」，237 项零空提示（K-91） · K-91
+
+| K-92 | P1 | 右键菜单头部的路径用尾部省略，`C:\pubcache\hosted\...\developer_service_get_object_id_test.dart` 被切成 `…vm_service-15.4.0\test\develop…`，正好把文件名吃掉，而头部正是用来认文件的（U-11） | fixed | 1.5.17 | 1.5.16 | — | 已修：`Launcher.tsx` 加 `midEllipsis(s, max=44)`，菜单头与窗口菜单头 `.p` 都过一遍并挂 `title`；44 字符按 12px 等宽约 317px，正好放进 420px 菜单的 356px 头部，60 字符会被 CSS 二次截断 | 实测 `midEllipsis` 输出 len 44、`sw 356 = cw 356`（刚好不溢出）、只有一个省略号、`title` 为完整路径 | 「中部省略」的字符预算必须按真实字号量，不能按行数猜 |
+- 2026-12-19 · 菜单长路径（U-11）：`midEllipsis` 44 字符预算，两端保留，头部不再吃文件名（K-92） · K-92
+
+| K-93 | P2 | 空态版式三处不对：`.list` 是自然高度，`没有匹配的结果` 贴在列表顶部而不是居中；三个筛选示例 `ext:pdf / dm:today / in:Documents` 折成 2+1；`.list-wrap` 不是列向 flex，空态拿不到剩余高度（U-12） | fixed | 1.5.17 | 1.5.16 | — | 已修：`.list-wrap` 改列向 flex、`.list{flex:none}`；`.list:has(> .empty){flex:1;display:flex;flex-direction:column}` + `> .empty{flex:1;height:auto}`；三个示例包进 `<span class="examples">`，`.empty .examples{display:flex;flex-wrap:nowrap;justify-content:center;gap:4px;margin-top:7px}` | 实测 `g:zzqq` 空态中心偏差 0px，三个 chip 同一 `top 281` | 空态造数只能用 `g:` 过滤（会 yield 0 行）；`zzqqxnotfound` 会命中索引里的真实 HTML 标题、`in:`/`ext:` 会命中命令行，都不是真空态 |
+- 2026-12-19 · 空态（U-12）：整块垂直居中、三示例单行（K-93） · K-93
+
+| K-94 | P2 | 三处「文案与实现打架」：索引页写「不能恢复默认」而同页就有恢复按钮；实用工具页 `.sb-pane > .hint` 浮在卡片外压着下一条边框；关于页页脚 `toLocaleString()` 与「上次检查」两种时间格式（U-13 / U-15 / U-16） | fixed | 1.5.17 | 1.5.16 | — | 已修：索引说明改「预设项不能删除，只能关闭；需要时再打开即可。」（中/英/日/西/繁五处同改）；说明句挪进开关卡成 `Row label="其它常驻能力"`，原句作 desc、右侧 `acc-tag`「常驻」，新增两条 i18n key；`Settings.tsx` 加模块级 `stampText(ms)` 统一 `YYYY-MM-DD HH:mm:ss` | 实测 `.sb-pane > .hint` 计数 0；页脚 `2026-12-19 11:33:17` 与 `上次检查: 2026-12-19 11:40:53` 同格式 | 文案矛盾属于「自检要读文案」的项，量化门禁永远查不出 |
+- 2026-12-19 · 文案与版式（U-13 / U-15 / U-16）：索引说明与功能对齐、说明句收进卡片并挂「常驻」、时间格式统一（K-94） · K-94
+
+| K-95 | P2 | Ant 皮肤两处数值越档：`.switch` 高 22（其余三皮肤取各自 kit 的 24）、`.acc-tag` 10px/18 与 `.acc-meta` 11px 都跳出字号档；窄档 `≤720px` 皮肤卡仍 4×1 排布，Ant 的 4×168 卡名读不全（U-17 / U-18） | fixed | 1.5.17 | 1.5.16 | — | 已修：Ant `.switch` 22→24、拇指 16→18（`translateX 22` 不变）；`.acc-tag` 改 `var(--fs-caption)`(11px)/22、`.acc-meta` 改 `var(--fs-sm)`(12px)；`@media (max-width:720px)` 内 `:root[data-style] .style-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}` | 实测 Ant 开关 44×24、tag `font 11px / h 22`；660×468 四卡各 236px，四个名字完整 | 其余三皮肤的开关高度是各自 kit 值，未动 |
+- 2026-12-19 · 皮肤数值（U-17 / U-18）：Ant 开关 44×24、标签回档、窄档皮肤卡 2×2（K-95） · K-95
+
+| K-96 | P3 | U-10「结果列表末行被切」复核为**误判**：原判据取的是滚动中途的一帧 | 撤回 | 1.5.17 | 1.5.16 | — | 未改代码；只把 `.list-wrap` 改列向 flex、`.list{flex:none}` 作为 U-12 的前置 | 滚到底读数：60 行、`atBottom true`、末行 `h 39`、`lastRowBottom 453 = wrapBottom 453`、`footTop 461`，整行可见 | 「末行被切」这类判据必须先滚到底再量，否则量的永远是中途 |
+- 2026-12-19 · 末行（U-10）复核误判，未加渐隐（K-96） · K-96
+- 2026-12-19 · 顺带修复 `check-i18n`：`安装程序已启动，Kestrel 会自动退出`、`下载完成` 两条从 1.5.14 起就缺（`UpdateActions.tsx:302/316` 在用），四语补齐后 `555 keys, missing 0 [ok]`；`check-dead-controls` → `no dead controls` · K-95
+- 2026-12-19 · 1.5.17 发布：剩余 11 条（U-08/09/11/12/13/15/16/17/18 修复，U-10 复核误判）+ i18n 门禁补齐；Release `v1.5.17`，三资产 portable 3,776,279（sha256 466D36B7…）/ setup 2,837,403（F8E15577…）/ msi 4,067,328（1BF765A1…），GitHub 侧 asset digest 与本地逐份一致（K-90..K-96） · K-90
