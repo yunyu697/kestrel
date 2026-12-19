@@ -924,7 +924,7 @@ export default function Launcher() {
       // the pinyin and the arrows move inside the candidate window. Reaching
       // past that would jump the dialog on the Enter that was meant to type 中
       // — and on Windows the keystroke can also arrive as keyCode 229.
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
       // The confirmation sheet owns the keyboard while it is up, otherwise
       // Enter would reach through the scrim and open the row behind it.
       if (confirmSheet) {
@@ -1048,6 +1048,56 @@ export default function Launcher() {
       qsJump,
     ],
   );
+
+  // The keyboard used to hang off the <input> alone, so the moment focus moved
+  // to <body> — right-clicking a row, clicking a panel list, or a sheet
+  // focusing its own button — every shortcut went silent while the footer kept
+  // advertising them: Esc did not close the action menu, ↑↓ did not move, ↵ did
+  // nothing. A window listener keeps the very same handler alive wherever focus
+  // is; editable targets (search box, notes editor, rename field) still type
+  // normally because their keys are handled locally and never escape unhandled.
+  useEffect(() => {
+    const onWindowKeyDown = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented) return;
+      const target = ev.target as HTMLElement | null;
+      const editable =
+        !!target &&
+        (target.isContentEditable ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "INPUT");
+      // Sheets and the action menu own the keyboard even when one of their
+      // buttons holds focus; nothing else may take keys away from a text field.
+      if (editable && !action && !confirmSheet) return;
+      // `onKeyDown` is typed as a React handler and reads `e.nativeEvent`
+      // (IME guard). Passing the DOM event straight through threw on that read,
+      // which is how the first version of this fix silently did nothing — give
+      // it a shim with the fields the handler actually touches.
+      const shim = {
+        key: ev.key,
+        keyCode: ev.keyCode,
+        shiftKey: ev.shiftKey,
+        ctrlKey: ev.ctrlKey,
+        metaKey: ev.metaKey,
+        altKey: ev.altKey,
+        target: ev.target,
+        nativeEvent: ev,
+        preventDefault: () => ev.preventDefault(),
+        stopPropagation: () => ev.stopPropagation(),
+      } as unknown as React.KeyboardEvent;
+      onKeyDown(shim);
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [onKeyDown, action, confirmSheet]);
+
+  // Closing a sheet or the menu puts the caret back in the box. Without this the
+  // next keystroke landed on <body> and the search box looked dead until it was
+  // clicked — the same bug wearing a different hat.
+  useEffect(() => {
+    if (!action && !confirmSheet && !menuOpen && mode === "search") {
+      inputRef.current?.focus();
+    }
+  }, [action, confirmSheet, menuOpen, mode]);
 
   const clipKeyDown = async (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }

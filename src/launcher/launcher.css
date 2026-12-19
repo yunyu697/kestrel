@@ -1398,6 +1398,27 @@
 }
 .rename-modal .rename-foot .spacer { flex: 1; }
 .confirm-modal { width: min(420px, calc(100% - 48px)); }
+/* The confirm sheet borrows .rename-foot's markup, but the flex rhythm was
+   scoped to .rename-modal, so here hint + ↵/Esc + both buttons fell into one
+   inline flow and "取消" appeared twice, side by side. Same rhythm, with the
+   key hints on a line of their own so the buttons read as the only row. */
+.confirm-modal .rename-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+.confirm-modal .rename-foot .hint {
+  flex: 0 0 100%;
+  font-size: var(--fs-sm);
+  opacity: 0.55;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+.confirm-modal .rename-foot .spacer { flex: 1 1 0; }
 .confirm-modal .confirm-body {
   font-size: var(--fs-body);
   line-height: 1.55;
