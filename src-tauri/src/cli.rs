@@ -1,6 +1,6 @@
 //! The public command line.
 //!
-//! Exactly three parameters are supported and documented. Everything else the
+//! Exactly five parameters are supported and documented. Everything else the
 //! binary accepts (`--open-helper`, `--run-helper`, `--watchdog`, `--install`,
 //! `--parent`, `--exe`, `--no-single-instance`) is internal plumbing that the
 //! app passes to a copy of itself; typing any of those by hand either does
@@ -28,6 +28,8 @@ Kestrel — 即时文件搜索与启动器
                     不会再启动第二个实例。
   --diagnose        检查开机启动是否真的会生效，打印结果后退出。
                     会读注册表里的值、Windows 是否禁用、上次启动时间。
+  --dialogs         列出当前屏幕上的文件 / 文件夹对话框，以及快速切换
+                    能不能吸附它们，打印结果后退出。
   -h, --help        显示本说明后退出。
   -V, --version     显示版本号后退出。
 
@@ -41,6 +43,8 @@ pub enum Action {
     Run { settings: bool },
     /// Print the startup diagnosis and exit.
     Diagnose,
+    /// Print the dialog inventory and exit.
+    Dialogs,
     /// Print [`HELP`] and exit.
     Help,
     /// Print the version and exit.
@@ -62,6 +66,9 @@ pub fn parse(args: &[String]) -> Action {
     }
     if has("--diagnose") {
         return Action::Diagnose;
+    }
+    if has("--dialogs") {
+        return Action::Dialogs;
     }
     Action::Run {
         settings: has("--settings"),
@@ -215,7 +222,13 @@ mod tests {
 
     #[test]
     fn help_documents_every_public_flag() {
-        for flag in ["--settings", "--diagnose", "--help", "--version"] {
+        for flag in [
+            "--settings",
+            "--diagnose",
+            "--dialogs",
+            "--help",
+            "--version",
+        ] {
             assert!(HELP.contains(flag), "help does not mention {flag}");
         }
         for internal in ["--open-helper", "--run-helper", "--watchdog", "--install"] {
@@ -238,6 +251,19 @@ mod tests {
         );
         assert_eq!(
             parse(&argv(&["kestrel.exe", "--diagnose", "-V"])),
+            Action::Version
+        );
+    }
+
+    #[test]
+    fn dialogs_is_its_own_action_and_loses_to_help() {
+        assert_eq!(parse(&argv(&["kestrel.exe", "--dialogs"])), Action::Dialogs);
+        assert_eq!(
+            parse(&argv(&["kestrel.exe", "--dialogs", "--help"])),
+            Action::Help
+        );
+        assert_eq!(
+            parse(&argv(&["kestrel.exe", "--dialogs", "-V"])),
             Action::Version
         );
     }

@@ -191,6 +191,78 @@ export interface IndexStatus {
   lastBuilt: number;
 }
 
+/** One reconcile pass, as the Runtime page reports it. */
+export interface ReconcileInfo {
+  /** Unix seconds. */
+  at: number;
+  checked: number;
+  reread: number;
+  added: number;
+  removed: number;
+  gone: number;
+  pruned: number;
+  offline: number;
+  ms: number;
+  /** The index already matched the disks: nothing was added or removed. */
+  clean: boolean;
+}
+
+/** What the app is doing and what the machine has, for the Runtime page. */
+export interface RuntimeStatus {
+  version: string;
+  index: IndexStatus;
+  reconcile: ReconcileInfo | null;
+  /** `--diagnose` output verbatim. */
+  report: string;
+  started: "this_boot" | "earlier" | "never";
+  form: "none" | "quoted_self" | "quoted_other" | "unquoted";
+  entry: string | null;
+  truncation: string | null;
+  truncation_kind: "dir" | "file" | "missing" | "";
+  blocked: boolean;
+  installed: boolean;
+  last_start_ms: number | null;
+  uptime_ms: number | null;
+}
+/** One "pick a file / folder" dialog family and whether it is supported. */
+export interface DialogFamily {
+  id: string;
+  /** Window classes the rule looks for — code, not prose, so not translated. */
+  marker: string;
+  status: "yes" | "partial" | "no";
+}
+
+/** A dialog window that exists right now. */
+export interface DialogWindow {
+  hwnd: number;
+  class: string;
+  title: string;
+  exe: string;
+  attach: boolean;
+  reason: string;
+  children: number;
+  hosted: boolean;
+  width: number;
+  height: number;
+  owner: number;
+}
+
+/** One decision from this run, kept so refused dialogs can be named. */
+export interface DialogSample {
+  class: string;
+  title: string;
+  exe: string;
+  reason: string;
+  attach: boolean;
+  at: number;
+}
+
+export interface DialogsReport {
+  catalog: DialogFamily[];
+  live: DialogWindow[];
+  recent: DialogSample[];
+}
+
 export interface FileInfo {
   name: string;
   path: string;

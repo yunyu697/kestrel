@@ -49,6 +49,11 @@ pub fn run() {
             cli::emit(&diagnose::report());
             return;
         }
+        // The same standing: a question about this screen, answered and gone.
+        cli::Action::Dialogs => {
+            cli::emit(&win::dialogs::report());
+            return;
+        }
         cli::Action::Run { settings } => settings,
     };
 
@@ -329,6 +334,10 @@ pub fn run() {
                         // the watcher no longer sees those directories, so
                         // nothing else would ever ask for a walk that drops
                         // them. Reconcile once, right here.
+                        //
+                        // Same call as the stale-cache case below: a reconcile
+                        // both prunes what an exclusion now covers and picks up
+                        // what changed while the app was closed, without a walk.
                         if st
                             .excludes_migrated
                             .load(std::sync::atomic::Ordering::Relaxed)
@@ -336,12 +345,15 @@ pub fn run() {
                             debug_log::qs_log(
                                 "index: exclusions grew on this start -> reconciling once",
                             );
-                            commands::index::spawn_rebuild(h.clone(), st.clone());
+                            // The exclusion sweep is only worth its full pass
+                            // when the list itself grew; the age-driven pass
+                            // below answers mtimes alone.
+                            commands::index::spawn_reconcile(h.clone(), st.clone(), true);
                         } else if age > 24 * 3600 {
                             debug_log::qs_log(&format!(
                                 "index: cache is {age}s old, reconciling in the background"
                             ));
-                            commands::index::spawn_rebuild(h.clone(), st.clone());
+                            commands::index::spawn_reconcile(h.clone(), st.clone(), false);
                         }
                     }
                 });
@@ -487,6 +499,8 @@ pub fn run() {
             commands::settings::quit_app,
             // system
             commands::system::list_windows,
+            commands::system::dialogs_report,
+            commands::system::runtime_status,
             commands::system::activate_window,
             commands::system::close_window,
             commands::system::minimize_window,

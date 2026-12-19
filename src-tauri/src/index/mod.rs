@@ -1,5 +1,6 @@
 //! File index: in-memory store, binary persistence, incremental maintenance.
 
+pub mod reconcile;
 pub mod scan;
 pub mod watch;
 

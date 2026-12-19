@@ -4,7 +4,7 @@ use crate::index::{self as idx, scan::ScanOptions, watch};
 use crate::model::IndexStatus;
 use crate::state::AppState;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
 /// When the last full walk **finished**, in ms since the app started.
@@ -84,11 +84,90 @@ pub fn restart_watcher(app: &AppHandle, state: &Arc<AppState>) {
                 ));
                 return;
             }
-            crate::debug_log::qs_log("index: watcher overflow -> full rebuild");
-            spawn_rebuild(app_handle.clone(), st.clone());
+            // Was a full walk: the walk itself floods the volume the watcher is
+            // watching, so the rebuild produced the next overflow, forever. A
+            // reconcile asks each directory whether anything changed there and
+            // costs a fraction of a walk, so it can be the answer to "we lost
+            // events" without feeding the loop.
+            crate::debug_log::qs_log("index: watcher overflow -> reconcile");
+            spawn_reconcile(app_handle.clone(), st.clone(), false);
         },
     );
     *state.watcher.lock() = handle;
+}
+
+/// The last reconcile's outcome, for the status page and the log.
+///
+/// A reconcile is the normal way to catch up (startup after a day away, an
+/// overflowed watcher) and it normally changes nothing at all. Reporting the
+/// numbers is the difference between "the index is fine" and "the index says it
+/// is fine", so they are kept rather than only printed.
+static LAST_RECONCILE: Mutex<Option<(i64, idx::reconcile::Stats)>> = Mutex::new(None);
+
+pub fn last_reconcile() -> Option<(i64, idx::reconcile::Stats)> {
+    LAST_RECONCILE.lock().ok().and_then(|g| g.clone())
+}
+
+/// Bring the loaded index up to date with the disks without walking them.
+///
+/// This replaces the day-old full rebuild on startup and the rebuild after a
+/// watcher overflow. Both cases mean "catch up with what changed while nobody
+/// was watching", which every indexed directory's own mtime can answer on its
+/// own — see `index::reconcile`.
+pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
+    if state.index.scanning.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.index.cancel.store(false, Ordering::Relaxed);
+    std::thread::Builder::new()
+        .name("kestrel-reconcile".into())
+        .spawn(move || {
+            let settings = state.settings.read().clone();
+            let started = std::time::Instant::now();
+            let stats = idx::reconcile::reconcile(
+                &state.index,
+                &settings.indexed_drives,
+                &settings.effective_excludes(),
+                settings.index_hidden_files,
+                prune,
+            );
+            crate::debug_log::qs_log(&format!(
+                "index: reconcile checked={} reread={} added={} removed={} gone={} pruned={} offline={} took {}ms",
+                stats.checked,
+                stats.reread,
+                stats.added,
+                stats.removed,
+                stats.gone,
+                stats.pruned,
+                stats.offline,
+                stats.ms
+            ));
+            if let Ok(mut slot) = LAST_RECONCILE.lock() {
+                *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
+            }
+            if !state.index.cancel.load(Ordering::Relaxed) {
+                if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+                    crate::debug_log::qs_log(&format!(
+                        "index: saving {} entries after reconcile failed: {e}",
+                        state.index.count()
+                    ));
+                }
+            }
+            state.index.scanning.store(false, Ordering::SeqCst);
+            *state.index.current.write() = String::new();
+            if let Some(w) = state.watcher.lock().as_ref() {
+                w.paused.store(false, Ordering::Relaxed);
+            }
+            let _ = app.emit(
+                "index://done",
+                serde_json::json!({
+                    "count": state.index.count(),
+                    "ms": started.elapsed().as_millis() as u64,
+                    "reconciled": true,
+                }),
+            );
+        })
+        .ok();
 }
 
 pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {

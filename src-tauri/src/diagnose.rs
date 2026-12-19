@@ -127,9 +127,31 @@ fn last_start_ms() -> Option<u64> {
         .and_then(|ts| ts.parse::<u64>().ok())
 }
 
-/// The whole report, as plain text. Written for a `cmd` window: no tables, no
-/// ANSI, one fact per line.
-pub fn report() -> String {
+/// The same facts `report()` prints, in a shape a page can lay out.
+///
+/// Deliberately not prose: the settings window is translated into four
+/// languages, so the wording belongs on that side and only the facts (which
+/// form the entry is in, whether the truncated prefix is a real directory)
+/// belong here.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub entry: Option<String>,
+    /// `none` · `quoted_self` · `quoted_other` · `unquoted`
+    pub form: &'static str,
+    /// The prefix ShellExecute would try first, for an unquoted entry.
+    pub truncation: Option<String>,
+    /// `dir` · `file` · `missing` · `` (no truncation point)
+    pub truncation_kind: &'static str,
+    pub blocked: bool,
+    pub installed: bool,
+    pub last_start_ms: Option<u64>,
+    /// `this_boot` · `earlier` · `never`
+    pub started: &'static str,
+    pub uptime_ms: Option<u64>,
+}
+
+/// Read everything the startup diagnosis looks at, once.
+pub fn snapshot() -> Snapshot {
     let facts = autostart::facts();
     let exe = autostart::exe_path();
     let installed = autostart::installed_copy();
@@ -137,40 +159,84 @@ pub fn report() -> String {
     let up = uptime_ms();
     let last = last_start_ms();
 
+    let entry = facts.entry.clone();
+    let form = match entry.as_deref() {
+        None => "none",
+        Some(value) => {
+            let quoted = value.trim_start().starts_with('"');
+            if quoted && value.trim() == format!("\"{exe}\"") {
+                "quoted_self"
+            } else if quoted {
+                "quoted_other"
+            } else {
+                "unquoted"
+            }
+        }
+    };
+    let (truncation, truncation_kind) = match entry.as_deref().and_then(truncation_target) {
+        None => (None, ""),
+        Some(prefix) => {
+            let path = std::path::Path::new(&prefix);
+            let kind = if path.is_dir() {
+                "dir"
+            } else if path.is_file() {
+                "file"
+            } else {
+                "missing"
+            };
+            (Some(prefix), kind)
+        }
+    };
+
+    Snapshot {
+        entry,
+        form,
+        truncation,
+        truncation_kind,
+        blocked: facts.blocked,
+        installed,
+        last_start_ms: last,
+        started: match verdict(last, up, now) {
+            Verdict::StartedThisBoot => "this_boot",
+            Verdict::NotThisBoot => "earlier",
+            Verdict::NeverStarted => "never",
+        },
+        uptime_ms: up,
+    }
+}
+
+/// The whole report, as plain text. Written for a `cmd` window: no tables, no
+/// ANSI, one fact per line.
+pub fn report() -> String {
+    let snap = snapshot();
+    let now = now_ms();
+
     let mut out = String::new();
     out.push_str(&format!(
         "Kestrel {} 开机启动诊断\n\n",
         env!("CARGO_PKG_VERSION")
     ));
 
-    let entry = facts.entry.as_deref();
-    match entry {
+    match snap.entry.as_deref() {
         Some(value) => out.push_str(&format!("值          {value}\n")),
         None => out.push_str("值          （没有开机启动项）\n"),
     }
 
-    let quoted = entry.is_some_and(|e| e.trim_start().starts_with('"'));
-    if entry.is_some() {
-        let correct = installed && entry.is_some_and(|e| e.trim() == format!("\"{exe}\""));
-        let form = if correct {
-            "带引号，指向本程序".to_string()
-        } else if quoted {
-            "带引号，但指向别的路径".to_string()
-        } else {
-            "没有引号（会在第一个空格处断开）".to_string()
+    if snap.entry.is_some() {
+        let form = match snap.form {
+            "quoted_self" => "带引号，指向本程序",
+            "quoted_other" => "带引号，但指向别的路径",
+            _ => "没有引号（会在第一个空格处断开）",
         };
         out.push_str(&format!("形态        {form}\n"));
     }
 
     // The point of the whole report: the prefix, and whether it is real.
-    if let Some(prefix) = entry.and_then(truncation_target) {
-        let path = std::path::Path::new(&prefix);
-        let what = if path.is_dir() {
-            "目录"
-        } else if path.is_file() {
-            "文件"
-        } else {
-            "不存在"
+    if let Some(prefix) = snap.truncation.as_deref() {
+        let what = match snap.truncation_kind {
+            "dir" => "目录",
+            "file" => "文件",
+            _ => "不存在",
         };
         if what == "不存在" {
             out.push_str(&format!(
@@ -181,14 +247,14 @@ pub fn report() -> String {
                 "截断        {prefix}（{what}，存在）→ 开机时会去打开它，本程序不会启动\n"
             ));
         }
-    } else if entry.is_some() {
+    } else if snap.entry.is_some() {
         out.push_str("截断        无（带引号，整串是一个路径）\n");
     }
 
-    if entry.is_some() {
+    if snap.entry.is_some() {
         out.push_str(&format!(
             "Windows     {}\n",
-            if facts.blocked {
+            if snap.blocked {
                 "已被禁用（任务管理器 → 启动 里关过）"
             } else {
                 "未禁用"
@@ -196,7 +262,7 @@ pub fn report() -> String {
         ));
         out.push_str(&format!(
             "安装目录    {}\n",
-            if installed {
+            if snap.installed {
                 "是（这一份会接管开机启动）"
             } else {
                 "否（便携版不接管开机启动）"
@@ -204,33 +270,31 @@ pub fn report() -> String {
         ));
     }
 
-    let start_text = match last {
+    let start_text = match snap.last_start_ms {
         Some(start) => {
             let age = now.saturating_sub(start);
-            match verdict(Some(start), up, now) {
-                Verdict::StartedThisBoot => format!("{}前（本次开机之后）", elapsed_text(age)),
-                Verdict::NotThisBoot => format!("{}前（早于本次开机）", elapsed_text(age)),
-                Verdict::NeverStarted => format!("{}前", elapsed_text(age)),
+            match snap.started {
+                "this_boot" => format!("{}前（本次开机之后）", elapsed_text(age)),
+                "earlier" => format!("{}前（早于本次开机）", elapsed_text(age)),
+                _ => format!("{}前", elapsed_text(age)),
             }
         }
         None => "没有记录".to_string(),
     };
     out.push_str(&format!("上次启动    {start_text}\n"));
-    if let Some(up) = up {
+    if let Some(up) = snap.uptime_ms {
         out.push_str(&format!("本次开机    {}前\n", elapsed_text(up)));
     }
 
     out.push_str(&format!(
         "\n{}\n",
-        match verdict(last, up, now) {
-            Verdict::StartedThisBoot => "结论：本次开机后 Kestrel 启动过。",
-            Verdict::NotThisBoot => {
-                "结论：本次开机后 Kestrel 没有启动。先看上面的「截断」那一行。"
-            }
-            Verdict::NeverStarted => "结论：没有找到任何启动记录，装上之后可能一次都没起来过。",
+        match snap.started {
+            "this_boot" => "结论：本次开机后 Kestrel 启动过。",
+            "earlier" => "结论：本次开机后 Kestrel 没有启动。先看上面的「截断」那一行。",
+            _ => "结论：没有找到任何启动记录，装上之后可能一次都没起来过。",
         }
     ));
-    if entry.is_none() {
+    if snap.entry.is_none() {
         out.push_str("打开设置里的「开机启动」再跑一次本诊断，会把启动项写好。\n");
     }
     out

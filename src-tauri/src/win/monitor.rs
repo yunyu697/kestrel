@@ -462,7 +462,29 @@ fn handle_foreground(app: &AppHandle, state: &Arc<AppState>, hwnd: HWND) {
     }
 
     // File dialog: attach the Quick Switch box below it.
-    if class == "#32770" {
+    //
+    // Usually the dialog *is* the window that took the foreground. The
+    // exception is an app that draws its own frame around the shell's dialog:
+    // the frame takes the foreground and the `#32770` sits inside it as a
+    // child, so those dialogs never produced an event of their own and were
+    // ignored no matter how standard they were. Look inside the window first,
+    // then treat the child exactly like a top-level dialog.
+    let (hwnd, pid) = if class == "#32770" {
+        (hwnd, pid)
+    } else {
+        match crate::win::dialogs::hosted_target(hwnd) {
+            Some(child) => {
+                let mut child_pid = 0u32;
+                unsafe { GetWindowThreadProcessId(child, &mut child_pid) };
+                // The late-attach generation is keyed by the dialog's own
+                // handle; the one bumped above belongs to the host frame.
+                bump_late_gen(child);
+                (child, child_pid)
+            }
+            None => return,
+        }
+    };
+    {
         let attach_started = Instant::now();
         // Structure only: window class plus child class names, no reads into
         // the other process. `is_quick_switch_target` falls through to

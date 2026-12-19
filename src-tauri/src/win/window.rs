@@ -724,6 +724,23 @@ pub fn dialog_shape_probe(hwnd: HWND) -> Option<DialogShape> {
     dialog_shape(hwnd)
 }
 
+/// The Quick Switch decision, with the same reason string the log carries.
+///
+/// [`is_quick_switch_target`] is this function plus logging and sampling. The
+/// inventory needs the answer for windows the user is not touching, and those
+/// answers must not land in the log.
+pub fn quick_switch_verdict(hwnd: HWND) -> Option<(&'static str, bool)> {
+    let shape = dialog_shape(hwnd)?;
+    if shape.is_file_dialog() {
+        return Some(("shell file dialog", true));
+    }
+    let facts = scan_dialog_facts(hwnd, shape);
+    match qs_decision(&facts) {
+        QsDecision::Attach(reason) => Some((reason, true)),
+        QsDecision::Skip(reason) => Some((reason, false)),
+    }
+}
+
 /// Can the Quick Switch attach here?
 pub fn is_quick_switch_target(hwnd: HWND) -> bool {
     let Some(shape) = dialog_shape(hwnd) else {
@@ -735,6 +752,17 @@ pub fn is_quick_switch_target(hwnd: HWND) -> bool {
     }
     let facts = scan_dialog_facts(hwnd, shape);
     let decision = qs_decision(&facts);
+    // Every decision is sampled once, so the settings page can show the
+    // dialogs this machine really met — refusals included.
+    super::dialogs::note(
+        hwnd,
+        &facts.exe,
+        &facts.title,
+        matches!(decision, QsDecision::Attach(_)),
+        match decision {
+            QsDecision::Attach(r) | QsDecision::Skip(r) => r,
+        },
+    );
     match decision {
         QsDecision::Attach(reason) => crate::debug_log::qs_log_verbose(&format!(
             "quick switch {hwnd:#x}: exe={} title={:?} edits={} combos={} attach={reason}",

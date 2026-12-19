@@ -19,6 +19,8 @@ import {
   type SchemeDef,
 } from "../shared/palettes";
 import { pick, RELEASES, type ReleaseKind } from "../shared/releases";
+import type { DialogsReport } from "../shared/types";
+import type { RuntimeStatus } from "../shared/types";
 
 /**
  * Native file dialogs are owned by the settings window, but the launcher sits
@@ -100,11 +102,15 @@ const NAV: { group: string; items: { id: string; label: string; icon: string }[]
       { id: "clipboard", label: "剪贴板", icon: "clipboard" },
       { id: "features", label: "实用工具", icon: "cpu" },
       { id: "apps", label: "应用", icon: "app" },
+      { id: "dialogs", label: "对话框兼容", icon: "window" },
     ],
   },
   {
     group: "关于",
-    items: [{ id: "about", label: "关于", icon: "info" }],
+    items: [
+      { id: "status", label: "运行状态", icon: "activity" },
+      { id: "about", label: "关于", icon: "info" },
+    ],
   },
 ];
 
@@ -343,6 +349,8 @@ export default function Settings() {
             {active === "clipboard" && <ClipboardPane s={settings} update={update} />}
             {active === "features" && <FeaturesPane s={settings} update={update} />}
             {active === "apps" && <AppsPane apps={apps} setApps={setApps} />}
+            {active === "dialogs" && <DialogsPane />}
+            {active === "status" && <RuntimePane />}
             {active === "about" && <AboutPane build={build} s={settings} update={update} />}
           </div>
         </main>
@@ -2427,8 +2435,341 @@ function AppsPane({
   );
 }
 
-const RELEASE_KIND: Record<ReleaseKind, string> = {
-  new: "新增",
+/**
+ * Which dialog families the Quick Switch rule can bind to, and what is on
+ * screen right now. The catalogue itself lives in `win/dialogs.rs` and is
+ * returned with the survey, so this page cannot drift from the rule that
+ * actually acts on those windows; `recent` is the same decision trail the
+ * hot path writes, not a second guess at it.
+ */
+const DIALOG_FAMILY: Record<string, string> = {
+  "shell-file": "系统打开 / 保存对话框",
+  "shell-folder": "系统「浏览文件夹」",
+  "app-folder": "应用自绘的选文件夹框",
+  hosted: "嵌在应用窗口里的系统对话框",
+  explorer: "用资源管理器窗口当选择器",
+  painted: "应用自己画的选择器",
+};
+
+const DIALOG_STATUS: Record<string, { label: string; can: boolean }> = {
+  yes: { label: "支持", can: true },
+  partial: { label: "部分", can: true },
+  no: { label: "不支持", can: false },
+};
+
+function DialogsPane() {
+  const [report, setReport] = useState<DialogsReport | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    setBusy(true);
+    api
+      .dialogsReport()
+      .then(setReport)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const live = report?.live ?? [];
+  const recent = report?.recent ?? [];
+
+  return (
+    <>
+      <h1>{t("对话框兼容")}</h1>
+      <p className="pane-sub">
+        {t(
+          "Windows 上会弹出「选文件 / 选文件夹」的地方就这六类。上面是识别依据与当前状态，下面是本机屏幕上真实存在的窗口，以及最近被跳过的对话框。",
+        )}
+      </p>
+
+      <Section title={t("识别依据")}>
+        <div className="list">
+          {(report?.catalog ?? []).map((f) => {
+            const st = DIALOG_STATUS[f.status] ?? DIALOG_STATUS.no;
+            return (
+              <div className="list-row" key={f.id}>
+                <div className="lr-body">
+                  <div className="lr-title">{t(DIALOG_FAMILY[f.id] ?? f.id)}</div>
+                  <div className="lr-sub">{f.marker}</div>
+                </div>
+                <span className="lr-tag" data-can={st.can ? "true" : "false"}>
+                  {t(st.label)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title={t("现在屏幕上")}>
+        <div className="list">
+          {live.map((d) => (
+            <div className="list-row" key={`${d.hwnd}`}>
+              <div className="lr-body">
+                <div className="lr-title">
+                  {d.title || d.class}
+                  {d.hosted ? ` · ${t("内嵌")}` : ""}
+                </div>
+                <div className="lr-sub">
+                  {d.exe} · {d.class} · {d.reason}
+                </div>
+              </div>
+              <span className="lr-tag" data-can={d.attach ? "true" : "false"}>
+                {t(d.attach ? "可用" : "跳过")}
+              </span>
+            </div>
+          ))}
+          {live.length === 0 && (
+            <div className="lr-empty">{t("当前没有打开的文件 / 文件夹对话框。")}</div>
+          )}
+        </div>
+        <div className="status-bar" style={{ marginTop: 10 }}>
+          <span className="spacer" />
+          <button className="btn" data-size="sm" disabled={busy} onClick={load}>
+            <Icon name="refresh" size={15} className={busy ? "spin" : ""} />
+            {t("刷新")}
+          </button>
+        </div>
+      </Section>
+
+      <Section title={t("最近遇到的对话框")}>
+        <div className="list">
+          {recent.map((r, i) => (
+            <div className="list-row" key={`${r.class}:${r.exe}:${r.reason}:${i}`}>
+              <div className="lr-body">
+                <div className="lr-title">{r.title || r.class}</div>
+                <div className="lr-sub">
+                  {r.exe || "—"} · {r.class} · {r.reason}
+                </div>
+              </div>
+              <span className="lr-tag" data-can={r.attach ? "true" : "false"}>
+                {t(r.attach ? "可用" : "跳过")}
+              </span>
+            </div>
+          ))}
+          {recent.length === 0 && <div className="lr-empty">{t("还没有遇到。")}</div>}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+const INDEX_STATE: Record<string, string> = {
+  ready: "已就绪",
+  scanning: "正在扫描",
+  idle: "未建立",
+};
+
+const START_FORM: Record<string, string> = {
+  none: "没有启动项",
+  quoted_self: "带引号，指向本程序",
+  quoted_other: "带引号，但指向别的路径",
+  unquoted: "没有引号，会在第一个空格处断开",
+};
+
+const TRUNCATION_KIND: Record<string, string> = {
+  dir: "目录",
+  file: "文件",
+  missing: "不存在",
+};
+
+const STARTED: Record<string, string> = {
+  this_boot: "本次开机之后",
+  earlier: "早于本次开机",
+  never: "没有记录",
+};
+
+/**
+ * What the app is doing right now, and whether sign-in actually worked.
+ *
+ * Both questions were only answerable from a terminal before (`--diagnose`,
+ * `qs.log`), which is exactly backwards: the person who needs the answer is
+ * the one looking at this window.
+ */
+function RuntimePane() {
+  const [status, setStatus] = useState<RuntimeStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(() => {
+    setBusy(true);
+    api
+      .runtimeStatus()
+      .then(setStatus)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const copyReport = () => {
+    if (!status) return;
+    api
+      .clipboardPushText(status.report)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => {});
+  };
+
+  const idx = status?.index;
+  const rec = status?.reconcile;
+  const truncates = status?.truncation ?? null;
+
+  return (
+    <>
+      <h1>{t("运行状态")}</h1>
+      <p className="pane-sub">
+        {t(
+          "索引是否还和磁盘一致、开机时到底有没有起来，这两件事只有这个进程自己知道。下面是本机现在的实际状态。",
+        )}
+      </p>
+
+      <Section title={t("索引")}>
+        <div className="list">
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("条目数")}</div>
+              <div className="lr-sub">{(idx?.count ?? 0).toLocaleString()}</div>
+            </div>
+            <span className="lr-tag" data-can={idx?.state === "ready" ? "true" : "false"}>
+              {t(INDEX_STATE[idx?.state ?? "idle"] ?? "未建立")}
+            </span>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("索引盘符")}</div>
+              <div className="lr-sub">{(idx?.roots ?? []).join(" · ") || "—"}</div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("上次建立")}</div>
+              <div className="lr-sub">
+                {idx && idx.lastBuilt > 0 ? stampText(idx.lastBuilt * 1000) : "—"}
+              </div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("上次对账")}</div>
+              <div className="lr-sub">
+                {rec
+                  ? `${stampText(rec.at * 1000)} · ${t("检查")} ${rec.checked.toLocaleString()} · ${t("用时")} ${(rec.ms / 1000).toFixed(1)}s`
+                  : t("本次运行还没有对账")}
+              </div>
+              {rec && (
+                <div className="lr-sub">
+                  {`${t("新增")} ${rec.added} · ${t("移除")} ${rec.removed} · ${t("删除子树")} ${rec.gone} · ${t("剪除")} ${rec.pruned} · ${t("离线盘")} ${rec.offline}`}
+                </div>
+              )}
+            </div>
+            {rec && (
+              <span className="lr-tag" data-can={rec.clean ? "true" : "false"}>
+                {t(rec.clean ? "一致" : "有变化")}
+              </span>
+            )}
+          </div>
+        </div>
+      </Section>
+
+      <Section title={t("开机启动")}>
+        <div className="list">
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("启动项")}</div>
+              <div className="lr-sub">{status?.entry || t("没有写入")}</div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("形态")}</div>
+              <div className="lr-sub">{t(START_FORM[status?.form ?? "none"] ?? "没有启动项")}</div>
+            </div>
+            {status?.entry && (
+              <span className="lr-tag" data-can={status.form === "quoted_self" ? "true" : "false"}>
+                {t(status.form === "quoted_self" ? "正常" : "需处理")}
+              </span>
+            )}
+          </div>
+          {truncates && (
+            <div className="list-row" data-tone="warn">
+              <div className="lr-body">
+                <div className="lr-title">{t("截断点")}</div>
+                <div className="lr-sub">
+                  {`${truncates} · ${t(TRUNCATION_KIND[status?.truncation_kind ?? ""] ?? "不存在")}`}
+                </div>
+                {status?.truncation_kind !== "missing" && (
+                  <div className="lr-sub">
+                    {t("开机时会去打开这个路径，Kestrel 自己不会启动。")}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">Windows</div>
+              <div className="lr-sub">{t(status?.blocked ? "已被禁用" : "未禁用")}</div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("安装")}</div>
+              <div className="lr-sub">
+                {t(
+                  status?.installed
+                    ? "已安装副本，接管开机启动"
+                    : "便携版，不接管开机启动",
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="lr-body">
+              <div className="lr-title">{t("上次启动")}</div>
+              <div className="lr-sub">
+                {status?.last_start_ms
+                  ? `${new Date(status.last_start_ms).toLocaleString()} · ${t(STARTED[status.started] ?? "没有记录")}`
+                  : t("没有记录")}
+              </div>
+            </div>
+          </div>
+        </div>
+        <p className="pane-sub" style={{ margin: "10px 0 0" }}>
+          {t(
+            status?.started === "this_boot"
+              ? "结论：本次开机后 Kestrel 启动过。"
+              : status?.started === "earlier"
+                ? "结论：本次开机后 Kestrel 没有启动，先看上面的截断点。"
+                : "结论：没有任何启动记录。",
+          )}
+        </p>
+      </Section>
+
+      <div className="status-bar" style={{ marginTop: 10 }}>
+        <span className="spacer" />
+        <button className="btn" data-size="sm" disabled={busy} onClick={load}>
+          <Icon name="refresh" size={15} className={busy ? "spin" : ""} />
+          {t("刷新")}
+        </button>
+        <button className="btn" data-size="sm" onClick={copyReport} disabled={!status}>
+          <Icon name="clipboard" size={15} />
+          {t(copied ? "已复制" : "复制诊断文本")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const RELEASE_KIND: Record<ReleaseKind, string> = {  new: "新增",
   improve: "改进",
   fix: "修复",
 };

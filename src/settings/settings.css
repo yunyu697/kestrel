@@ -661,6 +661,22 @@ textarea.input {
   vertical-align: 1px;
 }
 /* disabled favorite: dimmed but still editable */
+/* Same pill, unlit: a family the rule cannot bind to. Neutral, not a warning. */
+.list-row .lr-tag[data-can="false"] {
+  background: var(--surface-2);
+  color: var(--text-3);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+/* A row the diagnosis found a real problem in (an entry that will open the
+   wrong path at sign-in). Same edge marker as a warned `.row`, so "this one
+   needs you" looks the same wherever it appears. */
+.list-row[data-tone="warn"] {
+  box-shadow: inset 2px 0 0 var(--warn);
+  padding-left: calc(var(--sp-3) + 2px);
+}
+.list-row[data-tone="warn"] .lr-title {
+  color: var(--warn);
+}
 .list-row[data-disabled="true"] .lr-title,
 .list-row[data-disabled="true"] .lr-sub {
   opacity: 0.5;

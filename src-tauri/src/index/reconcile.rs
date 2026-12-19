@@ -1,0 +1,592 @@
+//! Incremental reconcile: bring a loaded index back in line with the disk by
+//! re-reading only the directories that actually changed.
+//!
+//! The alternative — walking every indexed drive — costs minutes on a machine
+//! with a million entries, so it was only ever run on startup when the cache
+//! was a day old or after the watcher overflowed. Both are "catch up with what
+//! happened while the index was not watching", and both can be answered far
+//! more cheaply: on NTFS a directory's own mtime moves whenever an entry is
+//! created, deleted or renamed inside it. So:
+//!
+//! * directory unchanged on disk  -> nothing under it was added or removed;
+//! * directory gone               -> its whole subtree goes;
+//! * directory's mtime differs    -> re-read *that* directory's entries only.
+//!
+//! Descendants are covered by the same rule one level down, because every
+//! directory is indexed with its own mtime. A change deep in a tree therefore
+//! costs one `read_dir` per changed directory on the path, not a walk.
+//!
+//! What this cannot see: writes *inside* a file (no entry changes, and the file
+//! row keeps its old size until something re-reads it), and changes hidden by
+//! an excluded directory — the same blind spots the full walk has, minus the
+//! file-size refresh. A file's size/mtime is refreshed whenever its directory
+//! is re-read, which is exactly when a file is created or renamed.
+//!
+//! The USN journal would be the authoritative source for this, but reading it
+//! needs a handle on the raw volume, which Windows only grants to an elevated
+//! process. Kestrel starts as the user; a mechanism that silently does nothing
+//! unless the app was launched as administrator is worse than none.
+
+use super::scan::Excludes;
+use super::{dir_of, make_entry_with, Index};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+
+/// Totals of one reconcile pass, for the log and the status page.
+#[derive(Debug, Default, Clone)]
+pub struct Stats {
+    /// Directories compared against the disk.
+    pub checked: usize,
+    /// Directories whose entries were actually re-read.
+    pub reread: usize,
+    /// Entries that appeared on disk and were not indexed.
+    pub added: usize,
+    /// Indexed entries whose directory no longer listed them.
+    pub removed: usize,
+    /// Whole subtrees dropped because the directory itself is gone.
+    pub gone: usize,
+    /// Entries dropped because an exclusion now covers them.
+    pub pruned: usize,
+    /// Directories on a volume that is not currently mounted, left alone.
+    pub offline: usize,
+    pub ms: u128,
+}
+
+impl Stats {
+    /// Nothing to report: the index already matched the disk.
+    pub fn quiet(&self) -> bool {
+        self.added == 0 && self.removed == 0 && self.gone == 0 && self.pruned == 0
+    }
+}
+
+/// One entry as the index currently holds it, without cloning the row.
+struct Known {
+    path: std::sync::Arc<str>,
+    size: u64,
+    mtime: i64,
+    is_dir: bool,
+}
+
+/// Reconcile the index with the disks.
+///
+/// `roots` is the configured drive list: a root that cannot be stat'ed at all
+/// (unplugged drive, disconnected network share) has its entries left alone —
+/// dropping them would empty the index for a drive that is merely offline and
+/// the next save would make that permanent.
+///
+/// `prune` asks for the exclusion sweep as well; it walks every entry once and
+/// is only worth paying when the exclusion list grew between versions.
+pub fn reconcile(
+    index: &Index,
+    roots: &[String],
+    excludes: &[String],
+    include_hidden: bool,
+    prune: bool,
+) -> Stats {
+    let started = std::time::Instant::now();
+    let ex = Excludes::new(excludes);
+    let mut stats = Stats::default();
+
+    // Lowercased roots, for the "is this directory on an offline volume" test.
+    let root_keys: Vec<String> = roots.iter().map(|r| r.to_lowercase()).collect();
+    let mut offline: HashMap<String, bool> = HashMap::new();
+
+    // The directories to check, each with its indexed mtime.
+    let mut dirs = snapshot(index);
+    if prune {
+        stats.pruned += prune_excluded(index, &ex);
+    }
+
+    // Parents before children: a path is always longer than its parent's, so
+    // sorting by length is enough and needs no per-comparison path logic.
+    dirs.sort_by_key(|(path, _, _)| path.len());
+
+    // Newly seen directories have no indexed mtime yet; they are re-read next
+    // round so their own children get indexed too. Bounded because each round
+    // strictly descends one level.
+    for _round in 0..8 {
+        let mut discovered: Vec<(String, i64)> = Vec::new();
+
+        // In-memory filtering first: a directory that already left the index,
+        // or sits on a volume that is not mounted, should not cost a disk seek.
+        let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(dirs.len());
+        for (dir, lower, mtime) in dirs.drain(..) {
+            if index.cancel.load(Ordering::Relaxed) {
+                stats.ms = started.elapsed().as_millis();
+                return stats;
+            }
+            if !index.knows(&dir) || lower.is_empty() {
+                // Dropped earlier in this pass (a parent's re-read removed it).
+                continue;
+            }
+            if offline_of(&lower, &root_keys, &mut offline) {
+                stats.offline += 1;
+                continue;
+            }
+            pending.push((dir, lower, mtime));
+        }
+
+        // The probes are the whole cost of a pass: one metadata call per
+        // directory, spread over a few threads so a large tree on a spinning
+        // disk does not spend minutes queueing seeks one at a time.
+        let probes = probe_mtimes(&pending);
+        stats.checked += pending.len();
+
+        let mut changed: Vec<String> = Vec::new();
+        for ((dir, _, mtime), probe) in pending.into_iter().zip(probes) {
+            match probe {
+                // Locked or denied: leave what the index has. The next pass can
+                // still fix it; guessing here would drop a readable subtree.
+                Probe::Skip => {}
+                Probe::Gone => {
+                    // The directory itself is gone: so is everything under it.
+                    index.remove_path(&dir);
+                    stats.gone += 1;
+                }
+                Probe::At(disk_mtime) => {
+                    // `i64::MIN` marks a directory this pass discovered: it was
+                    // just created, so it has to be read even though the row it
+                    // produced already carries the disk's current mtime.
+                    if mtime != i64::MIN && disk_mtime == mtime {
+                        continue;
+                    }
+                    changed.push(dir);
+                }
+            }
+        }
+
+        if !changed.is_empty() {
+            // Children are gathered in one sweep rather than up front: a pass
+            // usually re-reads a few thousand directories, and collecting the
+            // children of all sixty thousand costs more than the re-reads.
+            let wanted: HashSet<&str> = changed.iter().map(|d| d.as_str()).collect();
+            let mut children = children_of(index, &wanted);
+            for dir in changed {
+                if index.cancel.load(Ordering::Relaxed) {
+                    stats.ms = started.elapsed().as_millis();
+                    return stats;
+                }
+                stats.reread += 1;
+                let known = children.remove(&dir).unwrap_or_default();
+                reread_dir(
+                    index,
+                    &dir,
+                    &ex,
+                    include_hidden,
+                    known,
+                    &mut stats,
+                    &mut discovered,
+                );
+            }
+        }
+
+        if discovered.is_empty() {
+            break;
+        }
+        dirs = discovered
+            .into_iter()
+            .map(|(path, mtime)| {
+                let lower = path.to_lowercase();
+                (path, lower, mtime)
+            })
+            .collect();
+    }
+
+    stats.ms = started.elapsed().as_millis();
+    stats
+}
+
+/// Metadata probes in flight at once. Each one is a seek on a spinning disk;
+/// a few is enough to keep the queue busy without turning a background pass
+/// into a storm of its own.
+const PROBE_THREADS: usize = 6;
+
+/// What one directory's own metadata said.
+enum Probe {
+    /// The directory's current mtime.
+    At(i64),
+    /// The directory no longer exists.
+    Gone,
+    /// Could not be read; the index keeps what it has.
+    Skip,
+}
+
+/// Probe every pending directory's mtime, in parallel, in the given order.
+fn probe_mtimes(pending: &[(String, String, i64)]) -> Vec<Probe> {
+    let mut out: Vec<Probe> = Vec::with_capacity(pending.len());
+    out.resize_with(pending.len(), || Probe::Skip);
+    if pending.is_empty() {
+        return out;
+    }
+    // Probed in path order rather than check order: the check order follows the
+    // tree, which scatters seeks across the whole platter, and on a spinning
+    // disk that is the entire cost of the pass. `out` stays aligned with
+    // `pending` because the chunks are written back in place.
+    let mut order: Vec<u32> = (0..pending.len() as u32).collect();
+    order.sort_by(|a, b| pending[*a as usize].0.cmp(&pending[*b as usize].0));
+    let threads = PROBE_THREADS.min(pending.len()).max(1);
+    let chunk = order.len().div_ceil(threads);
+    let batches: Vec<Vec<(u32, Probe)>> = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(threads);
+        for i in 0..threads {
+            let slice = &order[i * chunk..];
+            if slice.is_empty() {
+                break;
+            }
+            handles.push(scope.spawn(move || {
+                slice
+                    .iter()
+                    .map(|&idx| {
+                        let probe =
+                            match std::fs::symlink_metadata(Path::new(&pending[idx as usize].0)) {
+                                Ok(m) => Probe::At(mtime_of(&m)),
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Probe::Gone,
+                                Err(_) => Probe::Skip,
+                            };
+                        (idx, probe)
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    for batch in batches {
+        for (idx, probe) in batch {
+            out[idx as usize] = probe;
+        }
+    }
+    out
+}
+
+/// Index snapshot: every indexed directory with its path, lowercase key and mtime.
+fn snapshot(index: &Index) -> Vec<(String, String, i64)> {
+    let store = index.store.read();
+    let mut dirs = Vec::with_capacity(store.entries.len() / 10);
+    for e in store.entries.iter() {
+        if e.is_dir {
+            let path = e.path.to_string();
+            let lower = path.to_lowercase();
+            dirs.push((path, lower, e.mtime));
+        }
+    }
+    dirs
+}
+
+/// Rows of the directories about to be re-read, keyed by their exact path.
+///
+/// Exact-case is sound here: both sides were produced by a walk of the same
+/// volume, so a child's parent segment is character-for-character the string
+/// that directory was indexed under.
+fn children_of(index: &Index, wanted: &HashSet<&str>) -> HashMap<String, Vec<Known>> {
+    let mut map: HashMap<String, Vec<Known>> = HashMap::with_capacity(wanted.len());
+    if wanted.is_empty() {
+        return map;
+    }
+    let store = index.store.read();
+    for e in store.entries.iter() {
+        let parent = dir_of(&e.path);
+        if wanted.contains(parent) {
+            map.entry(parent.to_string()).or_default().push(Known {
+                path: e.path.clone(),
+                size: e.size,
+                mtime: e.mtime,
+                is_dir: e.is_dir,
+            });
+        }
+    }
+    map
+}
+
+/// Drop entries an exclusion now covers.
+///
+/// The built-in exclusion list grows between versions (AppData, the temp
+/// folder, AI session directories), and an index written before that growth
+/// still holds everything those entries cover. The watcher never sees those
+/// paths again, so nothing else would ever ask for them to leave.
+fn prune_excluded(index: &Index, ex: &Excludes) -> usize {
+    let doomed: Vec<String> = {
+        let store = index.store.read();
+        store
+            .entries
+            .iter()
+            .filter(|e| ex.matches(&e.path))
+            .map(|e| e.path.to_string())
+            .collect()
+    };
+    if doomed.is_empty() {
+        return 0;
+    }
+    index.remove_paths(&doomed)
+}
+
+/// Whether `dir` sits on a root whose volume cannot be stat'ed.
+fn offline_of(dir: &str, roots: &[String], cache: &mut HashMap<String, bool>) -> bool {
+    let root = match roots.iter().find(|r| {
+        let r = r.to_lowercase();
+        let r = r.trim_end_matches('\\');
+        dir == r || dir.starts_with(&format!("{r}\\"))
+    }) {
+        Some(r) => r.clone(),
+        // Not under any configured root: it will be dropped when its parent is
+        // re-read, so simply leave it for the caller to handle.
+        None => return false,
+    };
+    if let Some(&off) = cache.get(&root) {
+        return off;
+    }
+    let off = std::fs::metadata(Path::new(&root)).is_err();
+    cache.insert(root, off);
+    off
+}
+
+/// Re-read one directory's immediate entries.
+fn reread_dir(
+    index: &Index,
+    dir: &str,
+    ex: &Excludes,
+    include_hidden: bool,
+    known: Vec<Known>,
+    stats: &mut Stats,
+    discovered: &mut Vec<(String, i64)>,
+) {
+    let mut seen: HashMap<String, ()> = HashMap::with_capacity(known.len());
+    let listed = match std::fs::read_dir(dir) {
+        Ok(it) => it,
+        Err(_) => return,
+    };
+    for item in listed.flatten() {
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = item.path();
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() || is_reparse(&meta) {
+            continue;
+        }
+        if !include_hidden && is_hidden(&meta) {
+            continue;
+        }
+        let shown = path.to_string_lossy().to_string();
+        if ex.matches(&shown) {
+            continue;
+        }
+        let key = name.to_lowercase();
+        seen.insert(key.clone(), ());
+        if let Some(old) = known.iter().find(|k| {
+            let leaf = k.path.rsplit('\\').next().unwrap_or("");
+            leaf.to_lowercase() == key
+        }) {
+            // Unchanged rows are not rewritten: re-upsert rebuilds the pinyin
+            // fields, and a re-read of a big folder would otherwise rebuild
+            // thousands of rows that did not move.
+            let same = old.size == meta.len()
+                && old.mtime == mtime_of(&meta)
+                && old.is_dir == meta.is_dir();
+            if same {
+                continue;
+            }
+        } else {
+            stats.added += 1;
+        }
+        if let Some(e) = make_entry_with(&path, Some(meta.clone())) {
+            if e.is_dir {
+                discovered.push((e.path.to_string(), i64::MIN));
+            }
+            index.upsert(e);
+        }
+    }
+    let stale: Vec<String> = known
+        .iter()
+        .filter(|k| {
+            let leaf = k.path.rsplit('\\').next().unwrap_or("");
+            !seen.contains_key(&leaf.to_lowercase())
+        })
+        .map(|k| k.path.to_string())
+        .collect();
+    if !stale.is_empty() {
+        stats.removed += index.remove_paths(&stale);
+    }
+}
+
+fn mtime_of(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(windows)]
+fn is_reparse(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & 0x400 != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn is_hidden(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    /// `FILE_ATTRIBUTE_HIDDEN` | `FILE_ATTRIBUTE_SYSTEM`
+    const HIDDEN: u32 = 0x2;
+    const SYSTEM: u32 = 0x4;
+    meta.file_attributes() & (HIDDEN | SYSTEM) != 0
+}
+
+#[cfg(not(windows))]
+fn is_hidden(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::{make_entry, Index};
+    use std::fs;
+
+    fn temp_root(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "kestrel-reconcile-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Index one directory and everything under it, the way the walker does.
+    fn seed(index: &Index, root: &std::path::Path) {
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            if let Some(e) = make_entry(&d) {
+                index.upsert(e);
+            }
+            for item in fs::read_dir(&d).unwrap().flatten() {
+                let p = item.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Some(e) = make_entry(&p) {
+                    index.upsert(e);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_created_while_closed_shows_up() {
+        let root = temp_root("new");
+        fs::write(root.join("a.txt"), b"1").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+        assert!(index.knows(&format!("{}\\a.txt", root.display())));
+
+        // Give the directory a newer mtime than the one that was indexed.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(root.join("b.md"), b"2").unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        assert_eq!(stats.added, 1, "{stats:?}");
+        assert!(index.knows(&format!("{}\\b.md", root.display())));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_deleted_while_closed_disappears() {
+        let root = temp_root("gone");
+        fs::write(root.join("a.txt"), b"1").unwrap();
+        fs::write(root.join("b.txt"), b"2").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::remove_file(root.join("b.txt")).unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        assert!(stats.removed >= 1, "{stats:?}");
+        assert!(!index.knows(&format!("{}\\b.txt", root.display())));
+        assert!(index.knows(&format!("{}\\a.txt", root.display())));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_subdirectory_created_with_files_is_indexed_one_level_down() {
+        let root = temp_root("deep");
+        let index = Index::new();
+        seed(&index, &root);
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let sub = root.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("deep.txt"), b"x").unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        assert!(index.knows(&format!("{}\\sub", root.display())));
+        assert!(
+            index.knows(&format!("{}\\sub\\deep.txt", root.display())),
+            "a new directory is re-read on the next round: {stats:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_offline_root_keeps_its_entries() {
+        let root = temp_root("offline");
+        fs::write(root.join("a.txt"), b"1").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+        let before = index.count();
+
+        // A drive letter that does not exist must not empty the index.
+        let roots = vec!["Q:\\".to_string()];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        assert_eq!(index.count(), before, "{stats:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_exclusion_that_grew_drops_what_it_covers() {
+        let root = temp_root("excl");
+        fs::create_dir_all(root.join("keep")).unwrap();
+        fs::write(root.join("keep\\a.txt"), b"1").unwrap();
+        fs::create_dir_all(root.join("drop")).unwrap();
+        fs::write(root.join("drop\\b.txt"), b"2").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &["drop".to_string()], false, true);
+        assert!(stats.pruned >= 1, "{stats:?}");
+        assert!(!index.knows(&format!("{}\\drop\\b.txt", root.display())));
+        assert!(index.knows(&format!("{}\\keep\\a.txt", root.display())));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_untouched_tree_is_not_re_read() {
+        let root = temp_root("calm");
+        fs::write(root.join("a.txt"), b"1").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        assert_eq!(stats.reread, 0, "{stats:?}");
+        assert!(stats.quiet(), "{stats:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+}

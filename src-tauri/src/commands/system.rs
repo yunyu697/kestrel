@@ -1,6 +1,7 @@
 //! Window management, system actions, colour picking and Quick Switch.
 
 use crate::state::AppState;
+use crate::win::dialogs;
 use crate::win::shell;
 use crate::win::window::{self, WindowInfo};
 use serde::Serialize;
@@ -10,6 +11,99 @@ use tauri::{AppHandle, State};
 #[tauri::command]
 pub fn list_windows(state: State<'_, Arc<AppState>>) -> Vec<WindowInfo> {
     window::list_windows(state.self_pid)
+}
+
+/// Everything the settings page needs to answer "which dialogs does Quick
+/// Switch actually drive": the family table, what is on screen now, and the
+/// dialogs this run already refused.
+#[derive(Serialize)]
+pub struct DialogsReport {
+    catalog: Vec<dialogs::Family>,
+    live: Vec<dialogs::WindowFacts>,
+    recent: Vec<dialogs::Sample>,
+}
+
+#[tauri::command]
+pub fn dialogs_report() -> DialogsReport {
+    DialogsReport {
+        catalog: dialogs::catalog(),
+        live: dialogs::survey(),
+        recent: dialogs::recent(),
+    }
+}
+
+/// One reconcile pass, as the status page shows it.
+#[derive(Serialize)]
+pub struct ReconcileInfo {
+    /// Unix seconds.
+    at: i64,
+    checked: usize,
+    reread: usize,
+    added: usize,
+    removed: usize,
+    gone: usize,
+    pruned: usize,
+    offline: usize,
+    ms: u64,
+    /// Nothing was added or removed: the index already matched the disks.
+    clean: bool,
+}
+
+/// What the app is doing and what the machine has, for the "Runtime" page.
+///
+/// This is the same ground `--diagnose` prints from a terminal, plus the index
+/// health that only the running process knows: whether startup is actually
+/// working and whether the index still matches the disks are the two things a
+/// user cannot check from anywhere else.
+#[derive(Serialize)]
+pub struct RuntimeStatus {
+    version: String,
+    index: crate::model::IndexStatus,
+    /// The last reconcile of this run, if one has finished yet.
+    reconcile: Option<ReconcileInfo>,
+    /// `--diagnose` output verbatim, for "copy and paste into a report".
+    report: String,
+    started: &'static str,
+    form: &'static str,
+    entry: Option<String>,
+    truncation: Option<String>,
+    truncation_kind: &'static str,
+    blocked: bool,
+    installed: bool,
+    last_start_ms: Option<u64>,
+    uptime_ms: Option<u64>,
+}
+
+#[tauri::command]
+pub fn runtime_status(state: State<'_, Arc<AppState>>) -> RuntimeStatus {
+    let snap = crate::diagnose::snapshot();
+    let reconcile = crate::commands::index::last_reconcile().map(|(at, s)| ReconcileInfo {
+        at,
+        checked: s.checked,
+        reread: s.reread,
+        added: s.added,
+        removed: s.removed,
+        gone: s.gone,
+        pruned: s.pruned,
+        offline: s.offline,
+        ms: s.ms as u64,
+        clean: s.quiet(),
+    });
+    RuntimeStatus {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        index: crate::commands::index::status_of(state.inner()),
+        reconcile,
+        report: crate::diagnose::report(),
+        started: snap.started,
+        form: snap.form,
+        entry: snap.entry,
+        truncation: snap.truncation,
+        truncation_kind: snap.truncation_kind,
+        blocked: snap.blocked,
+        installed: snap.installed,
+        last_start_ms: snap.last_start_ms,
+        uptime_ms: snap.uptime_ms,
+    }
 }
 
 #[tauri::command]

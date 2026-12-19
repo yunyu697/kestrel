@@ -479,6 +479,7 @@ extern "system" {
     ) -> LRESULT;
 }
 
+pub mod dialogs;
 pub mod icon;
 pub mod monitor;
 pub mod reg;

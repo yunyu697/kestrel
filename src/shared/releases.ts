@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-20",
+    title: {
+      zh: "三件事：对话框清单、增量对账、运行状态",
+      en: "Three things: dialog coverage, incremental reconcile, runtime status",
+      ja: "三つ：ダイアログ対応、差分照合、実行状態",
+      es: "Tres cosas: diálogos, conciliación incremental y estado",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "设置里新开「对话框兼容」页，列出会弹选文件框的六类应用",
+          en: "A new Dialog compatibility page lists the six families of file pickers",
+          ja: "設定に「ダイアログ対応」を追加。ファイル選択ダイアログを出す六つの系統を一覧",
+          es: "Nueva página Compatibilidad de diálogos: las seis familias de selectores de archivos",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "开机后按目录改动增量对账索引，不再全盘重扫一遍",
+          en: "Startup reconciling re-reads only the directories that changed, not the whole disk",
+          ja: "起動後は変更のあったフォルダーだけを照合し、全ディスクを走査しません",
+          es: "Al arrancar solo se releen las carpetas que cambiaron, no todo el disco",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "设置里新开「运行状态」页，索引健康与开机启动一处看全",
+          en: "A new Runtime status page shows index health and sign-in facts in one place",
+          ja: "設定に「実行状態」を追加。索引の健全性とサインイン起動を一画面に",
+          es: "Nueva página Estado de ejecución: salud del índice e inicio con Windows juntos",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.20",
     date: "2026-12-19",
     title: {
