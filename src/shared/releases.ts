@@ -27,6 +27,35 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.19",
+    date: "2026-12-19",
+    title: {
+      zh: "开机自启的登记值改成带引号的标准写法",
+      en: "The sign-in entry is rewritten in the quoted form",
+      ja: "サインインの登録値を引用符付きの正しい形に書き換え",
+      es: "La entrada de inicio de sesión se reescribe entre comillas",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "自启登记项改为带引号的完整路径，旧的无引号写法会被改回一次",
+          en: "The sign-in entry holds the quoted full path; a legacy unquoted value is rewritten once",
+          ja: "サインインの登録を引用符付きの完全パスに統一。旧い引用符なしの値は一度だけ書き換えます",
+          es: "La entrada de inicio lleva la ruta completa entre comillas; un valor antiguo sin comillas se reescribe una vez",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "改写后按字节比对，值一致就不再动它，不会每次开机重写",
+          en: "After that rewrite the value matches byte for byte, so later boots leave it alone",
+          ja: "書き換え後はバイト単位で一致するため、以降の起動では触りません",
+          es: "Tras esa reescritura el valor coincide byte a byte y los siguientes arranques no lo tocan",
+        },
+      },
+    ],
+  },  {
     version: "1.5.18",
     date: "2026-12-19",
     title: {

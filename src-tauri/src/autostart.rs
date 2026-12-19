@@ -68,17 +68,28 @@ pub fn plan(desired: bool, installed: bool, entry: Option<&str>, exe: &str) -> P
     }
 }
 
-/// Compare a stored command line with an executable path: quotes and stray
-/// whitespace are noise, arguments are not.
+/// The one form this build writes: the path in quotes.
+///
+/// Windows runs an unquoted entry too, but unquoted is ambiguous — it walks the
+/// string a space at a time looking for a program, so `C:\Users\Tyler.exe`
+/// would win over `C:\Users\Tyler Zhang\AppData\Local\Kestrel\kestrel.exe` if
+/// it ever existed, and the space it splits on depends on where the folders
+/// land. Comparisons elsewhere accept noise; this one does not, because it is
+/// what goes into the registry.
+fn canonical(exe: &str) -> String {
+    format!("\"{exe}\"")
+}
+
+/// Is the stored command exactly what this build would write?
+///
+/// Deliberately exact, not "equivalent". The old plugin left the path unquoted
+/// and once left a trailing space on it, and an earlier version of this module
+/// called those equivalent, so the entry was judged correct and never cleaned
+/// — it still holds that form today. Accepting noise here means the value never
+/// stabilises into the quoted form the release notes promise. One rewrite, then
+/// the string matches byte for byte and every later boot leaves it alone.
 fn same_path(stored: &str, exe: &str) -> bool {
-    let clean = |s: &str| {
-        s.trim()
-            .trim_matches('"')
-            .trim()
-            .replace('/', "\\")
-            .to_lowercase()
-    };
-    clean(stored) == clean(exe)
+    stored == canonical(exe)
 }
 
 /// Is this executable a copy that lives in an install folder?
@@ -292,15 +303,22 @@ mod tests {
             plan(true, true, Some(r"D:\old\kestrel.exe"), EXE),
             Plan::Write
         );
-        // The old plugin stored the path unquoted and once left a trailing
-        // space; both must count as "already right" so sign-in does not rewrite
-        // the value on every boot.
-        assert_eq!(plan(true, true, Some(EXE), EXE), Plan::Leave);
+        // The form this build writes is left alone.
         assert_eq!(
             plan(true, true, Some(&format!("\"{EXE}\"")), EXE),
             Plan::Leave
         );
-        assert_eq!(plan(true, true, Some(&format!("{EXE} ")), EXE), Plan::Leave);
+    }
+
+    #[test]
+    fn an_entry_left_in_the_old_unquoted_form_is_normalised_once() {
+        // What the old plugin actually left behind: no quotes, and a trailing
+        // space. Windows runs it, so an earlier version of `same_path` called it
+        // equivalent and the entry stayed like this forever.
+        assert_eq!(plan(true, true, Some(EXE), EXE), Plan::Write);
+        assert_eq!(plan(true, true, Some(&format!("{EXE} ")), EXE), Plan::Write);
+        // A quoted path in another case, or with forward slashes, is also not
+        // byte-identical, so it gets rewritten into the canonical form.
         assert_eq!(
             plan(
                 true,
@@ -308,8 +326,12 @@ mod tests {
                 Some(r"c:\users\tyler zhang\appdata\local\kestrel\kestrel.exe"),
                 EXE
             ),
-            Plan::Leave
+            Plan::Write
         );
+        assert_eq!(canonical(EXE), format!("\"{EXE}\""));
+        // …and the value this build writes compares equal to itself, so the
+        // rewrite happens once, not on every boot.
+        assert!(same_path(&canonical(EXE), EXE));
     }
 
     #[test]
