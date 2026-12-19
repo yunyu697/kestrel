@@ -7,6 +7,7 @@ mod cli;
 mod clipboard;
 mod commands;
 mod debug_log;
+mod diagnose;
 mod hotkeys;
 mod i18n;
 mod index;
@@ -41,6 +42,11 @@ pub fn run() {
         }
         cli::Action::Version => {
             cli::emit(&cli::version_text());
+            return;
+        }
+        // Reports on the machine only: no window, no lock, no index.
+        cli::Action::Diagnose => {
+            cli::emit(&diagnose::report());
             return;
         }
         cli::Action::Run { settings } => settings,

@@ -26,6 +26,8 @@ Kestrel — 即时文件搜索与启动器
   --settings        直接打开设置窗口，不经过托盘图标。
                     已经有一份在运行时，会请那一份打开设置，
                     不会再启动第二个实例。
+  --diagnose        检查开机启动是否真的会生效，打印结果后退出。
+                    会读注册表里的值、Windows 是否禁用、上次启动时间。
   -h, --help        显示本说明后退出。
   -V, --version     显示版本号后退出。
 
@@ -37,6 +39,8 @@ Kestrel — 即时文件搜索与启动器
 pub enum Action {
     /// Start normally; `settings` also opens the settings window.
     Run { settings: bool },
+    /// Print the startup diagnosis and exit.
+    Diagnose,
     /// Print [`HELP`] and exit.
     Help,
     /// Print the version and exit.
@@ -55,6 +59,9 @@ pub fn parse(args: &[String]) -> Action {
     }
     if has("-V") || has("--version") {
         return Action::Version;
+    }
+    if has("--diagnose") {
+        return Action::Diagnose;
     }
     Action::Run {
         settings: has("--settings"),
@@ -208,7 +215,7 @@ mod tests {
 
     #[test]
     fn help_documents_every_public_flag() {
-        for flag in ["--settings", "--help", "--version"] {
+        for flag in ["--settings", "--diagnose", "--help", "--version"] {
             assert!(HELP.contains(flag), "help does not mention {flag}");
         }
         for internal in ["--open-helper", "--run-helper", "--watchdog", "--install"] {
@@ -217,6 +224,22 @@ mod tests {
                 "help should not advertise the internal flag {internal}"
             );
         }
+    }
+
+    #[test]
+    fn diagnose_is_its_own_action_and_loses_to_help() {
+        assert_eq!(
+            parse(&argv(&["kestrel.exe", "--diagnose"])),
+            Action::Diagnose
+        );
+        assert_eq!(
+            parse(&argv(&["kestrel.exe", "--diagnose", "--help"])),
+            Action::Help
+        );
+        assert_eq!(
+            parse(&argv(&["kestrel.exe", "--diagnose", "-V"])),
+            Action::Version
+        );
     }
 
     #[test]

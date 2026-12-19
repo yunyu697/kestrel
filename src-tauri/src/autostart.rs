@@ -237,6 +237,11 @@ pub fn unblock() -> bool {
     false
 }
 
+/// The raw state of the machine, for callers that only report on it.
+pub fn facts() -> Facts {
+    read_facts()
+}
+
 fn read_facts() -> Facts {
     #[cfg(windows)]
     {

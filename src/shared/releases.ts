@@ -27,6 +27,44 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.20",
+    date: "2026-12-19",
+    title: {
+      zh: "开机启动能不能用，现在可以自己查",
+      en: "Sign-in startup can be checked on the spot",
+      ja: "サインイン時の起動をその場で確認できるように",
+      es: "El arranque al iniciar sesión ya se puede comprobar",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "命令行多一个检查项，读完注册表直接给结论，不打开界面",
+          en: "A command-line check that reads the registry and prints a verdict, no window",
+          ja: "コマンドラインから確認でき、ウィンドウは開かずに結論だけ出します",
+          es: "Una comprobación desde la línea de comandos que lee el registro y da un veredicto",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "会算出这条路径被空格截断后指向谁，以及那个对象现在存在不存在",
+          en: "It works out what an unquoted path would be cut down to, and whether that exists",
+          ja: "引用符なしのパスがどこで切られ、その先が実在するかを判定します",
+          es: "Calcula a qué se reduciría una ruta sin comillas y si ese objeto existe",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "还会对照本次开机时间，回答这次登录到底起没起来",
+          en: "It also compares against this boot, so it can say whether this sign-in started it",
+          ja: "今回の起動時刻と比べて、このサインインで起動したかを答えます",
+          es: "También lo compara con este arranque para decir si esta sesión lo inició",
+        },
+      },
+    ],
+  },  {
     version: "1.5.19",
     date: "2026-12-19",
     title: {
