@@ -169,7 +169,20 @@ body.win-settings {
   font-size: var(--fs-body);
   font-weight: 500;
   cursor: pointer;
+  /* .sb-nav-item is a <button> now so the rail is keyboard-reachable; strip the
+     UA chrome back to what the row used to look like as a <div>. */
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  font-family: inherit;
+  text-align: left;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.sb-nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .sb-nav-item:hover {
   background: var(--hover);
@@ -954,19 +967,24 @@ textarea.input {
   cursor: default;
 }
 
-/* responsive: narrower settings window */
+/* Responsive: narrower settings window. The four skins each pin their own
+   `.sb-side` width through `[data-style="…"] .sb-side` (0,2,0), so a plain
+   `.sb-side` here (0,1,0) never applied and the rail stayed 88–240px wide at
+   660×468 — it ate the pane instead of folding to an icon rail. `:root[data-style]`
+   is (0,3,0) and wins on specificity regardless of which stylesheet loads last. */
 @media (max-width: 720px) {
-  .sb-side {
+  :root[data-style] .sb-side {
     width: 56px;
     padding: 14px 6px;
   }
-  .sb-side .nav-label,
-  .sb-side .nav-group-label {
+  :root[data-style] .sb-side .nav-label,
+  :root[data-style] .sb-side .nav-group-label {
     display: none;
   }
-  .sb-nav-item {
+  :root[data-style] .sb-side .sb-nav-item {
     justify-content: center;
     padding: 0;
+    gap: 0;
   }
   .sb-content {
     padding: 20px 16px 50px;

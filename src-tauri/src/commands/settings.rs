@@ -147,7 +147,9 @@ pub fn build_info(state: State<'_, Arc<AppState>>) -> BuildInfo {
         build: env!("KESTREL_BUILD").parse().unwrap_or(0),
         built_at: env!("KESTREL_BUILT_AT").into(),
         arch: std::env::consts::ARCH.into(),
-        os: format!("Windows {}", std::env::consts::OS),
+        // `consts::OS` already says "windows" here, so the old format read
+        // "Windows windows" on the About page. Name the platform once.
+        os: "Windows".into(),
         index_count: state.index.count(),
         index_roots: state.index.roots.read().clone(),
     }

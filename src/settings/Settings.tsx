@@ -131,6 +131,29 @@ export default function Settings() {
 
   const saveTimer = useRef<number | null>(null);
   const loaded = useRef(false);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  // One tab stop for the whole rail, arrows move inside it — the pattern every
+  // tablist uses. Clicking a row also activates it, so the two input methods
+  // stay in step instead of drifting into "focused but not shown".
+  const onNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+    const items = Array.from(navRef.current?.querySelectorAll<HTMLButtonElement>(".sb-nav-item") ?? []);
+    if (!items.length) return;
+    e.preventDefault();
+    const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+    const at = cur < 0 ? 0 : cur;
+    const next =
+      e.key === "Home" ? 0
+      : e.key === "End" ? items.length - 1
+      : e.key === "ArrowDown" ? Math.min(items.length - 1, at + 1)
+      : Math.max(0, at - 1);
+    const el = items[next];
+    if (el) {
+      el.focus();
+      el.click();
+    }
+  };
   // Re-render every label when the language changes.
   const lang = useLang();
   void lang;
@@ -227,8 +250,10 @@ export default function Settings() {
       <div className="sb-title" data-tauri-drag-region>
         <div className="brand">
           <div className="logo" role="img" aria-label="Kestrel" />
-          <span>{t("Kestrel 设置")}{(lang === "zh" || lang === "zh-TW") && <small>{t("隼")}</small>}
-          </span>
+          {/* Was "Kestrel 设置" + a <small>隼</small>, which read as one word:
+              "Kestrel 设置隼". The brand is "Kestrel 隼"; the page name already
+              sits on the right, so the title bar no longer repeats 设置. */}
+          <span>{t("Kestrel 隼")}</span>
         </div>
         <div className="spacer" />
         <div className="title-name">{t("设置")}</div>
@@ -238,14 +263,23 @@ export default function Settings() {
       </div>
 
       <div className="sb-body">
-        <nav className="sb-side">
+        <nav className="sb-side" role="tablist" aria-orientation="vertical" aria-label={t("设置")} ref={navRef} onKeyDown={onNavKeyDown}>
           {NAV.map((g) => (
             <div key={g.group} className="nav-group">
-              <div className="nav-group-label">{t(g.group)}</div>
+              <div className="nav-group-label" aria-hidden="true">{t(g.group)}</div>
               {g.items.map((it) => (
-                <div
+                // A real <button>, not a clickable <div>: the sidebar is the
+                // only way into any page, and it used to be reachable by mouse
+                // alone — 12 rows, 12 tab stops nobody could take. Roving
+                // tabindex keeps the whole rail to a single stop, arrows move.
+                <button
                   key={it.id}
+                  type="button"
                   className="sb-nav-item"
+                  role="tab"
+                  aria-selected={active === it.id}
+                  tabIndex={active === it.id ? 0 : -1}
+                  title={t(it.label)}
                   data-active={active === it.id}
                   onClick={() => setActive(it.id)}
                 >
@@ -253,7 +287,7 @@ export default function Settings() {
                     <Icon name={it.icon} size={17} />
                   </span>
                   <span className="nav-label">{t(it.label)}</span>
-                </div>
+                </button>
               ))}
             </div>
           ))}
@@ -2212,7 +2246,7 @@ function ClipboardPane({ s, update }: { s: Settings; update: Updater }) {
   return (
     <>
       <h1>{t("剪贴板")}</h1>
-      <p className="pane-sub">{t("在启动器中按 Tab 切换至剪贴板历史，随时回溯与粘贴。")}</p>
+      <p className="pane-sub">{t("在启动器中按 Ctrl+1 切换至剪贴板历史，随时回溯与粘贴。")}</p>
       <Section title={t("历史记录")}>
         <div className="card">
           <Row label={t("启用剪贴板历史")} desc={t("监听复制内容并建立历史")}>

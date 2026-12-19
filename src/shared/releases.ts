@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.5.16",
+    date: "2026-12-19",
+    title: {
+      zh: "键盘不再只活在搜索框里",
+      en: "The keyboard no longer lives inside the search box",
+      ja: "キーボードが検索ボックスの中だけの存在ではなくなりました",
+      es: "El teclado ya no vive solo dentro del cuadro de búsqueda",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "右键菜单和确认框里的 Esc、↑↓、↵ 重新生效；关掉浮层后光标自动回到搜索框",
+          en: "Esc, the arrows and Enter work again in the action menu and the confirm sheet, and the caret returns to the search box when a sheet closes",
+          ja: "右クリックメニューと確認ダイアログで Esc・↑↓・↵ が再び効きます。閉じるとカーソルは検索ボックスへ戻ります",
+          es: "Esc, las flechas y Enter vuelven a funcionar en el menú y en el cuadro de confirmación, y el cursor regresa al buscador al cerrarlos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "浮层遮罩真正变暗：浅色主题下不再是一层白雾，底下的内容也不该再看得一清二楚",
+          en: "Scrims actually dim now: no more white haze in the light theme, and the list behind them stops reading as if nothing happened",
+          ja: "オーバーレイの幕が本当に暗くなりました。ライトテーマの白い霧はなくなり、背後の一覧も透けて見えません",
+          es: "Las capas de fondo ahora oscurecen de verdad: se acabó la bruma blanca del tema claro y la lista de detrás ya no se lee",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "窄窗口下设置侧栏收成 56px 图标栏（四种皮肤一致），不再把正文挤没",
+          en: "At narrow widths the settings rail folds to a 56px icon strip in all four styles instead of eating the pane",
+          ja: "狭いウィンドウでは設定のサイドバーが 56px のアイコン列に畳まれます（4 スタイル共通）。本文を圧迫しません",
+          es: "En ventanas estrechas la barra de ajustes se pliega a una tira de iconos de 56px en los cuatro estilos, sin comerse el panel",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置侧栏可以用键盘进入：Tab 进入，↑↓ 或 Home/End 切换页面，不要再只能靠鼠标",
+          en: "The settings rail is reachable from the keyboard: Tab in, then arrows or Home/End to switch pages",
+          ja: "設定のサイドバーをキーボードで操作できます。Tab で入り、↑↓ または Home/End でページを切り替えます",
+          es: "La barra de ajustes se alcanza con el teclado: Tab para entrar y flechas o Inicio/Fin para cambiar de página",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "修掉三处写错的字：标题栏的「Kestrel 设置隼」、关于页的「Windows windows」、剪贴板页把 Ctrl+1 写成 Tab",
+          en: "Three wrong labels fixed: “Kestrel 设置隼” in the title bar, “Windows windows” on About, and the clipboard page calling Ctrl+1 Tab",
+          ja: "3 か所の誤記を修正：タイトルバーの「Kestrel 设置隼」、About の「Windows windows」、クリップボードで Ctrl+1 を Tab と書いていた点",
+          es: "Tres rótulos corregidos: «Kestrel 设置隼» en la barra de título, «Windows windows» en Acerca de y la página del portapapeles llamando Tab a Ctrl+1",
+        },
+      },
+    ],
+  },
+  {
     version: "1.5.15",
     date: "2026-12-17",
     title: {

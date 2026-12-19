@@ -120,8 +120,8 @@ const en: Dict = {
   "在侧面展示文件信息与缩略图": "Show file details and thumbnails in a side panel",
   "在启动器中切换到「笔记」标签即可查看与复制。":
     "Open the Notes tab in the launcher to view and copy.",
-  "在启动器中按 Tab 切换至剪贴板历史，随时回溯与粘贴。":
-    "Press Tab in the launcher to open clipboard history and paste anytime.",
+  "在启动器中按 Ctrl+1 切换至剪贴板历史，随时回溯与粘贴。":
+    "Press Ctrl+1 in the launcher to open clipboard history and paste anytime.",
   "在打开/保存对话框中直接定位文件": "Jump to a file right inside open/save dialogs",
   "在搜索框直接输入算式，实时得出结果":
     "Type a calculation in the search box for an instant result",
@@ -728,8 +728,8 @@ const ja: Dict = {
   "在侧面展示文件信息与缩略图": "ファイル情報とサムネイルをサイドに表示",
   "在启动器中切换到「笔记」标签即可查看与复制。":
     "ランチャーの「ノート」タブで表示・コピーできます。",
-  "在启动器中按 Tab 切换至剪贴板历史，随时回溯与粘贴。":
-    "ランチャーで Tab を押すとクリップボード履歴を開けます。",
+  "在启动器中按 Ctrl+1 切换至剪贴板历史，随时回溯与粘贴。":
+    "ランチャーで Ctrl+1 を押すとクリップボード履歴を開けます。",
   "在打开/保存对话框中直接定位文件": "開く/保存ダイアログ内で直接ファイルへ移動",
   "在搜索框直接输入算式，实时得出结果":
     "検索ボックスに式を入力すると即座に計算します",
@@ -1340,8 +1340,8 @@ const es: Dict = {
     "Mostrar detalles y miniaturas en un panel lateral",
   "在启动器中切换到「笔记」标签即可查看与复制。":
     "Abre la pestaña Notas del lanzador para ver y copiar.",
-  "在启动器中按 Tab 切换至剪贴板历史，随时回溯与粘贴。":
-    "Pulsa Tab en el lanzador para abrir el historial del portapapeles.",
+  "在启动器中按 Ctrl+1 切换至剪贴板历史，随时回溯与粘贴。":
+    "Pulsa Ctrl+1 en el lanzador para abrir el historial del portapapeles.",
   "在打开/保存对话框中直接定位文件":
     "Ir a un archivo directamente en los diálogos de abrir/guardar",
   "在搜索框直接输入算式，实时得出结果":
@@ -1959,8 +1959,8 @@ const zhTW: Dict = {
   "在侧面展示文件信息与缩略图": "在側面顯示檔案資訊與縮圖",
   "在启动器中切换到「笔记」标签即可查看与复制。":
     "在啟動器中切換到「筆記」索引標籤即可檢視與複製。",
-  "在启动器中按 Tab 切换至剪贴板历史，随时回溯与粘贴。":
-    "在啟動器中按 Tab 切換至剪貼簿歷史，隨時回溯與貼上。",
+  "在启动器中按 Ctrl+1 切换至剪贴板历史，随时回溯与粘贴。":
+    "在啟動器中按 Ctrl+1 切換至剪貼簿歷史，隨時回溯與貼上。",
   "在打开/保存对话框中直接定位文件": "在開啟/儲存對話方塊中直接定位檔案",
   "在搜索框直接输入算式，实时得出结果": "在搜尋框直接輸入算式，即時得出結果",
   "在文件对话框内按下以唤起选择": "在檔案對話方塊內按下以喚起選擇",

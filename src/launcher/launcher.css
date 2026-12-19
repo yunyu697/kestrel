@@ -911,10 +911,15 @@
 
 /* ---------------- action menu ---------------- */
 
+/* A scrim must darken what is behind it. This one was `--surface` at 55%, and
+   `--surface` is near-white in the light theme — so the "dimmed" plane read as
+   a white sheet laid over the list, the row under the menu stayed perfectly
+   readable, and in the dark theme it flipped to a grey haze. Ink at a fixed
+   alpha works in both themes: it can only ever subtract light. */
 .scrim {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  background: color-mix(in srgb, #0b0d12 42%, transparent);
   backdrop-filter: blur(2px);
   z-index: 20;
   animation: fade-in 140ms var(--ease) both;
@@ -1028,7 +1033,7 @@
    both look identical — it lives outside the card and therefore can never be
    clipped by the card's overflow. */
 .scrim[data-soft="true"] {
-  background: color-mix(in srgb, var(--surface) 22%, transparent);
+  background: color-mix(in srgb, #0b0d12 18%, transparent);
   backdrop-filter: blur(1px);
 }
 .actions.menu-pop {
