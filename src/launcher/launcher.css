@@ -1274,7 +1274,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  /* The 16px at the bottom is the same allowance as `.list-wrap`: without it the
+     final entry parks inside the surface fade and its subtitle goes grey. */
+  padding: 6px 6px 22px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1299,6 +1301,11 @@
   width: 100%;
   align-items: flex-start;
   transition: background var(--dur-fast) var(--ease);
+  /* `block: "nearest"` stops the moment the entry touches the port edge, which
+     put the selected entry exactly under the 20px surface fade and the 12px top
+     mask — its subtitle read as washed out at the one moment the user is about
+     to act on that line. These margins keep it one gap clear on both sides. */
+  scroll-margin-block: 12px 20px;
 }
 .clip-item[data-selected="true"] {
   background: var(--hover);
