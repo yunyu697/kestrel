@@ -155,6 +155,7 @@ export default function Settings() {
   const saveTimer = useRef<number | null>(null);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLElement | null>(null);
   // Which end of the rail has rows beyond it. The rail is exactly as tall as
   // its 14 rows at the ant canvas (568 px both), so any smaller work area —
   // a 1366×768 laptop at 150 %, say — puts rows out of sight with nothing on
@@ -198,6 +199,39 @@ export default function Settings() {
     window.addEventListener("resize", keepVisible);
     return () => window.removeEventListener("resize", keepVisible);
   }, [active]);
+
+  // Every page keeps the offset the reader left it at, and nobody inherits
+  // somebody else's. `.sb-content` is one scroller shared by all 12 pages, so
+  // leaving 自定义命令 at its end (scrollTop 564) opened 外观 at 564 as well —
+  // the card's title and the first group label were already above the viewport,
+  // and the page looked like it had opened in the middle. Reading the memo back
+  // is what turns "where I was" into context instead of a leftover.
+  //
+  // The offset has to be taken while the old page is still on screen: measuring
+  // it when React has already swapped the pane in reads the *clamped* leftover
+  // (the short page pulls 1391 down to its own 118), and that number gets saved
+  // as "where the reader was". So every scroll records itself, continuously.
+  const scrollMemo = useRef<Record<string, number>>({});
+  const scrollQuiet = useRef(false);
+  const draftPage = cmdEdit ? "commands" : webEdit ? "web" : null;
+  const onContentScroll = () => {
+    const el = contentRef.current;
+    if (!el || scrollQuiet.current) return;
+    scrollMemo.current[active] = el.scrollTop;
+  };
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    // The swap itself fires a scroll (the new, shorter page clamps the old
+    // offset), which is not the reader moving — keep it out of the memo.
+    scrollQuiet.current = true;
+    // An open editor scrolled itself into view on mount (a child effect, so it
+    // has already run); restoring a memo here would push it back off screen.
+    if (!draftPage || draftPage !== active) el.scrollTop = scrollMemo.current[active] ?? 0;
+    // Two frames: one for React's commit, one for the layout it triggers.
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => { scrollQuiet.current = false; }));
+    return () => cancelAnimationFrame(id);
+  }, [active, draftPage]);
 
   // Fading the rail's ends is the only affordance it has: its scrollbar is an
   // overlay that stays invisible until something scrolls, and a row sliced at
@@ -503,7 +537,7 @@ export default function Settings() {
           ))}
         </nav>
 
-        <main className="sb-content">
+        <main className="sb-content" ref={contentRef} onScroll={onContentScroll}>
           <div className="sb-crumb">
             <span>{t("设置")}</span>
             <span className="crumb-sep">›</span>

@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.11",
+    date: "2026-12-24",
+    title: {
+      zh: "每页记住自己读到哪儿",
+      en: "Each page reopens where it was left",
+      ja: "ページごとに、読んでいた位置を覚えます",
+      es: "Cada página se abre en el punto donde se dejó",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "滚到底再切页，新页不再沿用上一页的偏移、标题被顶出屏幕",
+          en: "Leaving a scrolled page no longer drops the next one mid-way with its title above the viewport",
+          ja: "スクロールしたまま別のページを開いても、見出しが画面の外に外れません",
+          es: "Cambiar de página ya no hereda el desplazamiento anterior: el título sigue a la vista",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "离开的页面会记住滚动位置，切回来仍在原处",
+          en: "A page that was left remembers its offset and reopens exactly there",
+          ja: "離れたページはスクロール位置を覚え、戻れば同じ場所に開きます",
+          es: "La página que se deja atrás recuerda su posición y se abre ahí al volver",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.10",
     date: "2026-12-23",
     title: {

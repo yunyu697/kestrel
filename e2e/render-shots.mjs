@@ -650,6 +650,10 @@ const clickEditorSave = async () => {
 
 const NEW_CMD_TARGET = "C:\\Windows\\System32\\notepad.exe";
 
+// Read from the page inside a state, asserted after the shot: how far 外观 was
+// scrolled away, and where 索引 (never scrolled by anyone) opened.
+const SCROLL_PROBE = { mark: -1, fresh: -1 };
+
 // Three states, one per sentence this release has to keep true: a settled
 // index, a walk that this window did not start, and a shortcut the system
 // refused. Each is the state a person actually hits — none of them is a mock-up
@@ -743,6 +747,24 @@ const SETTINGS_STATES = {
     await fillEditorValue("目标", NEW_CMD_TARGET);
     await clickNav("外观");
     await sleep(320);
+  },
+  // 外观 is scrolled to its end, then 索引 is opened and 外观 come back to. All 12
+  // pages share one scroller, so 索引 used to open at 外观's offset with its own
+  // first line already above the viewport, and coming back lost the place. Each
+  // page now owns its offset: a fresh page opens at 0, a page you left reopens
+  // where you left it.
+  "settings-scroll-kept": async () => {
+    await clickNav("外观");
+    SCROLL_PROBE.mark = await evaluate(`(() => {
+      const el = document.querySelector(".sb-content");
+      el.scrollTop = el.scrollHeight;
+      return Math.round(el.scrollTop);
+    })()`);
+    await sleep(260);
+    await clickNav("索引");
+    SCROLL_PROBE.fresh = await evaluate(`Math.round(document.querySelector(".sb-content").scrollTop)`);
+    await clickNav("外观");
+    await sleep(300);
   },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
@@ -953,6 +975,16 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = dot && dot.attr && dot.w === "6px" && /""/.test(dot.content) ? 1 : 0;
       if (!undoOk) console.log(`   draft-dot debug ${JSON.stringify(dot)}`);
     }
+    if (label === "settings-scroll-kept") {
+      const back = await evaluate(`Math.round(document.querySelector(".sb-content").scrollTop)`);
+      const mark = SCROLL_PROBE.mark;
+      // 索引 was never scrolled: it has to open at its own top. 外观 has to come
+      // back exactly where it was left — and that place has to be a real offset,
+      // otherwise the assertion passes on a page that never scrolls.
+      undoOk = mark > 200 && SCROLL_PROBE.fresh === 0 && Math.abs(back - mark) <= 4 ? 1 : 0;
+      if (!undoOk)
+        console.log(`   scroll debug mark=${mark} fresh=${SCROLL_PROBE.fresh} back=${back}`);
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -999,9 +1031,13 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                 ? /外观/.test(s.pane ?? "")
                   ? 0
                   : 1
-              : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
-                ? 0
-                : 1;
+                : label === "settings-scroll-kept"
+                  ? /外观/.test(s.pane ?? "")
+                    ? 0
+                    : 1
+                  : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
+                    ? 0
+                    : 1;
     // The rail itself: 14 rows, the last group renamed away from the item it
     // contains, and an edge fade exactly when there is something past the edge.
     const railOk = r && r.items === 14 && r.groups[r.groups.length - 1] === "信息";
