@@ -722,6 +722,28 @@ const SETTINGS_STATES = {
     await clickEditorSave();
     await sleep(420);
   },
+  // The editor is opened, half filled, then the page is left and come back to.
+  // Panes are mounted conditionally, and the draft used to live inside the
+  // editor, so the page switch silently threw the typing away. Here the value
+  // has to be exactly what was typed two navigations ago.
+  "settings-draft-kept": async () => {
+    await clickNav("自定义命令");
+    await clickAddCommand();
+    await fillEditorValue("目标", NEW_CMD_TARGET);
+    await clickNav("外观");
+    await clickNav("自定义命令");
+    await sleep(320);
+  },
+  // Same draft, but the shot is taken from another page: the rail has to admit
+  // that 自定义命令 is holding something unsaved, otherwise the edit is still
+  // there and nothing on screen says so.
+  "settings-draft-dot": async () => {
+    await clickNav("自定义命令");
+    await clickAddCommand();
+    await fillEditorValue("目标", NEW_CMD_TARGET);
+    await clickNav("外观");
+    await sleep(320);
+  },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
   // gone with the strip naming it — the sonner-style toast that used to say
@@ -745,8 +767,11 @@ const SETTINGS_STATES = {
 };
 
 const stateArg = args.find((a) => STATES[a] || SETTINGS_STATES[a]);const isSettingsState = (label) => Object.prototype.hasOwnProperty.call(SETTINGS_STATES, label);
-const STATES_TO_RUN = stateArg && !isSettingsState(stateArg) ? [stateArg] : [];
-const SETTINGS_TO_RUN = stateArg ? (isSettingsState(stateArg) ? [stateArg] : []) : Object.keys(SETTINGS_STATES);
+// `--settings-only` runs the whole settings suite and none of the launcher
+// states: the settings window has enough sentences to keep true on its own.
+const SETTINGS_ONLY = args.includes("--settings-only");
+const STATES_TO_RUN = SETTINGS_ONLY ? [] : stateArg && !isSettingsState(stateArg) ? [stateArg] : [];
+const SETTINGS_TO_RUN = SETTINGS_ONLY ? Object.keys(SETTINGS_STATES) : stateArg ? (isSettingsState(stateArg) ? [stateArg] : []) : Object.keys(SETTINGS_STATES);
 
 await send("Page.enable");
 await send("Runtime.enable");
@@ -893,6 +918,41 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
           `   edited debug strip="${stripText}" edited="${edited}" restored="${restored}"`,
         );
     }
+    if (label === "settings-draft-kept") {
+      // Editor still mounted, value intact, no row written, rail dotted.
+      const rows = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+      const value = await evaluate(`(() => {
+        const inp = [...document.querySelectorAll(".sb-pane .lr-edit input")].find((i) => (i.placeholder || "").includes("目标"));
+        return inp ? inp.value : "";
+      })()`);
+      const dot = await evaluate(`(() => {
+        const it = [...document.querySelectorAll(".sb-nav-item")].find((el) => el.textContent.includes("自定义命令"));
+        return it ? it.dataset.draft === "true" : null;
+      })()`);
+      // Mounted is not the same as seen: the draft sits after the whole list, so
+      // coming back to a long list used to land it below the fold.
+      const seen = await evaluate(`(() => {
+        const el = document.querySelector(".sb-pane .lr-edit");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight };
+      })()`);
+      const inView = seen && seen.top >= 0 && seen.bottom <= seen.vh;
+      undoOk = rows === 0 && value === NEW_CMD_TARGET && dot === true && inView ? 1 : 0;
+      if (!undoOk)
+        console.log(`   draft-kept debug rows=${rows} value="${value}" dot=${dot} seen=${JSON.stringify(seen)}`);
+    }
+    if (label === "settings-draft-dot") {
+      // On 外观, the commands row still carries a dot that is actually painted.
+      const dot = await evaluate(`(() => {
+        const it = [...document.querySelectorAll(".sb-nav-item")].find((el) => el.textContent.includes("自定义命令"));
+        if (!it) return null;
+        const after = getComputedStyle(it, "::after");
+        return { attr: it.dataset.draft === "true", w: after.width, content: after.content };
+      })()`);
+      undoOk = dot && dot.attr && dot.w === "6px" && /""/.test(dot.content) ? 1 : 0;
+      if (!undoOk) console.log(`   draft-dot debug ${JSON.stringify(dot)}`);
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -930,10 +990,15 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
               : 1
             : label === "settings-undo" ||
                 label === "settings-command-new" ||
-                label === "settings-command-edited"
+                label === "settings-command-edited" ||
+                label === "settings-draft-kept"
               ? /自定义命令/.test(s.pane ?? "")
                 ? 0
                 : 1
+              : label === "settings-draft-dot"
+                ? /外观/.test(s.pane ?? "")
+                  ? 0
+                  : 1
               : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
                 ? 0
                 : 1;

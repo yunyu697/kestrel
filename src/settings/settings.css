@@ -235,6 +235,20 @@ body.win-settings {
 .sb-nav-item[data-active="true"] svg {
   color: var(--accent-text);
 }
+/* A page holding an unfinished edit keeps a dot right after its name. The
+   draft survives a page switch now, so the rail has to say where it went:
+   without the dot the edit is still there but nothing on screen admits it.
+   It rides with the label, not the row's far edge — in the collapsed rail a
+   trailing dot lands outside the icon column and reads as a stray pixel. */
+.sb-nav-item[data-draft]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 
 /* ---- content ---- */
 .sb-content {
@@ -1200,6 +1214,19 @@ textarea.input {
    edge so a page switch never leaves half a heading on screen. */
 .sb-nav-item {
   scroll-margin-block: 8px;
+  /* The unsaved dot is taken out of flow when the rail folds to icons, so the
+     row has to be its containing block. */
+  position: relative;
+}
+/* Folded rail: the label is gone, so the dot badges the icon's top-right corner
+   instead of being squeezed in after it and touching the rail's edge. */
+@media (max-width: 720px) {
+  :root[data-style] .sb-side .sb-nav-item[data-draft]::after {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    margin: 0;
+  }
 }
 
 .color-actions {

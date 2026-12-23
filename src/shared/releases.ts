@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.10",
+    date: "2026-12-23",
+    title: {
+      zh: "写到一半去别的页，回来还在",
+      en: "A half-written edit survives a page switch",
+      ja: "書きかけの編集は、別のページから戻っても残ります",
+      es: "Una edición a medias sobrevive al cambio de página",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "编辑命令或引擎时点了左侧别的页，草稿不再被静默丢弃，切回来内容与校验状态都在",
+          en: "Clicking another page while editing a command or engine no longer drops the draft; it is still there on return",
+          ja: "編集中に別のページを開いても下書きは消えず、戻れば内容も検証状態も残っています",
+          es: "Cambiar de página mientras editas ya no descarta el borrador: al volver sigue ahí",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "留有未保存内容的页面在左侧栏挂一个圆点，悬停与读屏都会说明「未保存的修改」",
+          en: "A page holding unsaved edits shows a dot on the rail, and the screen reader says 「未保存的修改」",
+          ja: "未保存の内容があるページは左側に丸印が付き、「未保存的修改」と読み上げます",
+          es: "La página con cambios sin guardar muestra un punto en la barra y se anuncia como 「未保存的修改」",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.9",
     date: "2026-12-23",
     title: {

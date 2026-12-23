@@ -148,6 +148,9 @@ export default function Settings() {
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Editors live at this level so a page switch cannot eat what was typed.
+  const [cmdEdit, setCmdEdit] = useState<EditSession<CustomCommand>>(null);
+  const [webEdit, setWebEdit] = useState<EditSession<WebEngine>>(null);
 
   const saveTimer = useRef<number | null>(null);
   const loaded = useRef(false);
@@ -480,6 +483,14 @@ export default function Settings() {
                   tabIndex={active === it.id ? 0 : -1}
                   title={t(it.label)}
                   data-active={active === it.id}
+                  // A page holding an unfinished edit keeps a dot, so leaving it
+                  // is a choice rather than an accident nobody can see.
+                  data-draft={(it.id === "commands" ? cmdEdit : it.id === "web" ? webEdit : null) ? true : undefined}
+                  aria-label={
+                    (it.id === "commands" ? cmdEdit : it.id === "web" ? webEdit : null)
+                      ? `${t(it.label)}（${t("未保存的修改")}）`
+                      : undefined
+                  }
                   onClick={() => setActive(it.id)}
                 >
                   <span className="nav-ic">
@@ -540,9 +551,25 @@ export default function Settings() {
             {active === "favorites" && (
               <FavoritesPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />
             )}
-            {active === "web" && <WebPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />}
+            {active === "web" && (
+              <WebPane
+                s={settings}
+                update={update}
+                updateList={updateList}
+                offerUndo={offerUndo}
+                edit={webEdit}
+                setEdit={setWebEdit}
+              />
+            )}
             {active === "commands" && (
-              <CommandsPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />
+              <CommandsPane
+                s={settings}
+                update={update}
+                updateList={updateList}
+                offerUndo={offerUndo}
+                edit={cmdEdit}
+                setEdit={setCmdEdit}
+              />
             )}
             {active === "clipboard" && <ClipboardPane s={settings} update={update} />}
             {active === "features" && <FeaturesPane s={settings} update={update} />}
@@ -603,6 +630,17 @@ type ListUpdater = <K extends keyof Settings>(key: K, fn: (cur: Settings[K]) => 
 type UndoKind = "deleted" | "edited";
 type UndoOffer = (what: { kind: UndoKind; label: string }, restore: () => void) => void;
 type UndoItem = { kind: UndoKind; label: string; restore: () => void };
+
+/**
+ * An edit in progress, owned by the window instead of by the pane.
+ *
+ * Panes are mounted one at a time — clicking any rail row unmounts the current
+ * one — and the draft lived inside the editor, so switching page threw away
+ * everything typed so far without a word. Holding it here means coming back to
+ * the page reopens the same editor with the same values, and the rail can say
+ * that a page still has something unsaved.
+ */
+type EditSession<T> = { id: string; isNew: boolean; value: T } | null;
 
 /** How long the footer keeps offering the way back. */
 const UNDO_MS = 8000;
@@ -2362,17 +2400,19 @@ function WebPane({
   update,
   updateList,
   offerUndo,
+  edit,
+  setEdit,
 }: {
   s: Settings;
   update: Updater;
   updateList: ListUpdater;
   offerUndo: UndoOffer;
+  edit: EditSession<WebEngine>;
+  setEdit: (e: EditSession<WebEngine>) => void;
 }) {
-  const [editId, setEditId] = useState<string | null>(null);
   /** Same rule as the command list: a new engine is written in the editor and
-   *  only joins the list once it has a name, a URL and a keyword. */
-  const [draft, setDraft] = useState<WebEngine | null>(null);
-
+   *  only joins the list once it has a name, a URL and a keyword. The session
+   *  itself lives in the window, so a page switch cannot drop it. */
   const upsert = (eng: WebEngine) => {
     const prev = s.webEngines.find((e) => e.id === eng.id);
     updateList("webEngines", (cur) => {
@@ -2382,8 +2422,7 @@ function WebPane({
       next[i] = eng;
       return next;
     });
-    setEditId(null);
-    setDraft(null);
+    setEdit(null);
     if (prev) {
       offerUndo({ kind: "edited", label: prev.name }, () =>
         updateList("webEngines", (cur) => cur.map((e) => (e.id === prev.id ? prev : e)))
@@ -2416,11 +2455,12 @@ function WebPane({
         <div className="list">
           {s.webEngines.map((e) => (
             <div key={e.id}>
-              {editId === e.id ? (
+              {edit?.id === e.id ? (
                 <EngineEditor
-                  eng={e}
+                  value={edit.value}
+                  onChange={(v) => setEdit({ ...edit, value: v })}
                   onSave={upsert}
-                  onCancel={() => setEditId(null)}
+                  onCancel={() => setEdit(null)}
                 />
               ) : (
                 <div className="list-row">
@@ -2436,7 +2476,12 @@ function WebPane({
                   </div>
                   <div className="lr-actions">
                     <Toggle on={e.enabled} onChange={() => toggle(e.id)} />
-                    <button className="btn" data-size="sm" title={t("编辑")} onClick={() => setEditId(e.id)}>
+                    <button
+                      className="btn"
+                      data-size="sm"
+                      title={t("编辑")}
+                      onClick={() => setEdit({ id: e.id, isNew: false, value: e })}
+                    >
                       <Icon name="pen" size={14} />
                     </button>
                     <button
@@ -2454,19 +2499,28 @@ function WebPane({
             </div>
           ))}
         </div>
-        {draft && (
-          <EngineEditor eng={draft} onSave={upsert} onCancel={() => setDraft(null)} />
+        {edit?.isNew && (
+          <EngineEditor
+            value={edit.value}
+            onChange={(v) => setEdit({ ...edit, value: v })}
+            onSave={upsert}
+            onCancel={() => setEdit(null)}
+          />
         )}
         <button
           className="btn"
           style={{ marginTop: 12 }}
           onClick={() =>
-            setDraft({
+            setEdit({
               id: `eng-${Date.now()}`,
-              name: t("新引擎"),
-              keyword: "",
-              url: "https://www.google.com/search?q={query}",
-              enabled: true,
+              isNew: true,
+              value: {
+                id: `eng-${Date.now()}`,
+                name: t("新引擎"),
+                keyword: "",
+                url: "https://www.google.com/search?q={query}",
+                enabled: true,
+              },
             })
           }
         >
@@ -2477,15 +2531,16 @@ function WebPane({
 }
 
 function EngineEditor({
-  eng,
+  value: draft,
+  onChange,
   onSave,
   onCancel,
 }: {
-  eng: WebEngine;
+  value: WebEngine;
+  onChange: (e: WebEngine) => void;
   onSave: (e: WebEngine) => void;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState(eng);
   // An engine without a URL or without a name cannot be triggered or told
   // apart; a keyword-less engine additionally never matches. Keep 保存 shut
   // and name the field instead of writing the half-filled row.
@@ -2496,27 +2551,34 @@ function EngineEditor({
       : !draft.keyword.trim()
         ? t("请填写关键字")
         : "";
+  // Same reason as the command editor: after a long engine list the draft has
+  // to be brought into view, or returning to the page looks like nothing is
+  // being edited at all.
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <div className="lr-edit">
+    <div className="lr-edit" ref={box}>
       <div className="grid2">
         <input
           className="input"
           placeholder={t("名称")}
           value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          onChange={(e) => onChange({ ...draft, name: e.target.value })}
         />
         <input
           className="input"
           placeholder={t("关键字（如 g）")}
           value={draft.keyword}
-          onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
+          onChange={(e) => onChange({ ...draft, keyword: e.target.value })}
         />
       </div>
       <input
         className="input"
         placeholder={t("搜索 URL，用 {query} 占位")}
         value={draft.url}
-        onChange={(e) => setDraft({ ...draft, url: e.target.value })}
+        onChange={(e) => onChange({ ...draft, url: e.target.value })}
       />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
         {missing && (
@@ -2549,21 +2611,22 @@ function CommandsPane({
   update,
   updateList,
   offerUndo,
+  edit,
+  setEdit,
 }: {
   s: Settings;
   update: Updater;
   updateList: ListUpdater;
   offerUndo: UndoOffer;
+  edit: EditSession<CustomCommand>;
+  setEdit: (e: EditSession<CustomCommand>) => void;
 }) {
-  const [editId, setEditId] = useState<string | null>(null);
   /**
    * A command being written for the first time stays out of the list until it
    * is saved. The add button used to insert it right away with an empty
    * target, so one click left a 「新命令」 row in the launcher that ran nothing
    * — the launcher listed it, Enter did nothing, and nothing said why.
    */
-  const [draft, setDraft] = useState<CustomCommand | null>(null);
-
   const upsert = (c: CustomCommand) => {
     const prev = s.customCommands.find((x) => x.id === c.id);
     updateList("customCommands", (cur) => {
@@ -2573,8 +2636,7 @@ function CommandsPane({
       next[i] = c;
       return next;
     });
-    setEditId(null);
-    setDraft(null);
+    setEdit(null);
     // Saving an edit is a change to something hand-typed; the version it
     // replaced has to be one Ctrl+Z away, in the same footer slot a delete uses.
     if (prev) {
@@ -2589,7 +2651,7 @@ function CommandsPane({
   // hand — losing one to a stray click is not recoverable by retyping memory.
   const remove = (c: CustomCommand) => {
     update("customCommands", s.customCommands.filter((x) => x.id !== c.id));
-    if (editId === c.id) setEditId(null);
+    if (edit?.id === c.id) setEdit(null);
     offerUndo({ kind: "deleted", label: c.name }, () =>
       updateList("customCommands", (cur) => {
         if (cur.some((x) => x.id === c.id)) return cur;
@@ -2609,8 +2671,13 @@ function CommandsPane({
         <div className="list">
           {s.customCommands.map((c) => (
             <div key={c.id}>
-              {editId === c.id ? (
-                <CommandEditor cmd={c} onSave={upsert} onCancel={() => setEditId(null)} />
+              {edit?.id === c.id ? (
+                <CommandEditor
+                  value={edit.value}
+                  onChange={(v) => setEdit({ ...edit, value: v })}
+                  onSave={upsert}
+                  onCancel={() => setEdit(null)}
+                />
               ) : (
                 <div className="list-row">
                   <div className="lr-icon">
@@ -2640,7 +2707,12 @@ function CommandsPane({
                         )
                       }
                     />
-                    <button className="btn" data-size="sm" title={t("编辑")} onClick={() => setEditId(c.id)}>
+                    <button
+                      className="btn"
+                      data-size="sm"
+                      title={t("编辑")}
+                      onClick={() => setEdit({ id: c.id, isNew: false, value: c })}
+                    >
                       <Icon name="pen" size={14} />
                     </button>
                     <button
@@ -2660,11 +2732,12 @@ function CommandsPane({
           {s.customCommands.length === 0 && (
             <div className="lr-empty">{t("暂无自定义命令。")}</div>
           )}
-          {draft && (
+          {edit?.isNew && (
             <CommandEditor
-              cmd={draft}
+              value={edit.value}
+              onChange={(v) => setEdit({ ...edit, value: v })}
               onSave={upsert}
-              onCancel={() => setDraft(null)}
+              onCancel={() => setEdit(null)}
             />
           )}
         </div>
@@ -2672,15 +2745,19 @@ function CommandsPane({
           className="btn"
           style={{ marginTop: 12 }}
           onClick={() =>
-            setDraft({
+            setEdit({
               id: `cmd-${Date.now()}`,
-              name: t("新命令"),
-              keyword: "",
-              action: "program",
-              target: "",
-              args: "",
-              description: "",
-              enabled: true,
+              isNew: true,
+              value: {
+                id: `cmd-${Date.now()}`,
+                name: t("新命令"),
+                keyword: "",
+                action: "program",
+                target: "",
+                args: "",
+                description: "",
+                enabled: true,
+              },
             })
           }
         >
@@ -2691,15 +2768,16 @@ function CommandsPane({
 }
 
 function CommandEditor({
-  cmd,
+  value: d,
+  onChange,
   onSave,
   onCancel,
 }: {
-  cmd: CustomCommand;
+  value: CustomCommand;
+  onChange: (c: CustomCommand) => void;
   onSave: (c: CustomCommand) => void;
   onCancel: () => void;
 }) {
-  const [d, setD] = useState(cmd);
   /**
    * A save that writes a command with no target produces an entry the launcher
    * lists and cannot run: `run_builtin` answers false and the window just
@@ -2710,27 +2788,35 @@ function CommandEditor({
     : d.action !== "kestrel" && !d.target.trim()
       ? t("请填写目标")
       : "";
+  // An editor that opens below a full list is invisible: the add button was
+  // clicked at the top and the draft landed past the fold. Bring it into view
+  // whenever it mounts — that is also the moment a kept draft comes back to a
+  // page it was left on.
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <div className="lr-edit">
+    <div className="lr-edit" ref={box}>
       <div className="grid2">
         <input
           className="input"
           placeholder={t("名称")}
           value={d.name}
-          onChange={(e) => setD({ ...d, name: e.target.value })}
+          onChange={(e) => onChange({ ...d, name: e.target.value })}
         />
         <input
           className="input"
           placeholder={t("关键字")}
           value={d.keyword}
-          onChange={(e) => setD({ ...d, keyword: e.target.value })}
+          onChange={(e) => onChange({ ...d, keyword: e.target.value })}
         />
       </div>
       <div className="grid2">
         <select
           className="select"
           value={d.action}
-          onChange={(e) => setD({ ...d, action: e.target.value as CustomCommand["action"] })}
+          onChange={(e) => onChange({ ...d, action: e.target.value as CustomCommand["action"] })}
         >
           <option value="program">{t("程序")}</option>
           <option value="url">{t("网址")}</option>
@@ -2742,14 +2828,14 @@ function CommandEditor({
           className="input"
           placeholder={t("目标（路径/URL/命令）")}
           value={d.target}
-          onChange={(e) => setD({ ...d, target: e.target.value })}
+          onChange={(e) => onChange({ ...d, target: e.target.value })}
         />
       </div>
       <input
         className="input"
         placeholder={t("参数（可选）")}
         value={d.args}
-        onChange={(e) => setD({ ...d, args: e.target.value })}
+        onChange={(e) => onChange({ ...d, args: e.target.value })}
       />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
         {missing && (
