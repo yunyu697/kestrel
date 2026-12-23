@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.7",
+    date: "2026-12-23",
+    title: {
+      zh: "分段标题滚动时吸顶，列表滚动条改细",
+      en: "Section labels stay put while the list scrolls, and the scrollbar gets thinner",
+      ja: "区分ラベルはスクロール中も残り、スクロールバーは細くなります",
+      es: "Las etiquetas de sección se quedan al desplazar y la barra se vuelve más fina",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "分段小标签在滚动时吸顶，滚到哪一节都看得到标题",
+          en: "Section labels stick to the top, so the current section is always named",
+          ja: "区分ラベルは上に貼り付き、どの区分を見ているか分かります",
+          es: "Las etiquetas se fijan arriba, así siempre se sabe en qué sección se está",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "吸顶标签用表面实色，行不会从标签后面透出来",
+          en: "The stuck label is opaque, so rows never show through it",
+          ja: "貼り付いたラベルは不透明で、行が透けて見えません",
+          es: "La etiqueta fijada es opaca, así las filas no se transparentan",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "列表滚动条改细窄、去轨道，拇指浮在卡片上",
+          en: "The list scrollbar is thinner and loses its trough",
+          ja: "一覧のスクロールバーは細くなり、溝がなくなります",
+          es: "La barra de la lista es más fina y pierde su canal",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.6",
     date: "2026-12-23",
     title: {

@@ -202,6 +202,16 @@
   text-transform: uppercase;
   color: var(--text-3);
   user-select: none;
+  /* Stays put while the list scrolls. This is the only sign of where a row
+     belongs: the empty screen has three sections and the app browser has 27
+     letter buckets over 237 rows, and a heading that scrolls away leaves the
+     rows underneath unlabelled. The fill is the surface itself rather than a
+     tint — anything translucent would show the rows sliding through it, which
+     is the grey band this label replaced in 1.6.5 all over again. */
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 .ab-letter:not(:first-child) {
   margin-top: 4px;
@@ -355,6 +365,25 @@
    it: the recents list can be longer than the rows the window was sized for,
    and a header in the scroller scrolls away exactly when it is needed. The
    header keeps the same 28px, so the Rust-side geometry still adds up. */
+/* The native bar is a 17px system trough with a track; inside a 780px card it
+   reads as a second frame welded to the right edge. Drawn thinner and without a
+   track, the thumb floats over the surface instead. */
+.list-wrap::-webkit-scrollbar {
+  width: 10px;
+}
+.list-wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+.list-wrap::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+  background-clip: content-box;
+}
+.list-wrap::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text) 32%, transparent);
+  background-clip: content-box;
+}
 .shell[data-qs="true"] .body {
   flex-direction: column;
 }
