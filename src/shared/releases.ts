@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.5",
+    date: "2026-12-23",
+    title: {
+      zh: "面板里的上下键，走到哪就跟到哪",
+      en: "In the tool panels, the list follows the cursor",
+      ja: "ツールパネルでは上下キーに一覧が付いてきます",
+      es: "En los paneles, la lista sigue al cursor",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "剪贴板与窗口面板的 ↑↓ 会带着列表一起滚",
+          en: "↑↓ in the clipboard and window panels scrolls the list along",
+          ja: "クリップボードとウィンドウの↑↓で一覧もスクロールします",
+          es: "↑↓ en los paneles desplaza la lista junto con el cursor",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "列表还没读到时按方向键，不再把光标丢到没有选中项的位置",
+          en: "Arrow keys pressed before the list arrives no longer lose the cursor",
+          ja: "一覧の読み込み前の矢印キーでカーソルが消えなくなりました",
+          es: "Las flechas antes de cargar la lista ya no pierden el cursor",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "剪贴板底栏标出 Del 删除与 P 固定，两键不再靠猜",
+          en: "The clipboard footer names Del and P instead of hiding them",
+          ja: "クリップボードのフッターに Del と P を表示します",
+          es: "El pie del portapapeles muestra Del y P",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "滚动后被标题栏切掉的那一行改为淡出",
+          en: "A row sliced by the panel head fades out instead of being cut",
+          ja: "見出しに切られた行は淡く消えるようになりました",
+          es: "La fila cortada por el encabezado ahora se desvanece",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.4",
     date: "2026-12-23",
     title: {

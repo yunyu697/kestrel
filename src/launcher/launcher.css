@@ -1279,6 +1279,17 @@
   flex-direction: column;
   gap: 2px;
 }
+/* Entries are two lines tall and the port is not a multiple of that, so the
+   row above the fold gets sliced right under the panel head — measured 43 of
+   its 64px hidden, which reads as a band of stray glyph tops between two
+   borders. Fading the top of the port turns that cut into an edge. Only once
+   the list has been scrolled: at rest the first entry must be fully crisp, and
+   its own text starts 15px in, past the 12px band. Scroll snap would have
+   aligned the rows instead, but it re-snapped after `scrollIntoView` and left
+   the selected entry 7px out of the port at 460 tall. */
+.clip-list[data-scrolled="true"] {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px);
+}
 .clip-item {
   display: flex;
   gap: var(--sp-3);

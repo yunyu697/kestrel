@@ -173,6 +173,43 @@ const SEARCH_HITS = [
   fileHit("f:inv8", "Updated Sample Invoice v3.pdf", "D:\\Data\\Samples\\Billing\\Updated Sample Invoice v3.pdf"),
 ];
 
+// A history longer than the port is the only way to see whether ↑↓ carries the
+// list with it: 14 entries of two lines each do not fit in a 540-tall window.
+const CLIP_ITEMS = [
+  "https://github.com/yunyu697/kestrel/releases/tag/v1.7.4",
+  "Kestrel 1.7.5：面板键盘可达性",
+  "D:\\Data\\Sync\\OneDrive - 广州柏曼灯具有限公司\\Finance\\2026\\Bussiness Trip Cost Details (BTCD).xlsx",
+  "cargo test --lib",
+  "git -c http.proxy=http://127.0.0.1:7897 push origin main",
+  "npm run app:build",
+  "华南-广州-天河-2026-12-23 09:40",
+  "Invoice Document.docx",
+  "C:\\Users\\Tyler Zhang\\AppData\\Local\\Doubao\\User Data\\Default",
+  "tauri::Builder::default().plugin(updater)",
+  "SELECT path, size FROM files WHERE name LIKE 'invoice%'",
+  "把一个很长的中文段落复制进来，用来占两行并撑高条目，检验选中项会不会走出可视区。",
+  "192.168.10.20",
+  "127.0.0.1:7897",
+].map((text, i) => ({
+  id: `c${i}`,
+  kind: "text",
+  text,
+  image: null,
+  at: Math.floor(Date.now() / 1000) - i * 780,
+  pinned: i === 1,
+  source: "probe",
+}));
+
+const WINDOW_ITEMS = [
+  "Visual Studio Code", "Windows Terminal", "Explorer", "Chrome", "Figma", "Kestrel",
+  "Excel", "Word", "PowerPoint", "Slack", "Teams", "Obsidian", "Notepad3", "WinRAR",
+  "Everything", "Photoshop",
+].map((title, i) => ({
+  hwnd: 0x10000 + i,
+  title: `${title}${i === 3 ? " - Kestrel 1.7.5：面板键盘可达性 - Google Chrome" : ""}`,
+  process: `${title.toLowerCase().replace(/[^a-z0-9]/g, "")}.exe`,
+}));
+
 const APP_NAMES = [
   "7-Zip File Manager", "Access", "Adobe Acrobat", "Autodesk Inventor Professional 2027", "Beyond Compare",
   "Calculator", "Calendar", "Chrome", "Command Prompt", "Control Panel",
@@ -206,6 +243,8 @@ const mockSource = `
   const emptyHits = ${JSON.stringify(EMPTY_HITS)};
   const searchHits = ${JSON.stringify(SEARCH_HITS)};
   const apps = ${JSON.stringify(APPS)};
+  const clips = ${JSON.stringify(CLIP_ITEMS)};
+  const wins = ${JSON.stringify(WINDOW_ITEMS)};
   // The update job the backend would be running. Null until a state asks for
   // one, because "nothing is downloading" is the normal case.
   let updateState = null;
@@ -248,8 +287,19 @@ const mockSource = `
           { path: apps[0].lnk, title: "7-Zip File Manager", kind: "app", ts: Math.floor(Date.now() / 1000) },
         ];
         case "index_status": return { state: "idle", count: 674279, scanned: 674279 };
-        case "clipboard_list": return [];
-        case "list_windows": return [];
+        case "clipboard_list": return clips;
+        case "clipboard_delete": {
+          const i = clips.findIndex((c) => c.id === args?.id);
+          if (i >= 0) clips.splice(i, 1);
+          return true;
+        }
+        case "clipboard_pin": {
+          const c = clips.find((x) => x.id === args?.id);
+          if (c) c.pinned = !!args?.pinned;
+          return true;
+        }
+        case "clipboard_copy": return true;
+        case "list_windows": return wins;
         case "plugin:updater|check": return null;
         default: return null;
       }
@@ -287,6 +337,47 @@ const MEASURE = `
     bg: hovered[0] ? getComputedStyle(hovered[0]).backgroundColor : null,
     title: hovered[0] ? hovered[0].querySelector(".title")?.textContent.trim().slice(0, 24) : null,
   };
+  // The clipboard panel scrolls inside its own port. "fully" means the selected
+  // entry is inside that port — after ten ↓ it must still be, or the cursor has
+  // walked out of the window and Enter copies something invisible.
+  const clipHost = document.querySelector(".clip-list");
+  const clipItems = clipHost ? [...clipHost.querySelectorAll(".clip-item, .win-item")] : [];
+  const clipAt = clipItems.findIndex((el) => el.dataset.selected === "true");
+  const clip = clipHost
+    ? (() => {
+        const port = clipHost.getBoundingClientRect();
+        const b = clipAt >= 0 ? clipItems[clipAt].getBoundingClientRect() : null;
+        return {
+          count: clipItems.length,
+          sel: clipAt,
+          scrollTop: Math.round(clipHost.scrollTop),
+          fully: b ? (b.top >= port.top - 1 && b.bottom <= port.bottom + 1 ? 1 : 0) : -1,
+          port: [Math.round(port.top), Math.round(port.bottom)],
+          item: b ? [Math.round(b.top), Math.round(b.bottom)] : null,
+        };
+      })()
+    : null;
+  // The port's two edges: "topCut" is how much of the first visible entry is
+  // hidden under the panel head (a sliced row reads as a stray half-line) and
+  // "bottomCut" is how much of the last one runs under the footer.
+  const edges = clipHost
+    ? (() => {
+        const port = clipHost.getBoundingClientRect();
+        const items = clipItems.map((el) => el.getBoundingClientRect());
+        const first = items.find((b) => b.bottom > port.top + 0.5) || null;
+        const lastB = [...items].reverse().find((b) => b.top < port.bottom - 0.5) || null;
+        const body = document.querySelector(".body");
+        const after = body ? getComputedStyle(body, "::after") : null;
+        return {
+          topCut: first ? Math.round(Math.max(0, port.top - first.top)) : 0,
+          bottomCut: lastB ? Math.round(Math.max(0, lastB.bottom - port.bottom)) : 0,
+          bodyFade: after ? after.backgroundImage.slice(0, 34) : null,
+          bodyFadeH: after ? after.height : null,
+          // A cut row at the top must be faded, not shown as stray glyph tops.
+          topMask: getComputedStyle(clipHost).maskImage.slice(0, 24),
+        };
+      })()
+    : null;
   const update = {
     panel: !!document.querySelector(".upd-panel"),
     bar: document.querySelector(".upd-bar-main")?.textContent.trim() ?? null,
@@ -311,6 +402,8 @@ const MEASURE = `
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     list,
     hover,
+    clip,
+    edges,
     update,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
@@ -327,6 +420,8 @@ const typeQuery = (q) => `(() => {
   i.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
 })()`;
+
+const waitRows = `(() => document.querySelectorAll(".clip-list .clip-item, .clip-list .win-item").length)()`;
 
 const STATES = {
   empty: async () => {},
@@ -378,6 +473,37 @@ const STATES = {
       return r ? 1 : 0;
     })()`);
     await sleep(900);
+  },
+  // A history longer than the port, walked ten rows down: the list has to carry
+  // the cursor with it, and the footer has to name the keys that actually work
+  // in this panel (Enter copies, Delete drops, P pins).
+  clipboard: async () => {
+    await evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true })); return 1; })()`);
+    for (let i = 0; i < 40; i++) {
+      if (await evaluate(waitRows)) break;
+      await sleep(50);
+    }
+    await sleep(200);
+    for (let i = 0; i < 10; i++) {
+      await evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); return 1; })()`);
+      await sleep(70);
+    }
+    await sleep(320);
+  },
+  // The window panel is the same shape: 16 windows, ten ↓, the cursor has to
+  // stay inside the port. Ctrl+2 is the panel's own hotkey.
+  windows: async () => {
+    await evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", ctrlKey: true, bubbles: true })); return 1; })()`);
+    for (let i = 0; i < 40; i++) {
+      if (await evaluate(waitRows)) break;
+      await sleep(50);
+    }
+    await sleep(200);
+    for (let i = 0; i < 10; i++) {
+      await evaluate(`(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); return 1; })()`);
+      await sleep(70);
+    }
+    await sleep(320);
   },
   // A download started elsewhere and still running: the banner has to be open
   // on its own, the strip has to name the transfer, and the ✕ has to be gone
@@ -443,8 +569,30 @@ for (const [w, h] of VIEWPORTS) {
             Math.abs(share - 1617700 / 3851664) > 0.03
           ? 1
           : 0;
-    if (over > 0 || keysOver > 0 || squeezed > 0 || updBroken > 0) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed, update: updBroken } });
+    // Ten ↓ on a 14-entry history: the eleventh entry has to be the selected one
+    // and it has to sit inside the scroll port; the row sliced under the head
+    // has to be faded rather than cut dead. At 620 wide every optional hint is
+    // dropped on purpose, so Del/P are only required where the row can hold them.
+    const clipGeom = measure.clip && measure.clip.sel === 10 && measure.clip.fully === 1 ? 1 : 0;
+    const clipFade =
+      measure.edges && measure.edges.topCut > 0 ? (/^none$/.test(measure.edges.topMask) ? 0 : 1) : 1;
+    const footText = (measure.foot?.kids ?? []).map((k) => k.t).join(" ");
+    const clipHints =
+      w < 700
+        ? 1
+        : label === "clipboard"
+          ? /删除/.test(footText) && /固定/.test(footText)
+            ? 1
+            : 0
+          : label === "windows"
+            ? /最小化/.test(footText) && /操作/.test(footText)
+              ? 1
+              : 0
+            : 1;
+    const clipBroken =
+      label !== "clipboard" && label !== "windows" ? 0 : clipGeom && clipFade && clipHints ? 0 : 1;
+    if (over > 0 || keysOver > 0 || squeezed > 0 || updBroken > 0 || clipBroken > 0) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed, update: updBroken, clip: clipBroken } });
     if (ZOOM && measure.foot) {
       // Chips and hint text are 10-12px; at the card's own scale a clipped glyph
       // is invisible, so the footer also gets a 3x clip for close inspection.
@@ -477,6 +625,7 @@ for (const r of report) {
     console.log(`   foot ${r.measure.foot.x}..${r.measure.foot.r} scrollOver=${r.overflow.foot}`);
     for (const k of r.measure.foot.kids) console.log(`     ${k.c}[${k.t}] ${k.x}..${k.r}`);
   }
+  if (r.measure.clip) console.log(`   clip items=${r.measure.clip.count} sel=${r.measure.clip.sel} scrollTop=${r.measure.clip.scrollTop} fullyVisible=${r.measure.clip.fully} broken=${r.overflow.clip}`);
   if (r.measure.headKeys) console.log(`   headKeys "${r.measure.headKeys.t}" ${r.measure.headKeys.x}..${r.measure.headKeys.r} over=${r.overflow.headKeys}`);
   if (r.measure.update?.panel) {
     const u = r.measure.update;

@@ -326,6 +326,10 @@ export default function Launcher() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // The two tool panels scroll inside their own port; `listRef` never pointed
+  // at either of them, so ↑↓ moved a cursor nobody could see.
+  const clipRef = useRef<HTMLDivElement>(null);
+  const winRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const toastTimer = useRef<number | null>(null);
@@ -1053,6 +1057,19 @@ export default function Launcher() {
     }
   }, [selected, dirSel, hits, quick, query, qsDirN, qsFileHits.length]);
 
+  // ---- the two tool panels keep their own cursor ----
+  // ↑↓ in the clipboard and window panels moves `clipSel`/`winSel`, but the
+  // effect above only looks for `.row` / `.qs-dir` inside `listRef`. Neither
+  // panel is in that tree: a clipboard history longer than the port had the
+  // highlight walk out of sight, and Enter then copied an entry the user could
+  // no longer see. `nearest` keeps a step from re-centring the whole list.
+  useEffect(() => {
+    if (mode !== "clipboard" && mode !== "windows") return;
+    const host = mode === "clipboard" ? clipRef.current : winRef.current;
+    const sel = host?.querySelector('[data-selected="true"]') as HTMLElement | null;
+    sel?.scrollIntoView({ block: "nearest" });
+  }, [mode, clipSel, winSel, clipboard.length, windows.length]);
+
   /**
    * How many whole rows fit in the scroll port.
    *
@@ -1088,6 +1105,16 @@ export default function Launcher() {
     if (mode === "clipboard") api.clipboardList().then(setClipboard);
     if (mode === "windows") api.listWindows().then((w) => { setWindows(w); setWinSel(0); });
   }, [mode]);
+
+  // A list that shrinks (an entry deleted, a window closed) must not leave the
+  // cursor past its end, and a list that arrives late must not find the cursor
+  // parked at -1 from a ↓ pressed while it was still empty.
+  useEffect(() => {
+    setClipSel((s) => Math.max(0, Math.min(s, clipboard.length - 1)));
+  }, [clipboard.length]);
+  useEffect(() => {
+    setWinSel((s) => Math.max(0, Math.min(s, windows.length - 1)));
+  }, [windows.length]);
 
   /**
    * Hand something to the shell and get out of the way — in that order.
@@ -1398,6 +1425,15 @@ export default function Launcher() {
       qsJump,
       pageRows,
       navLast,
+      // The two tool panels' handlers read these; missing from this list, the
+      // window panel kept the callback from the render where its list was still
+      // empty, and `min(s + 1, -1)` swallowed every ↓ (measured: ten presses,
+      // the cursor never left row 0).
+      clipboard,
+      clipSel,
+      windows,
+      winSel,
+      winMenu,
     ],
   );
 
@@ -1453,15 +1489,25 @@ export default function Launcher() {
 
   const clipKeyDown = async (e: React.KeyboardEvent) => {
     if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setClipSel((s) => Math.min(s + 1, clipboard.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setClipSel((s) => Math.max(s - 1, 0)); }
+    // `Math.min(s + 1, -1)` is -1: a ↓ pressed while the panel was still
+    // asking the backend for its list dropped the cursor below zero, where no
+    // row is selected at all and Enter does nothing until a click.
+    if (e.key === "ArrowDown") { e.preventDefault(); setClipSel((s) => Math.max(0, Math.min(s + 1, clipboard.length - 1))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setClipSel((s) => Math.max(0, Math.min(s - 1, clipboard.length - 1))); }
     else if (e.key === "Enter") {
       e.preventDefault();
       const it = clipboard[clipSel];
       if (it) { await api.clipboardCopy(it.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }
     } else if (e.key === "Delete") {
       const it = clipboard[clipSel];
-      if (it) { api.clipboardDelete(it.id); setClipboard((c) => c.filter((x) => x.id !== it.id)); }
+      if (it) {
+        api.clipboardDelete(it.id);
+        const next = clipboard.filter((x) => x.id !== it.id);
+        setClipboard(next);
+        // Deleting the last row used to leave the cursor past the end: no row
+        // carried the highlight and Enter did nothing at all.
+        setClipSel((s) => Math.max(0, Math.min(s, next.length - 1)));
+      }
     } else if (e.key.toLowerCase() === "p") {
       const it = clipboard[clipSel];
       if (it) { api.clipboardPin(it.id, !it.pinned); setClipboard((c) => c.map((x) => (x.id === it.id ? { ...x, pinned: !x.pinned } : x))); }
@@ -1499,8 +1545,8 @@ export default function Launcher() {
   const winKeyDown = (e: React.KeyboardEvent) => {
     if (winMenu) { winMenuKeyDown(e); return; }
     if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setWinSel((s) => Math.min(s + 1, windows.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setWinSel((s) => Math.max(s - 1, 0)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setWinSel((s) => Math.max(0, Math.min(s + 1, windows.length - 1))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setWinSel((s) => Math.max(0, Math.min(s - 1, windows.length - 1))); }
     else if (e.key === "Enter") { e.preventDefault(); const w = windows[winSel]; if (w) { api.activateWindow(w.hwnd); api.hideLauncher(); } }
     else if (e.key === "Tab" || (e.key.toLowerCase() === "k" && e.ctrlKey)) {
       e.preventDefault();
@@ -2083,7 +2129,16 @@ export default function Launcher() {
                   })}
                 >{t("清空")}</button>
               </div>
-              <div className="clip-list">
+              <div
+                className="clip-list"
+                ref={clipRef}
+                onScroll={(e) => {
+                  // A sliced entry under the head is faded rather than shown as a
+                  // band of glyph tops; the flag is written straight to the node
+                  // so a scroll does not re-render the list.
+                  e.currentTarget.dataset.scrolled = e.currentTarget.scrollTop > 2 ? "true" : "false";
+                }}
+              >
                 {clipboard.length === 0 && <div className="empty"><div className="big">{t("暂无记录")}</div><div className="small">{t("复制文字后会出现在这里。")}</div></div>}
                 {clipboard.map((c, i) => (
                   <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }}>
@@ -2108,7 +2163,13 @@ export default function Launcher() {
                 <span className="spacer" />
                 <button className="btn" data-size="sm" onClick={() => api.listWindows().then((w) => { setWindows(w); setWinSel(0); })}>{t("刷新")}</button>
               </div>
-              <div className="clip-list">
+              <div
+                className="clip-list"
+                ref={winRef}
+                onScroll={(e) => {
+                  e.currentTarget.dataset.scrolled = e.currentTarget.scrollTop > 2 ? "true" : "false";
+                }}
+              >
                 {windows.length === 0 && <div className="empty"><div className="big">{t("没有可切换的窗口")}</div><div className="small">{t("打开其他程序的窗口后这里会列出来。")}</div></div>}
                 {windows.map((w, i) => (
                   <button
@@ -2280,10 +2341,23 @@ export default function Launcher() {
               <span className="grow" />
               <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
             </>
-          ) : (
+          ) : mode === "clipboard" ? (
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
-              <span className="hint"><kbd>↵</kbd>{t("确认 ·")}<kbd>Esc</kbd>{t("返回")}</span>
+              {/* Three keys work in this panel and none of them was printed:
+                  Enter copies, Delete drops the entry, P pins it. The generic
+                  branch printed "↵ 确认" for the notes box as well, where Enter
+                  only ever inserted a newline. */}
+              <span className="hint"><kbd>↵</kbd>{t("复制")}</span>
+              <span className="hint optional"><kbd>Del</kbd>{t("删除")}</span>
+              <span className="hint optional"><kbd>P</kbd>{clipboard[clipSel]?.pinned ? t("取消固定") : t("固定此项")}</span>
+              <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
+              <span className="grow" />
+              <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
+            </>
+          ) : (
+            <>
+              <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
               <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
             </>
