@@ -103,6 +103,37 @@ fn read_url(path: &Path) -> Option<String> {
     None
 }
 
+/// Name order for anything that shows the list without re-sorting it.
+///
+/// `str::cmp` is UTF-8 byte order: on a Chinese system every CJK name sorts
+/// after every Latin one, and inside each block the order is code points, so
+/// 百度网盘 lands after Zotero and 奔图 lands before 超级小爱 only by luck.
+/// `StrCmpLogicalW` is the shell's own comparison — system locale collation,
+/// case-insensitive, digits compared as numbers — which is what a user reading
+/// file names expects. It also keeps names that differ only by case adjacent,
+/// which is what the de-duplication below needs.
+fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::StrCmpLogicalW;
+
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let (wa, wb) = (wide(a), wide(b));
+    // SAFETY: both buffers are NUL-terminated and outlive the call.
+    let r = unsafe { StrCmpLogicalW(PCWSTR(wa.as_ptr()), PCWSTR(wb.as_ptr())) };
+    match r.cmp(&0) {
+        Ordering::Less => Ordering::Less,
+        Ordering::Greater => Ordering::Greater,
+        // 0 means equal; a failure also returns 0, so fall back to a total
+        // order to keep the sort deterministic.
+        Ordering::Equal => a.cmp(b),
+    }
+}
+
 pub fn scan_apps() -> Vec<AppEntry> {
     let mut out: Vec<AppEntry> = Vec::new();
     for dir in start_menu_dirs() {
@@ -111,8 +142,11 @@ pub fn scan_apps() -> Vec<AppEntry> {
     // Store apps have no shortcut to walk to: they only exist in the shell's
     // AppsFolder namespace, so they need their own enumeration.
     out.extend(uwp_apps());
-    // De-duplicate by name, preferring the user profile copy.
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    // De-duplicate by name, preferring the user profile copy. The order is the
+    // shell's collation so the list is already readable when it reaches the UI;
+    // the settings pane re-sorts by the interface language, which may differ
+    // from the system locale.
+    out.sort_by(|a, b| locale_cmp(&a.name, &b.name));
     out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
     out
 }
@@ -465,6 +499,26 @@ mod tests {
             apps.iter()
                 .all(|a| a.target.starts_with("shell:AppsFolder\\")),
             "every store app must be launchable through the shell namespace"
+        );
+    }
+
+    /// The reason `locale_cmp` exists. Both assertions hold under any system
+    /// locale: pinyin order for the pair, natural order for the digits.
+    #[test]
+    fn names_sort_the_way_a_reader_expects() {
+        let mut names = vec!["超级小爱", "文件10", "百度网盘", "文件2"];
+        names.sort_by(|a, b| locale_cmp(a, b));
+        assert_eq!(names, vec!["百度网盘", "超级小爱", "文件2", "文件10"]);
+
+        // De-duplication needs case-variants to stay adjacent.
+        let mut dupes = vec!["Zotero", "abc", "ABC", "zzz"];
+        dupes.sort_by(|a, b| locale_cmp(a, b));
+        let a = dupes.iter().position(|n| n == &"abc").unwrap();
+        let b = dupes.iter().position(|n| n == &"ABC").unwrap();
+        assert_eq!(
+            a.abs_diff(b),
+            1,
+            "case variants must be adjacent: {dupes:?}"
         );
     }
 

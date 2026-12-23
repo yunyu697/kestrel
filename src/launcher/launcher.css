@@ -521,6 +521,10 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* A path's tail is the part that identifies it, so the clipped end has to be
+     the head — same reason .qs-dir .p and .foot .stat read right to left. */
+  direction: rtl;
+  text-align: left;
 }
 
 .row .tail {

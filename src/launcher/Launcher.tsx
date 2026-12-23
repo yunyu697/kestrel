@@ -2064,8 +2064,12 @@ function Row(props: {
   onMenu: () => void;
 }) {
   const { hit, idx, selected, icon, singleClick, className, onHover, onOpen, onMenu } = props;
+  // The row clips both lines at the tail, and for a file the tail of the path
+  // is usually the only part that tells two same-named rows apart, so the full
+  // value has to stay reachable: hover shows it.
+  const full = hit.subtitle || hit.path || "";
   const sub = hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
-    ? shortPath(hit.subtitle || hit.path || "")
+    ? shortPath(full)
     : hit.subtitle;
   return (
     <div
@@ -2094,8 +2098,8 @@ function Row(props: {
         {icon ? <img src={icon} alt="" /> : <Icon name={glyphFor(hit)} size={17} />}
       </div>
       <div className="texts">
-        <div className="title">{hit.title}</div>
-        <div className="sub">{sub}</div>
+        <div className="title" title={hit.title}>{hit.title}</div>
+        <div className="sub" title={full || undefined}>{sub}</div>
       </div>
       <div className="tail">
         {hit.badge && <span className="badge">{hit.badge}</span>}

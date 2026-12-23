@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.3",
+    date: "2026-12-23",
+    title: {
+      zh: "结果行的路径从左边省略，文件名留在原地",
+      en: "Result paths now clip at the head, keeping the file name",
+      ja: "結果のパスは左側を省略し、ファイル名を残します",
+      es: "Las rutas de resultado recortan por delante y conservan el nombre",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "启动器的路径副行从左侧省略，文件名不再被切掉",
+          en: "The path line in the launcher clips on the left, so the file name survives",
+          ja: "ランチャーのパス行は左側を省略し、ファイル名が残ります",
+          es: "La línea de ruta recorta por delante y conserva el nombre del archivo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "结果行的名称与路径补上悬停提示，窄窗口可读全",
+          en: "Result rows reveal the full name and path on hover",
+          ja: "結果行の名前とパスにホバーで全体を表示するようにしました",
+          es: "Las filas de resultado muestran nombre y ruta completos al pasar el cursor",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "应用列表在数据源头即按系统语言排序，中文按拼音",
+          en: "Apps are sorted by the system language at the source, Chinese by pinyin",
+          ja: "アプリ一覧は取得時点でシステム言語順、中国語はピンイン順に",
+          es: "Las aplicaciones llegan ya ordenadas por el idioma del sistema",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.2",
     date: "2026-12-23",
     title: {
