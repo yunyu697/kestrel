@@ -1960,7 +1960,7 @@ function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
           {f.name}
           {f.pinned && <span className="lr-tag">{t("固定")}</span>}
         </div>
-        <div className="lr-sub">{f.path}</div>
+        <div className="lr-sub" title={f.path}>{f.path}</div>
       </div>
       <div className="lr-actions">
         <Toggle on={f.enabled} onChange={() => toggle(f)} />
@@ -2061,7 +2061,7 @@ function WebPane({ s, update }: { s: Settings; update: Updater }) {
                       {e.name}{" "}
                       <span className="badge">{e.keyword || "—"}</span>
                     </div>
-                    <div className="lr-sub">{e.url}</div>
+                    <div className="lr-sub" title={e.url}>{e.url}</div>
                   </div>
                   <div className="lr-actions">
                     <Toggle on={e.enabled} onChange={() => toggle(e.id)} />
@@ -2178,7 +2178,7 @@ function CommandsPane({ s, update }: { s: Settings; update: Updater }) {
                       {c.name}{" "}
                       <span className="badge">{c.keyword || "—"}</span>
                     </div>
-                    <div className="lr-sub">
+                    <div className="lr-sub" title={`${c.action} · ${c.target} ${c.args}`.trim()}>
                       {c.action} · {c.target} {c.args}
                     </div>
                   </div>
@@ -2373,6 +2373,25 @@ function AppsPane({
 }) {
   const [loading, setLoading] = useState(false);
   const [appIcons, setAppIcons] = useState<Record<string, string>>({});
+  const [appQuery, setAppQuery] = useState("");
+  const lang = useLang();
+  // The scan sorts by code point, which on a Chinese system parks every CJK
+  // name after all the Latin ones and orders them by UTF-16 value — 237 tiles
+  // in an order nobody can scan. Sort for the reader instead: the UI language's
+  // collation puts 百度网盘 under B and 微信 under W, next to their neighbours.
+  const shown = useMemo(() => {
+    const collator = new Intl.Collator(lang, { numeric: true, sensitivity: "base" });
+    const q = appQuery.trim().toLowerCase();
+    const list = q
+      ? apps.filter(
+          (a) =>
+            a.name.toLowerCase().includes(q) ||
+            (a.target || "").toLowerCase().includes(q) ||
+            (a.lnk || "").toLowerCase().includes(q),
+        )
+      : apps;
+    return [...list].sort((a, b) => collator.compare(a.name, b.name));
+  }, [apps, appQuery, lang]);
   useEffect(() => {
     api.listApps().then(setApps).catch(() => {});
   }, [setApps]);
@@ -2409,7 +2428,7 @@ function AppsPane({
       <h1>{t("应用")}</h1>
       <p className="pane-sub">{t("Kestrel 索引到的可搜索程序（来自开始菜单与桌面）。")}</p>
       <Section title={t("已索引应用")}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12, alignItems: "center" }}>
           <button
             className="btn"
             data-variant="primary"
@@ -2422,12 +2441,27 @@ function AppsPane({
             }}
           >
             <Icon name="refresh" size={15} className={loading ? "spin" : ""} />{t("重新扫描")}</button>
+          {/* 237 tiles is a wall; without a filter the only way to find one was
+              to scroll the whole grid. Type=search also gives the native clear
+              button, so the field needs no extra control of its own. */}
+          <input
+            type="search"
+            className="input apps-filter"
+            value={appQuery}
+            placeholder={t("筛选应用")}
+            onChange={(e) => setAppQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setAppQuery("");
+            }}
+          />
           <span style={{ color: "var(--text-3)", fontSize: 13, alignSelf: "center" }}>
-            {t("{n} 个应用", { n: apps.length })}
+            {appQuery.trim()
+              ? t("{a} / {b} 个应用", { a: shown.length, b: apps.length })
+              : t("{n} 个应用", { n: apps.length })}
           </span>
         </div>
         <div className="apps-grid">
-          {apps.map((a) => {
+          {shown.map((a) => {
             const key = a.target || a.lnk;
             const ico = key ? appIcons[key] : undefined;
             // The tile used to carry `title={a.target}` only, which is empty for
@@ -2447,6 +2481,9 @@ function AppsPane({
               </div>
             );
           })}
+          {shown.length === 0 && apps.length > 0 && (
+            <div className="lr-empty">{t("没有匹配的应用。")}</div>
+          )}
           {apps.length === 0 && <div className="lr-empty">{t("尚未扫描到应用。")}</div>}
         </div>
       </Section>
@@ -2515,7 +2552,7 @@ function DialogsPane() {
               <div className="list-row" key={f.id}>
                 <div className="lr-body">
                   <div className="lr-title">{t(DIALOG_FAMILY[f.id] ?? f.id)}</div>
-                  <div className="lr-sub">{f.marker}</div>
+                  <div className="lr-sub" title={f.marker}>{f.marker}</div>
                 </div>
                 <span className="lr-tag" data-can={st.can}>
                   {t(st.label)}
@@ -2535,7 +2572,7 @@ function DialogsPane() {
                   {d.title || d.class}
                   {d.hosted ? ` · ${t("内嵌")}` : ""}
                 </div>
-                <div className="lr-sub">
+                <div className="lr-sub" title={`${d.exe} · ${d.class} · ${d.reason}`}>
                   {d.exe} · {d.class} · {d.reason}
                 </div>
               </div>
@@ -2563,7 +2600,7 @@ function DialogsPane() {
             <div className="list-row" key={`${r.class}:${r.exe}:${r.reason}:${i}`}>
               <div className="lr-body">
                 <div className="lr-title">{r.title || r.class}</div>
-                <div className="lr-sub">
+                <div className="lr-sub" title={`${r.exe || "—"} · ${r.class} · ${r.reason}`}>
                   {r.exe || "—"} · {r.class} · {r.reason}
                 </div>
               </div>
@@ -2667,7 +2704,9 @@ function RuntimePane() {
           <div className="list-row">
             <div className="lr-body">
               <div className="lr-title">{t("索引盘符")}</div>
-              <div className="lr-sub">{(idx?.roots ?? []).join(" · ") || "—"}</div>
+              <div className="lr-sub" title={(idx?.roots ?? []).join(" · ")}>
+                {(idx?.roots ?? []).join(" · ") || "—"}
+              </div>
             </div>
           </div>
           <div className="list-row">
@@ -2708,7 +2747,7 @@ function RuntimePane() {
           <div className="list-row">
             <div className="lr-body">
               <div className="lr-title">{t("启动项")}</div>
-              <div className="lr-sub">{status?.entry || t("没有写入")}</div>
+              <div className="lr-sub" title={status?.entry || t("没有写入")}>{status?.entry || t("没有写入")}</div>
             </div>
           </div>
           <div className="list-row">
@@ -2726,7 +2765,7 @@ function RuntimePane() {
             <div className="list-row" data-tone="warn">
               <div className="lr-body">
                 <div className="lr-title">{t("截断点")}</div>
-                <div className="lr-sub">
+                <div className="lr-sub" title={truncates}>
                   {`${truncates} · ${t(TRUNCATION_KIND[status?.truncation_kind ?? ""] ?? "不存在")}`}
                 </div>
                 {status?.truncation_kind !== "missing" && (

@@ -788,10 +788,29 @@ textarea.input {
 }
 
 /* apps grid */
+/* `.input` is 100% wide, which would push the filter onto its own line and
+   leave the rescan button alone on the first. Fixed lane, shrinking to half at
+   narrow width so the toolbar stays one row. */
+.apps-filter {
+  flex: 0 1 240px;
+  min-width: 120px;
+  width: 240px;
+}
+@media (max-width: 900px) {
+  .apps-filter {
+    width: 160px;
+    flex-basis: 160px;
+  }
+}
 .apps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: var(--sp-3);
+}
+/* The empty note is a grid item too; left alone it sits in the first 140px
+   cell and reads like a very small app tile. */
+.apps-grid > .lr-empty {
+  grid-column: 1 / -1;
 }
 .app-tile {
   display: flex;

@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.2",
+    date: "2026-12-23",
+    title: {
+      zh: "应用页长出筛选框，列表按语言归位",
+      en: "The apps page gains a filter, and the grid follows the system language",
+      ja: "アプリページに絞り込み、一覧は言語順に",
+      es: "La página de aplicaciones estrena filtro y orden por idioma",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "应用页新增筛选框，键入名称即可收窄磁贴",
+          en: "A filter box on the apps page narrows the grid while typing",
+          ja: "アプリページに絞り込み欄を追加し、入力で一覧を絞れます",
+          es: "Un cuadro de filtro reduce la rejilla al escribir",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "应用列表按系统语言排序，中文按拼音归位",
+          en: "Apps are ordered by the system language, Chinese by pinyin",
+          ja: "アプリ一覧をシステム言語順に並べ、中国語はピンイン順に",
+          es: "Las aplicaciones se ordenan por el idioma del sistema",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "被截断的副行补上悬停提示，长地址可读全",
+          en: "Truncated secondary lines reveal their full value on hover",
+          ja: "省略された副行にホバーで全体を表示するようにしました",
+          es: "Las líneas truncadas muestran su valor completo al pasar el cursor",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "筛选无结果时提示占满整行，不再挤成小格",
+          en: "The no-match note spans the whole grid instead of one small cell",
+          ja: "一致なしの案内が一行全体に広がるようにしました",
+          es: "El aviso de sin coincidencias ocupa toda la rejilla",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.1",
     date: "2026-12-23",
     title: {
