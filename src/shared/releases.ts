@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.8",
+    date: "2026-12-23",
+    title: {
+      zh: "删掉的东西留一条撤销",
+      en: "A delete leaves one line behind, and a way back",
+      ja: "削除した項目は一行だけ残り、元に戻せます",
+      es: "Lo borrado deja una línea y una forma de volver",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "收藏夹、命令、搜索引擎与排除项删掉后，底栏留一条撤销，写明删了哪一项",
+          en: "Favourites, commands, search engines and exclusions leave an undo strip naming what went",
+          ja: "お気に入り、コマンド、検索エンジン、除外項目の削除後に、項目名つきの取り消し行が残ります",
+          es: "Favoritos, comandos, buscadores y exclusiones dejan una tira de deshacer con el nombre",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "Ctrl+Z 与撤销条等效；光标在输入框时仍归输入框自己的撤销",
+          en: "Ctrl+Z does the same; inside a text field the field keeps its own undo",
+          ja: "Ctrl+Z も同じ働きで、入力欄では入力欄自身の取り消しが優先されます",
+          es: "Ctrl+Z hace lo mismo; dentro de un campo de texto manda su propio deshacer",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "恢复回到原位置和原来的开关状态，不会把撤销窗口内另删的一项一起带回",
+          en: "Restores land in their old place and state, without reviving a second delete",
+          ja: "元の位置と状態に戻り、取り消し時間内の別の削除まで戻すことはありません",
+          es: "Vuelven a su sitio y estado, sin resucitar otro borrado de la misma ventana",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "删除后不再弹出「已保存」，底栏那条撤销就是唯一的状态",
+          en: "No more 已保存 toast after a delete: the strip is the only status",
+          ja: "削除後に「已保存」は出ず、取り消し行だけが状態を示します",
+          es: "Ya no aparece el aviso de guardado: la tira es el único estado",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.7",
     date: "2026-12-23",
     title: {

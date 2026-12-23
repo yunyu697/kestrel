@@ -300,6 +300,12 @@ export default function Settings() {
     });
   }
 
+  // The pending "just deleted" entry. Declared above `save` because the save
+  // toast stays quiet while the strip is offering the way back: two messages
+  // for one click, one of them covering the list, is worse than one.
+  const undoRef = useRef<UndoItem | null>(null);
+  const undoTimer = useRef<number | null>(null);
+
   // debounced save
   const save = useCallback((next: Settings) => {
     if (!loaded.current) return;
@@ -307,7 +313,9 @@ export default function Settings() {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       api.saveSettings(next).then(
-        () => flashToast(t("已保存")),
+        () => {
+          if (!undoRef.current) flashToast(t("已保存"));
+        },
         () => flashToast(t("保存失败"))
       );
     }, 350);
@@ -327,6 +335,71 @@ export default function Settings() {
     },
     [settings, save]
   );
+
+  // The committed settings, for edits that must apply to what is on screen
+  // *now* rather than to the snapshot a pane captured when it rendered.
+  const latest = useRef<Settings | null>(null);
+  useEffect(() => {
+    latest.current = settings;
+  }, [settings]);
+
+  // Path for restoring a deleted entry. Undo runs seconds after the delete, so
+  // it has to read the live list: a second delete inside the window would
+  // otherwise be undone too, because the restoring pane still holds the older
+  // array in its closure.
+  const updateList = useCallback(
+    <K extends keyof Settings>(key: K, fn: (cur: Settings[K]) => Settings[K]) => {
+      const cur = latest.current;
+      if (!cur) return;
+      const next = { ...cur, [key]: fn(cur[key]) };
+      setSettings(next);
+      save(next);
+    },
+    [save]
+  );
+
+  // One slot, not a stack: only the most recent delete is recoverable, and the
+  // footer says so instead of a dialog interrupting the click that caused it.
+  const [undo, setUndo] = useState<UndoItem | null>(null);
+
+  const offerUndo = useCallback((label: string, restore: () => void) => {
+    const item = { label, restore };
+    undoRef.current = item;
+    setUndo(item);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => {
+      undoRef.current = null;
+      setUndo(null);
+    }, UNDO_MS);
+  }, []);
+
+  const takeUndo = useCallback(() => {
+    const item = undoRef.current;
+    if (!item) return;
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoRef.current = null;
+    setUndo(null);
+    item.restore();
+  }, []);
+
+  useEffect(() => () => {
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+  }, []);
+
+  // Ctrl+Z is the second way back. It stays out of the way of a text field,
+  // where the browser's own undo is the right answer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.key.toLowerCase() !== "z" || !undoRef.current) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      e.preventDefault();
+      takeUndo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [takeUndo]);
 
   // Bulk variant: several fields must change in one save (e.g. resetting every
   // colour override). Sequential `update` calls would all start from the same
@@ -455,11 +528,22 @@ export default function Settings() {
             {active === "hotkeys" && <HotkeysPane s={settings} update={update} flash={flashToast} />}
             {active === "search" && <SearchPane s={settings} update={update} />}
             {active === "index" && (
-              <IndexPane s={settings} update={update} status={status} setStatus={setStatus} />
+              <IndexPane
+                s={settings}
+                update={update}
+                updateList={updateList}
+                offerUndo={offerUndo}
+                status={status}
+                setStatus={setStatus}
+              />
             )}
-            {active === "favorites" && <FavoritesPane s={settings} update={update} />}
-            {active === "web" && <WebPane s={settings} update={update} />}
-            {active === "commands" && <CommandsPane s={settings} update={update} />}
+            {active === "favorites" && (
+              <FavoritesPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />
+            )}
+            {active === "web" && <WebPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />}
+            {active === "commands" && (
+              <CommandsPane s={settings} update={update} updateList={updateList} offerUndo={offerUndo} />
+            )}
             {active === "clipboard" && <ClipboardPane s={settings} update={update} />}
             {active === "features" && <FeaturesPane s={settings} update={update} />}
             {active === "apps" && <AppsPane apps={apps} setApps={setApps} />}
@@ -471,8 +555,23 @@ export default function Settings() {
       </div>
 
       <div className="sb-footer">
-        <div className="save-state">
-          <span className="status-dot" data-state="ready" />{t("设置实时保存")}</div>
+        {undo ? (
+          // Takes the place of the save state rather than floating above the
+          // pane: the row is already gone, so the strip is the only thing that
+          // can say what went and how to get it back.
+          <div className="undo" role="status" aria-live="polite">
+            <Icon name="trash" size={14} />
+            <span className="undo-text" title={undo.label}>
+              {t("已删除「{name}」", { name: undo.label })}
+            </span>
+            <button className="btn" data-size="sm" onClick={takeUndo}>
+              <Icon name="refresh" size={14} />{t("撤销")}</button>
+            <span className="undo-key">Ctrl+Z</span>
+          </div>
+        ) : (
+          <div className="save-state">
+            <span className="status-dot" data-state="ready" />{t("设置实时保存")}</div>
+        )}
         <div className="spacer" />
         <button
           className="btn"
@@ -494,6 +593,16 @@ export default function Settings() {
 /* ============================ shared bits ============================ */
 
 type Updater = <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+
+/** Restores a deleted entry against the live list rather than a stale one. */
+type ListUpdater = <K extends keyof Settings>(key: K, fn: (cur: Settings[K]) => Settings[K]) => void;
+
+/** What a pane hands the footer after it deletes something. */
+type UndoOffer = (label: string, restore: () => void) => void;
+type UndoItem = { label: string; restore: () => void };
+
+/** How long the footer keeps offering the way back. */
+const UNDO_MS = 8000;
 
 /** Mirrors `Settings::default()` in src-tauri/src/model.rs — keep the two in step. */
 const WINDOW_DEFAULTS = {
@@ -1669,11 +1778,15 @@ function SearchPane({ s, update }: { s: Settings; update: Updater }) {
 function IndexPane({
   s,
   update,
+  updateList,
+  offerUndo,
   status,
   setStatus,
 }: {
   s: Settings;
   update: Updater;
+  updateList: ListUpdater;
+  offerUndo: UndoOffer;
   status: IndexStatus | null;
   setStatus: (v: IndexStatus | null) => void;
 }) {
@@ -1895,6 +2008,9 @@ function IndexPane({
       if (!ok) return;
     }
     update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
+    offerUndo(d, () =>
+      updateList("excludeDirs", (cur) => (cur.includes(d) ? cur : [...cur, d]))
+    );
   };
   const addExclude = async () => {
     const p = await withLauncherTopmost(() => dialogOpen({ directory: true, multiple: false }));
@@ -2122,7 +2238,17 @@ function IndexPane({
   );
 }
 
-function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
+function FavoritesPane({
+  s,
+  update,
+  updateList,
+  offerUndo,
+}: {
+  s: Settings;
+  update: Updater;
+  updateList: ListUpdater;
+  offerUndo: UndoOffer;
+}) {
   const add = async () => {
     const p = await withLauncherTopmost(() => dialogOpen({ directory: false, multiple: true }));
     const paths = Array.isArray(p) ? p : p ? [p] : [];
@@ -2133,7 +2259,19 @@ function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
     }
     update("favorites", list);
   };
-  const remove = async (id: string) => update("favorites", await api.favoritesRemove(id));
+  // The favourite is re-added from its path, then its switch is put back the
+  // way it was: a row deleted while turned off must not come back turned on.
+  const remove = async (f: Favorite) => {
+    update("favorites", await api.favoritesRemove(f.id));
+    offerUndo(f.name || f.path, async () => {
+      let list = await api.favoritesAdd(f.path);
+      const back = list.find((x) => x.path === f.path);
+      if (back && back.enabled !== f.enabled) {
+        list = await api.favoritesSetEnabled(back.id, f.enabled).catch(() => list);
+      }
+      updateList("favorites", () => list);
+    });
+  };
   // Switch a favorite on or off — it stays in the list but disappears from
   // the launcher results.
   const toggle = async (f: Favorite) =>
@@ -2184,7 +2322,7 @@ function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
             data-variant="danger"
             data-size="sm"
             title={t("删除")}
-            onClick={() => remove(f.id)}
+            onClick={() => remove(f)}
           >
             <Icon name="trash" size={14} />
           </button>
@@ -2216,7 +2354,17 @@ function FavoritesPane({ s, update }: { s: Settings; update: Updater }) {
   );
 }
 
-function WebPane({ s, update }: { s: Settings; update: Updater }) {
+function WebPane({
+  s,
+  update,
+  updateList,
+  offerUndo,
+}: {
+  s: Settings;
+  update: Updater;
+  updateList: ListUpdater;
+  offerUndo: UndoOffer;
+}) {
   const [editId, setEditId] = useState<string | null>(null);
 
   const upsert = (eng: WebEngine) => {
@@ -2227,8 +2375,18 @@ function WebPane({ s, update }: { s: Settings; update: Updater }) {
     update("webEngines", list);
     setEditId(null);
   };
-  const remove = (id: string) =>
-    update("webEngines", s.webEngines.filter((e) => e.id !== id));
+  const remove = (eng: WebEngine) => {
+    update("webEngines", s.webEngines.filter((e) => e.id !== eng.id));
+    offerUndo(eng.name, () =>
+      updateList("webEngines", (cur) => {
+        if (cur.some((e) => e.id === eng.id)) return cur;
+        const next = cur.slice();
+        const at = s.webEngines.findIndex((e) => e.id === eng.id);
+        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, eng);
+        return next;
+      })
+    );
+  };
   const toggle = (id: string) =>
     update(
       "webEngines",
@@ -2270,7 +2428,8 @@ function WebPane({ s, update }: { s: Settings; update: Updater }) {
                       className="btn"
                       data-variant="danger"
                       data-size="sm"
-                      onClick={() => remove(e.id)}
+                      title={t("删除")}
+                      onClick={() => remove(e)}
                     >
                       <Icon name="trash" size={14} />
                     </button>
@@ -2339,7 +2498,17 @@ function EngineEditor({
   );
 }
 
-function CommandsPane({ s, update }: { s: Settings; update: Updater }) {
+function CommandsPane({
+  s,
+  update,
+  updateList,
+  offerUndo,
+}: {
+  s: Settings;
+  update: Updater;
+  updateList: ListUpdater;
+  offerUndo: UndoOffer;
+}) {
   const [editId, setEditId] = useState<string | null>(null);
 
   const upsert = (c: CustomCommand) => {
@@ -2350,8 +2519,21 @@ function CommandsPane({ s, update }: { s: Settings; update: Updater }) {
     update("customCommands", list);
     setEditId(null);
   };
-  const remove = (id: string) =>
-    update("customCommands", s.customCommands.filter((x) => x.id !== id));
+  // A command carries a target, arguments and a keyword that the user typed by
+  // hand — losing one to a stray click is not recoverable by retyping memory.
+  const remove = (c: CustomCommand) => {
+    update("customCommands", s.customCommands.filter((x) => x.id !== c.id));
+    if (editId === c.id) setEditId(null);
+    offerUndo(c.name, () =>
+      updateList("customCommands", (cur) => {
+        if (cur.some((x) => x.id === c.id)) return cur;
+        const next = cur.slice();
+        const at = s.customCommands.findIndex((x) => x.id === c.id);
+        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, c);
+        return next;
+      })
+    );
+  };
 
   return (
     <>
@@ -2392,14 +2574,15 @@ function CommandsPane({ s, update }: { s: Settings; update: Updater }) {
                         )
                       }
                     />
-                    <button className="btn" data-size="sm" onClick={() => setEditId(c.id)}>
+                    <button className="btn" data-size="sm" title={t("编辑")} onClick={() => setEditId(c.id)}>
                       <Icon name="pen" size={14} />
                     </button>
                     <button
                       className="btn"
                       data-variant="danger"
                       data-size="sm"
-                      onClick={() => remove(c.id)}
+                      title={t("删除")}
+                      onClick={() => remove(c)}
                     >
                       <Icon name="trash" size={14} />
                     </button>

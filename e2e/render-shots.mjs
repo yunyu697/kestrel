@@ -658,6 +658,29 @@ const SETTINGS_STATES = {
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
     await sleep(450);
   },
+  // A delete has to leave the window saying what went and how to get it back.
+  // Two commands are added and the second one deleted, so the shot shows a row
+  // gone with the strip naming it — the sonner-style toast that used to say
+  // "已保存" told nobody anything.
+  "settings-undo": async () => {
+    await clickNav("自定义命令");
+    const add = `(() => {
+      const b = [...document.querySelectorAll(".sb-pane button")].find((el) => el.textContent.includes("添加命令"));
+      if (b) b.click();
+      return b ? 1 : 0;
+    })()`;
+    await evaluate(add);
+    await sleep(320);
+    await evaluate(add);
+    await sleep(320);
+    await evaluate(`(() => {
+      const rows = [...document.querySelectorAll(".sb-pane .list-row")];
+      const last = rows[rows.length - 1];
+      last?.querySelector('.btn[data-variant="danger"]')?.click();
+      return rows.length;
+    })()`);
+    await sleep(420);
+  },
 };
 
 const stateArg = args.find((a) => STATES[a] || SETTINGS_STATES[a]);
@@ -762,6 +785,30 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
     writeFileSync(file, buf);
     const s = measure.sindex;
     const r = measure.rail;
+    const footText = (measure.foot?.kids ?? []).map((k) => k.t).join(" ");
+    let undoOk = 1;
+    if (label === "settings-undo") {
+      // What the strip has to say: the name that went, the way back, and the key.
+      const stripText = await evaluate(`(() => {
+        const el = document.querySelector(".sb-footer .undo");
+        return el ? el.innerText.replace(/\\\\s+/g, " ").trim() : "";
+      })()`);
+      const strip =
+        /已删除/.test(stripText) && /新命令/.test(stripText) && /撤销/.test(stripText) && /Ctrl\+Z/.test(stripText);
+      const rowsLeft = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+      // Then Ctrl+Z, on the same page, has to put the row back and clear the strip.
+      const z = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2 };
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...z, text: "z" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...z });
+      await sleep(420);
+      const rowsBack = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+      const stripGone = await evaluate(`!document.querySelector(".sb-footer .undo")`);
+      undoOk = strip && rowsLeft === 1 && rowsBack === 2 && stripGone ? 1 : 0;
+      if (!undoOk)
+        console.log(
+          `   undo debug strip="${stripText}" rowsLeft=${rowsLeft} rowsBack=${rowsBack} stripGone=${stripGone}`,
+        );
+    }
     const pane =
       label === "settings-open" || label === "settings-keyboard"
         ? /常规|快捷键/.test(s.pane ?? "")
@@ -775,9 +822,13 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             ? /正在索引/.test(s.text ?? "") && !s.idle && s.progress
               ? 0
               : 1
-            : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
-              ? 0
-              : 1;
+            : label === "settings-undo"
+              ? /自定义命令/.test(s.pane ?? "")
+                ? 0
+                : 1
+              : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
+                ? 0
+                : 1;
     // The rail itself: 14 rows, the last group renamed away from the item it
     // contains, and an edge fade exactly when there is something past the edge.
     const railOk = r && r.items === 14 && r.groups[r.groups.length - 1] === "信息";
@@ -793,9 +844,9 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             ? 1
             : 0
           : 1;
-    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) ? 1 : 0;
+    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) || (undoOk ? 0 : 1) ? 1 : 0;
     if (broken) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1 } });
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1, undo: undoOk } });
   }
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 }
@@ -835,7 +886,7 @@ for (const r of report) {
         `   rail rows=${rail.items} over=${rail.over} edge=${rail.edgeTop ? "top" : ""}${rail.edgeBottom ? "+bottom" : ""} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
       );
     }
-    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus}`);
+    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo}`);
   }
 }
 console.log(`\nwritten ${OUT}`);
