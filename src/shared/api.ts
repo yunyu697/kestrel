@@ -16,6 +16,7 @@ import type {
   Settings,
   WindowInfo,
   Favorite,
+  UpdateProgress,
 } from "./types";
 
 /** Outcome of a watchdog (un)install attempt. */
@@ -85,6 +86,11 @@ export const api = {
   ) =>
     call<string>("update_download", { url, fileName, mode, sha256, size }),
   updateCancel: (id: string) => call<boolean>("update_cancel", { id }),
+  /** The job every window should show, or null. Asked on mount: a panel that
+   *  was just created has no memory of the progress events it missed. */
+  updateState: () => call<UpdateProgress | null>("update_state"),
+  /** Drop a finished job so the banner does not come back on the next show. */
+  updateDismiss: () => call<boolean>("update_dismiss"),
   /** Hand the installer to a helper that waits for this process to exit. */
   updateInstall: (path: string) => call<boolean>("update_install", { path }),
   /** Show a downloaded installer in Explorer. */

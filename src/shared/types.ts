@@ -350,12 +350,16 @@ export interface UpdateProgress {
   received: number;
   /** Total size in bytes; 0 when the server did not say. */
   total: number;
-  /** "downloading" | "done" | "error" | "canceled" */
-  status: "downloading" | "done" | "error" | "canceled";
+  /** "idle" | "downloading" | "done" | "error" | "canceled" */
+  status: "idle" | "downloading" | "done" | "error" | "canceled";
   /** Path of the finished file — only set when the status is "done". */
   path: string;
   /** Why the download failed. */
   error: string;
   /** Milliseconds since the download started. */
   ms: number;
+  /** "install" (installed on arrival) or "download" (kept in Downloads). */
+  mode?: "install" | "download";
+  /** The installer was handed to the helper; the app is quitting. */
+  handover?: boolean;
 }

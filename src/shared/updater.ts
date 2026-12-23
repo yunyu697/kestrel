@@ -15,7 +15,7 @@
 // `https://mirror/https://github.com/...` form).
 
 import { api } from "./api";
-import type { HttpProbeResult, Settings } from "./types";
+import type { HttpProbeResult, Settings, UpdateProgress } from "./types";
 
 export const UPDATE_REPO = "yunyu697/kestrel";
 
@@ -447,6 +447,22 @@ export type UpdatePhase = "idle" | "downloading" | "installing" | "done" | "erro
  */
 export function phaseAfterFinish(mode: "install" | "download"): UpdatePhase {
   return mode === "install" ? "installing" : "done";
+}
+
+/**
+ * The phase a shared job state means, for every panel that renders it.
+ *
+ * Pure and total on purpose: the launcher banner, the Quick Switch card and the
+ * settings page must agree, and a remounted panel has nothing but this state to
+ * go on. "canceled" lands on "idle" — the transfer left no file behind, so the
+ * buttons belong back on screen.
+ */
+export function phaseOfJob(job: UpdateProgress | null): UpdatePhase {
+  if (!job) return "idle";
+  if (job.status === "downloading") return "downloading";
+  if (job.status === "error") return "error";
+  if (job.status === "done") return phaseAfterFinish(job.mode === "download" ? "download" : "install");
+  return "idle";
 }
 
 /** The stored "update found" record, but only while it really is newer than

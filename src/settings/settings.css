@@ -236,6 +236,57 @@ body.win-settings {
   margin: 0 0 var(--sp-5);
 }
 
+/* The update job, on whatever tab this window is on.
+   Sticky, because the panes scroll: a strip that scrolls away would answer
+   「下载到哪了」 only until the user looks at something else — and the whole
+   point is that the three surfaces agree while the transfer runs. */
+.sb-upd {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto var(--sp-4);
+  padding: 0 var(--sp-4);
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.sb-upd:hover {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+}
+.sb-upd-text {
+  flex: none;
+  white-space: nowrap;
+}
+.sb-upd-bar {
+  flex: 1;
+  min-width: 60px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--line));
+  overflow: hidden;
+}
+.sb-upd-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms var(--ease);
+}
+/* Nothing is moving any more: the bar would be a dead decoration. */
+.sb-upd[data-status="done"] .sb-upd-bar,
+.sb-upd[data-status="error"] .sb-upd-bar {
+  display: none;
+}
+
 /* A group of settings. The base layout is style-agnostic; styles.css decides
    where each style draws the boundary (row / container / surface / card), and
    every style declares its own `--sec-*` numbers there. The fallbacks here are

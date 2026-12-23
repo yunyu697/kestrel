@@ -27,6 +27,8 @@ import {
   type FoundUpdate,
 } from "../shared/updater";
 import UpdateActions from "../shared/UpdateActions";
+import { dismissUpdateJob, phaseLabelOfJob } from "../shared/updateJob";
+import { useUpdateJob } from "../shared/useUpdateJob";
 import type { AppEntry, ClipboardItem, FileInfo, RecentHit, SearchHit, Settings, WindowInfo } from "../shared/types";
 
 // "apps" is the installed-app browser behind the 全部应用 row of the empty
@@ -367,6 +369,10 @@ export default function Launcher() {
   const [updateFound, setUpdateFound] = useState<FoundUpdate | null>(null);
   // The banner stays a one-line strip until the user asks for the actions.
   const [updOpen, setUpdOpen] = useState(false);
+  // The job is the backend's, not this card's: the same transfer is shown by the
+  // Quick Switch card and by the settings page, and it survives the launcher
+  // being hidden and shown again (that is what `useUpdateJob` is for).
+  const updJob = useUpdateJob();
 
   /** Silent update check; the banner flips on only when something is found. */
   const runUpdateCheck = useCallback(() => {
@@ -382,10 +388,23 @@ export default function Launcher() {
   }, []);
 
   const dismissUpdate = useCallback(() => {
+    // A running transfer is not dismissible: hiding the banner would hide the
+    // only place its progress and its 取消 button are shown. Rust refuses to
+    // forget it for the same reason.
+    if (updJob?.status === "downloading") return;
     clearFoundUpdate();
     setUpdateFound(null);
     setUpdOpen(false);
-  }, []);
+    void dismissUpdateJob();
+  }, [updJob?.status]);
+
+  // A job that appears — started here, in Quick Switch, in the settings window,
+  // or already running when this window was hidden and shown again — opens the
+  // card by itself. The strip stays a working toggle afterwards, so a transfer
+  // can be folded away to give the list its room back.
+  useEffect(() => {
+    if (updJob) setUpdOpen(true);
+  }, [updJob?.id, updJob?.status]);
 
   // ---- theme + settings bootstrap ----
   useEffect(() => {
@@ -1687,7 +1706,10 @@ export default function Launcher() {
       style={{ "--row-h": `${mode === "apps" ? appRowH : rowH}px` } as React.CSSProperties}
     >
       <div className="card">
-        {updateFound && (
+        {/* The banner is also the progress readout: it stays up while a job is
+            running even when the release record is gone, because the transfer
+            outlives the 「发现新版本」 state it was started from. */}
+        {(updateFound || updJob) && (
           <div className="upd-panel">
             <div className="upd-bar">
               <button
@@ -1697,24 +1719,36 @@ export default function Launcher() {
               >
                 <Icon name="refresh" size={13} />
                 <span>
-                  {t("发现新版本")} <b>v{updateFound.version}</b>
+                  {updJob ? (
+                    phaseLabelOfJob(updJob)
+                  ) : (
+                    <>
+                      {t("发现新版本")} <b>v{updateFound?.version}</b>
+                    </>
+                  )}
                 </span>
               </button>
-              <button className="upd-bar-x" onClick={dismissUpdate} title={t("关闭")}>
-                <Icon name="close" size={12} />
-              </button>
+              {/* Hidden while a transfer runs: the card below carries the 取消
+                  button, and closing the strip would hide the only progress. */}
+              {updJob?.status !== "downloading" && (
+                <button className="upd-bar-x" onClick={dismissUpdate} title={t("关闭")}>
+                  <Icon name="close" size={12} />
+                </button>
+              )}
             </div>
-            {/* Kept mounted while collapsed: the transfer lives in this
-                component's state, so tearing it down on collapse dropped the
-                bar and — in install mode — the "already installing" card,
-                which is what let a second 更新 press start over. */}
-            <div className="upd-panel-body" style={updOpen ? undefined : { display: "none" }}>
+            {/* Kept mounted while collapsed so the card is there the moment it
+                is opened. A job opens it (see the effect above) instead of
+                leaving a strip that says 正在下载 with nothing under it. */}
+            <div
+              className="upd-panel-body"
+              style={updOpen ? undefined : { display: "none" }}
+            >
               <UpdateActions
-                assetUrl={updateFound.assetUrl}
-                assetSha256={updateFound.assetSha256 ?? ""}
-                assetSize={updateFound.assetSize ?? 0}
-                htmlUrl={updateFound.htmlUrl}
-                needsElevation={updateFound.needsElevation}
+                assetUrl={updateFound?.assetUrl ?? ""}
+                assetSha256={updateFound?.assetSha256 ?? ""}
+                assetSize={updateFound?.assetSize ?? 0}
+                htmlUrl={updateFound?.htmlUrl ?? ""}
+                needsElevation={updateFound?.needsElevation}
                 mirror={mirrorPrefix({ updateMirror: settings?.updateMirror ?? "" })}
                 onMirrorChange={changeMirror}
                 compact

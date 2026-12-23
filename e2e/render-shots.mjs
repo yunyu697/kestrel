@@ -206,6 +206,15 @@ const mockSource = `
   const emptyHits = ${JSON.stringify(EMPTY_HITS)};
   const searchHits = ${JSON.stringify(SEARCH_HITS)};
   const apps = ${JSON.stringify(APPS)};
+  // The update job the backend would be running. Null until a state asks for
+  // one, because "nothing is downloading" is the normal case.
+  let updateState = null;
+  window.__setUpdateJob = (job) => { updateState = job; };
+  // Deliver a progress event the way the real bridge does: to the callbacks
+  // that registered for it. This is what the panels must all react to.
+  window.__emitUpdate = (job) => {
+    for (const fn of (handlers.get("update://progress") || [])) fn({ event: "update://progress", id: 0, payload: job });
+  };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "launcher" }, currentWebview: { label: "launcher", windowLabel: "launcher" } },
     transformCallback(cb, once) {
@@ -232,6 +241,8 @@ const mockSource = `
           return { hits: searchHits, tookMs: 12, totalMatched: 1234, query: q, hint: null };
         }
         case "list_apps": return apps;
+        case "update_state": return updateState;
+        case "update_dismiss": updateState = null; return true;
         case "recent_list": return [
           { path: apps[26].lnk, title: "Notepad3", kind: "app", ts: Math.floor(Date.now() / 1000) },
           { path: apps[0].lnk, title: "7-Zip File Manager", kind: "app", ts: Math.floor(Date.now() / 1000) },
@@ -276,10 +287,31 @@ const MEASURE = `
     bg: hovered[0] ? getComputedStyle(hovered[0]).backgroundColor : null,
     title: hovered[0] ? hovered[0].querySelector(".title")?.textContent.trim().slice(0, 24) : null,
   };
+  const update = {
+    panel: !!document.querySelector(".upd-panel"),
+    bar: document.querySelector(".upd-bar-main")?.textContent.trim() ?? null,
+    closeShown: !!document.querySelector(".upd-bar-x"),
+    bodyShown: (() => {
+      const b = document.querySelector(".upd-panel-body");
+      return !!b && getComputedStyle(b).display !== "none";
+    })(),
+    fill: (() => {
+      const f = document.querySelector(".upd-prog-fill");
+      const b = document.querySelector(".upd-prog-bar");
+      if (!f || !b) return null;
+      return {
+        w: Math.round(f.getBoundingClientRect().width),
+        barW: Math.round(b.getBoundingClientRect().width),
+        pct: f.style.width,
+      };
+    })(),
+    num: document.querySelector(".upd-prog-num")?.textContent.trim() ?? null,
+  };
   return {
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     list,
     hover,
+    update,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
     headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
@@ -347,6 +379,24 @@ const STATES = {
     })()`);
     await sleep(900);
   },
+  // A download started elsewhere and still running: the banner has to be open
+  // on its own, the strip has to name the transfer, and the ✕ has to be gone
+  // (it would hide the only progress readout). 42% of 3,851,664 B.
+  update: async () => {
+    const job = {
+      id: "u1",
+      received: 1617700,
+      total: 3851664,
+      status: "downloading",
+      path: "",
+      error: "",
+      ms: 4200,
+      mode: "install",
+      handover: false,
+    };
+    await evaluate(`(() => { window.__setUpdateJob(${JSON.stringify(job)}); window.__emitUpdate(${JSON.stringify(job)}); return 1; })()`);
+    await sleep(400);
+  },
 };
 
 const VIEWPORTS = vpArg ? [vpArg.split("x").map(Number)] : [[780, 540], [620, 460]];
@@ -380,8 +430,21 @@ for (const [w, h] of VIEWPORTS) {
     // Scrolled to the end, the last row must keep its own 20px of clearance;
     // anything less means the fade is painted across live text.
     const squeezed = label === "search-end" && measure.list ? (measure.list.atEnd && measure.list.gap >= 16 ? 0 : 1) : 0;
-    if (over > 0 || keysOver > 0 || squeezed > 0) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed } });
+    // The running update must be visible without a click: panel present, card
+    // open, strip naming the transfer, no ✕ (it would hide the progress) and
+    // the bar at the share the numbers say.
+    const upd = measure.update;
+    // The share painted must be the share the numbers say: 1,617,700 / 3,851,664.
+    const share = upd.fill && upd.fill.barW > 0 ? upd.fill.w / upd.fill.barW : 0;
+    const updBroken =
+      label !== "update"
+        ? 0
+        : !upd.panel || !upd.bodyShown || upd.closeShown || !/正在下载更新/.test(upd.bar ?? "") ||
+            Math.abs(share - 1617700 / 3851664) > 0.03
+          ? 1
+          : 0;
+    if (over > 0 || keysOver > 0 || squeezed > 0 || updBroken > 0) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed, update: updBroken } });
     if (ZOOM && measure.foot) {
       // Chips and hint text are 10-12px; at the card's own scale a clipped glyph
       // is invisible, so the footer also gets a 3x clip for close inspection.
@@ -415,6 +478,12 @@ for (const r of report) {
     for (const k of r.measure.foot.kids) console.log(`     ${k.c}[${k.t}] ${k.x}..${k.r}`);
   }
   if (r.measure.headKeys) console.log(`   headKeys "${r.measure.headKeys.t}" ${r.measure.headKeys.x}..${r.measure.headKeys.r} over=${r.overflow.headKeys}`);
+  if (r.measure.update?.panel) {
+    const u = r.measure.update;
+    console.log(
+      `   update bar="${u.bar}" bodyOpen=${u.bodyShown} close=${u.closeShown} fill=${u.fill ? `${u.fill.pct} (${u.fill.w}/${u.fill.barW}px)` : "none"} num="${u.num}" broken=${r.overflow.update}`,
+    );
+  }
 }
 console.log(`\nwritten ${OUT}`);
 process.exit(bad ? 1 : 0);

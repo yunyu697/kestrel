@@ -467,6 +467,8 @@ pub fn run() {
             // update
             commands::update::update_download,
             commands::update::update_cancel,
+            commands::update::update_state,
+            commands::update::update_dismiss,
             commands::update::update_install,
             commands::update::update_reveal,
             commands::update::install_mode,

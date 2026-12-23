@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
-import { applyMirror, assetFileName, MIRRORS, mirrorIdFor, mirrorPrefix, phaseAfterFinish, sha256Of, type UpdatePhase } from "./updater";
-import type { UpdateProgress } from "./types";
+import {
+  applyMirror,
+  assetFileName,
+  MIRRORS,
+  mirrorIdFor,
+  mirrorPrefix,
+  phaseOfJob,
+  sha256Of,
+  type UpdatePhase,
+} from "./updater";
+import { handOverInstall, refreshUpdateJob } from "./updateJob";
+import { useUpdateJob } from "./useUpdateJob";
 import { t, useLang } from "./i18n";
 import "./update.css";
 
@@ -27,6 +36,14 @@ export interface UpdateActionsProps {
   needsElevation?: boolean;
   /** Compact layout, used inside the launcher banner. */
   compact?: boolean;
+  /**
+   * Only mirror the job that is already running (no start buttons, no asset).
+   *
+   * The settings page uses it for a transfer that was started from the
+   * launcher: that page has no release record of its own, and the point is to
+   * show the same progress, not to offer a second download.
+   */
+  jobOnly?: boolean;
 }
 
 type Phase = UpdatePhase;
@@ -45,9 +62,10 @@ function hostOf(prefix: string): string {
  * installer, or open the release page — plus a drop-down that picks the
  * mirror both download buttons will use.
  *
- * The download runs on the Rust side and reports progress through the
- * `update://progress` event, so the bar keeps moving even when the webview
- * is busy.
+ * The transfer itself belongs to the backend and to `./updateJob`, not to this
+ * component: the launcher banner, the Quick Switch card and the settings page
+ * all render the same job, so they agree while it runs and still agree after
+ * one of them was hidden and re-shown.
  */
 export default function UpdateActions({
   assetUrl,
@@ -58,15 +76,21 @@ export default function UpdateActions({
   onMirrorChange,
   needsElevation = false,
   compact = false,
+  jobOnly = false,
 }: UpdateActionsProps) {
   // Re-render on a language change so every label below is translated.
   const lang = useLang();
   void lang;
 
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [progress, setProgress] = useState<UpdateProgress | null>(null);
-  const [path, setPath] = useState("");
-  const [error, setError] = useState("");
+  const job = useUpdateJob();
+  // A failure that has no job behind it: a missing digest, a rejected start,
+  // a hand-over the helper refused.
+  const [localError, setLocalError] = useState("");
+  const phase: Phase = localError ? "error" : phaseOfJob(job);
+  const progress = job;
+  const path = job?.path ?? "";
+  const errorText = localError || job?.error || t("下载失败");
+
   // The mirror chosen here. It starts from the settings and is written back
   // through onMirrorChange, so the launcher and the settings page stay in sync.
   const [prefix, setPrefix] = useState(mirror);
@@ -77,118 +101,44 @@ export default function UpdateActions({
     setCustomOpen(mirrorIdFor(mirror) === "custom");
   }, [mirror]);
 
-  // The job id arrives with the answer of the start command, but the first
-  // progress event can beat it — so the id is adopted from the event too.
-  const jobRef = useRef<string | null>(null);
-  const modeRef = useRef<"install" | "download">("download");
-  // The installer may only be started once per download, however many
-  // progress events arrive (a double-mounted effect would do it twice).
-  const installStarted = useRef(false);
-  // A second press while the first is still on its way to the backend must not
-  // start a second job: state has not re-rendered yet at that point.
-  const busy = useRef(false);
-
-  useEffect(() => {
-    let dispose: (() => void) | null = null;
-    const pending = listen<UpdateProgress>("update://progress", (ev) => {
-      const p = ev.payload;
-      if (jobRef.current && p.id !== jobRef.current) return;
-      if (!jobRef.current) jobRef.current = p.id;
-      setProgress(p);
-      if (p.status === "done") {
-        setPath(p.path);
-        busy.current = false;
-        // Install mode has nothing left to click: the file is handed over on
-        // this tick, so the panel goes straight to "installing" instead of
-        // offering a second install button next to a running installer.
-        if (modeRef.current === "install" && !installStarted.current) {
-          installStarted.current = true;
-          setPhase(phaseAfterFinish("install"));
-          handOver(p.path);
-        } else {
-          setPhase(phaseAfterFinish(modeRef.current));
-        }
-      } else if (p.status === "error") {
-        busy.current = false;
-        setPhase("error");
-        setError(p.error || t("下载失败"));
-      } else if (p.status === "canceled") {
-        busy.current = false;
-        setPhase("idle");
-        setProgress(null);
-      }
-    });
-    pending
-      .then((un) => {
-        dispose = un;
-      })
-      .catch(() => {});
-    return () => {
-      dispose?.();
-    };
-  }, []);
-
-  /**
-   * Give the installer to the helper process and quit: the installer cannot
-   * replace our own files while we are still running.
-   */
-  const handOver = useCallback((file: string) => {
-    void api.updateInstall(file).then((ok) => {
-      if (ok) {
-        void api.quit();
-      } else {
-        installStarted.current = false;
-        setPhase("error");
-        setError(t("无法启动安装程序"));
-      }
-    });
-  }, []);
-
   const start = useCallback(
     async (mode: "install" | "download") => {
-      if (!assetUrl || busy.current) return;
+      if (!assetUrl) return;
       // Without a digest the download could not be checked against the release,
       // and an unchecked package must not reach the installer. Saying so is
       // better than downloading 3 MB that will be thrown away.
       const sha = sha256Of(assetSha256);
       if (!sha) {
-        setPhase("error");
-        setError(t("这个版本没有可校验的安装包，请到发布页手动下载"));
+        setLocalError(t("这个版本没有可校验的安装包，请到发布页手动下载"));
         return;
       }
-      busy.current = true;
-      modeRef.current = mode;
-      jobRef.current = null;
-      installStarted.current = false;
-      setPhase("downloading");
-      setError("");
-      setProgress(null);
+      setLocalError("");
       try {
         const url = applyMirror(assetUrl, prefix);
         const fileName = assetFileName(assetUrl, "kestrel-update.bin");
-        const id = await api.updateDownload(url, fileName, mode, sha, assetSize);
-        jobRef.current = id;
+        await api.updateDownload(url, fileName, mode, sha, assetSize);
+        // The state is the backend's, so read it back instead of assuming: a
+        // second job would have been refused and handed back by id.
+        await refreshUpdateJob();
       } catch (e) {
-        busy.current = false;
-        setPhase("error");
-        setError(String(e));
+        setLocalError(String(e));
       }
     },
     [assetUrl, assetSha256, assetSize, prefix],
   );
 
   const cancel = useCallback(() => {
-    if (jobRef.current) void api.updateCancel(jobRef.current);
-  }, []);
+    if (job) void api.updateCancel(job.id);
+  }, [job]);
 
   const install = useCallback(() => {
-    if (!path || installStarted.current) return;
-    installStarted.current = true;
-    // The hand-over quits the app, so the panel leaves the buttons behind in
-    // the same tick: 「立即安装」 is a one-way action, not a toggle.
-    setPhase(phaseAfterFinish("install"));
-    handOver(path);
-  }, [path, handOver]);
+    if (!path) return;
+    setLocalError("");
+    void handOverInstall(path).then((ok) => {
+      if (ok) void api.quit();
+      else setLocalError(t("无法启动安装程序"));
+    });
+  }, [path]);
 
   const chooseMirror = (id: string) => {
     if (id === "custom") {
@@ -253,7 +203,7 @@ export default function UpdateActions({
     </div>
   );
 
-  if (!assetUrl) {
+  if (!assetUrl && phase === "idle") {
     // Nothing to install (the version was found through the fallback source,
     // which carries no assets) — the release page is all we can offer.
     return (
@@ -314,14 +264,16 @@ export default function UpdateActions({
       <div className="upd-done-wrap">
         <div className="upd-done">
           <span className="upd-done-text">{t("下载完成")}</span>
-          <div className="upd-actions">
-            <button className="btn" data-variant="primary" data-size="sm" onClick={install}>
-              {t("立即安装")}
-            </button>
-            <button className="btn" data-size="sm" onClick={() => void api.updateReveal(path)}>
-              {t("打开所在文件夹")}
-            </button>
-          </div>
+          {!jobOnly && (
+            <div className="upd-actions">
+              <button className="btn" data-variant="primary" data-size="sm" onClick={install}>
+                {t("立即安装")}
+              </button>
+              <button className="btn" data-size="sm" onClick={() => void api.updateReveal(path)}>
+                {t("打开所在文件夹")}
+              </button>
+            </div>
+          )}
         </div>
         {path && (
           <div className="upd-path" title={path}>
@@ -333,9 +285,14 @@ export default function UpdateActions({
   } else if (phase === "error") {
     body = (
       <div className="upd-done">
-        <span className="upd-done-text upd-err">{t("下载失败")}：{error}</span>
+        <span className="upd-done-text upd-err">{t("下载失败")}：{errorText}</span>
         <div className="upd-actions">
-          <button className="btn" data-variant="primary" data-size="sm" onClick={() => void start(modeRef.current)}>
+          <button
+            className="btn"
+            data-variant="primary"
+            data-size="sm"
+            onClick={() => void start(job?.mode ?? "install")}
+          >
             {t("重试")}
           </button>
           <button className="btn" data-size="sm" onClick={() => void api.openUrl(htmlUrl)}>
@@ -374,8 +331,9 @@ export default function UpdateActions({
     <div className="upd-block" data-compact={compact}>
       {/* Idle: pick before pressing 更新 / 仅下载. Error: swap a mirror that
           failed before retrying. During a download or after it finished the
-          picker would only be misleading, so it stays hidden. */}
-      {(phase === "idle" || phase === "error") && mirrorPicker}
+          picker would only be misleading, so it stays hidden. A panel that only
+          mirrors a running job never shows it at all. */}
+      {!jobOnly && (phase === "idle" || phase === "error") && mirrorPicker}
       {body}
     </div>
   );

@@ -55,6 +55,8 @@ import {
   testMirrorLatency,
   type UpdateCheckResult,
 } from "../shared/updater";
+import { initUpdateJob, phaseLabelOfJob, progressShare } from "../shared/updateJob";
+import { useUpdateJob } from "../shared/useUpdateJob";
 import UpdateActions from "../shared/UpdateActions";
 import type {
   AppEntry,
@@ -210,6 +212,18 @@ export default function Settings() {
     };
   }, []);
 
+  // Adopt the update job for the whole page, not just the 关于 pane that renders
+  // it: a transfer in install mode has to be handed over exactly once, and
+  // that must not depend on which tab happens to be open.
+  useEffect(() => {
+    initUpdateJob();
+  }, []);
+
+  // The job also gets a strip of its own, above the pane. A download started in
+  // the launcher must be visible on whatever tab this window happens to be on,
+  // not only under 关于.
+  const pageJob = useUpdateJob();
+
   async function listenShown() {
     const { listen } = await import("@tauri-apps/api/event");
     return listen("settings://shown", () => {
@@ -331,6 +345,26 @@ export default function Settings() {
             <span className="crumb-sep">›</span>
             <b>{t(pageLabel)}</b>
           </div>
+          {/* Same job as the launcher banner: a transfer started there is shown
+              on every tab of this window, and the strip is also the way to the
+              关于 pane where its actions live. */}
+          {pageJob && active !== "about" && (
+            <button
+              type="button"
+              className="sb-upd"
+              data-status={pageJob.status}
+              onClick={() => setActive("about")}
+              title={t("更新")}
+            >
+              <Icon name="refresh" size={14} />
+              <span className="sb-upd-text">{phaseLabelOfJob(pageJob)}</span>
+              {pageJob.status === "downloading" && (
+                <span className="sb-upd-bar">
+                  <span className="sb-upd-fill" style={{ width: `${progressShare(pageJob)}%` }} />
+                </span>
+              )}
+            </button>
+          )}
           <div className="sb-pane">
             {active === "general" && (
               <GeneralPane s={settings} update={update} updateMany={updateMany} flash={flashToast} />
@@ -2891,6 +2925,9 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
   };
 
   // ---- update check ----
+  // A transfer that was started from the launcher or Quick Switch: this page
+  // shows the same job, so all three readouts agree.
+  const updJob = useUpdateJob();
   const [chkState, setChkState] = useState<"idle" | "checking" | "done" | "error">("idle");
   const [chkResult, setChkResult] = useState<UpdateCheckResult | null>(null);
   const [speeds, setSpeeds] = useState<Record<string, number | null> | null>(null);
@@ -3013,6 +3050,16 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
               {chkState === "checking" ? t("正在检查…") : t("检查更新")}
             </button>
           </Row>
+          {/* A job started elsewhere (launcher banner, Quick Switch card) is
+              shown here as well: same backend job, same numbers. `jobOnly`
+              keeps the buttons out — this page's own card, below, is the one
+              that starts a download. */}
+          {updJob && !(chkResult?.hasUpdate && chkResult.info) && (
+            <div className="upd-found">
+              <div className="upd-ver">{phaseLabelOfJob(updJob)}</div>
+              <UpdateActions assetUrl="" htmlUrl="" mirror={mirrorPrefix(s)} jobOnly />
+            </div>
+          )}
           {/* Keyed on the result, not on `chkState`: re-checking used to send
               this block back through "checking", which unmounted the download
               panel mid-transfer and dropped its progress. The old result stays

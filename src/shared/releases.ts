@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.4",
+    date: "2026-12-23",
+    title: {
+      zh: "下载更新时，三个界面看到同一条进度",
+      en: "One download, one progress bar, in all three windows",
+      ja: "更新のダウンロードは三つの画面で同じ進捗を表示します",
+      es: "Una descarga, un progreso, en las tres ventanas",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "主界面、快捷切换与设置里显示同一条更新进度",
+          en: "The launcher, Quick Switch and settings show the same download",
+          ja: "メイン画面・クイック切り替え・設定が同じ進捗を表示します",
+          es: "El buscador, Quick Switch y los ajustes muestran la misma descarga",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "隐藏窗口再唤起，正在进行的更新不会消失",
+          en: "Hiding the window and opening it again keeps the running update",
+          ja: "ウィンドウを隠して再表示しても進行中の更新は消えません",
+          es: "Ocultar la ventana y volver a abrirla no borra la actualización",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "下载中的横幅不能关闭，进度与取消始终留在屏幕上",
+          en: "A running download cannot be dismissed, so progress and cancel stay",
+          ja: "ダウンロード中のバナーは閉じられず、進捗と中止が残ります",
+          es: "Una descarga en curso no se puede cerrar: progreso y cancelar siguen ahí",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.3",
     date: "2026-12-23",
     title: {

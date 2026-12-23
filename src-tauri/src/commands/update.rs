@@ -54,6 +54,88 @@ pub struct UpdateProgress {
     pub path: String,
     pub error: String,
     pub ms: u64,
+    /// "install" (private folder, the installer runs on arrival) or "download"
+    /// (the user's Downloads folder, kept for later).
+    ///
+    /// Carried on every event and not kept in the panel, so a panel that
+    /// attaches late — the launcher re-shown, the Quick Switch window, the
+    /// settings page — knows what the running transfer is for.
+    pub mode: String,
+    /// The installer has been handed to the helper and this process is on its
+    /// way out. Every window shows 「正在安装」 off this flag instead of each
+    /// one guessing from its own click history.
+    pub handover: bool,
+}
+
+/// The job every window should render, or `None` when this process has not
+/// started one.
+///
+/// The event alone is not enough: it only reaches the windows that were
+/// listening at that instant. The launcher gets hidden and shown again, Quick
+/// Switch is a second webview, the settings page a third — each can mount with
+/// no idea of what it missed, which is how a running download used to vanish
+/// from the screen. Keeping the last published state here means any of them can
+/// ask instead of guessing, and all three read the same numbers.
+static CURRENT: Mutex<Option<UpdateProgress>> = Mutex::new(None);
+
+/// Record a state, then tell every window about it.
+fn publish(app: &AppHandle, state: UpdateProgress) {
+    *CURRENT.lock().unwrap() = Some(state.clone());
+    let _ = app.emit("update://progress", state);
+}
+
+/// Tell every window about a state that must not be remembered.
+///
+/// Used when a job is dropped: `CURRENT` is already empty, so an incoming
+/// `update_state` answers "nothing", and the event is what makes the panels
+/// that are already showing the finished card let go of it.
+fn broadcast(app: &AppHandle, state: UpdateProgress) {
+    let _ = app.emit("update://progress", state);
+}
+
+/// What the update job is doing right now, for a panel that just mounted.
+#[tauri::command]
+pub fn update_state() -> Option<UpdateProgress> {
+    CURRENT.lock().unwrap().clone()
+}
+
+/// Forget a finished job, so dismissing the banner also stops the card from
+/// coming back on the next show. A running transfer is never forgotten: it is
+/// still writing a file.
+///
+/// The clearing is announced: otherwise the window that pressed ✕ would forget
+/// while the other one kept a 「下载完成」 card on screen until it was reloaded.
+#[tauri::command]
+pub fn update_dismiss(app: AppHandle) -> bool {
+    {
+        let mut current = CURRENT.lock().unwrap();
+        if !dismissible(current.as_ref().map(|s| s.status.as_str())) {
+            return false;
+        }
+        *current = None;
+    }
+    broadcast(
+        &app,
+        UpdateProgress {
+            id: String::new(),
+            received: 0,
+            total: 0,
+            status: "idle".into(),
+            path: String::new(),
+            error: String::new(),
+            ms: 0,
+            mode: String::new(),
+            handover: false,
+        },
+    );
+    true
+}
+
+/// May a finished job be forgotten? A transfer that is still writing a file may
+/// not: dismissing it would hide the only progress readout and its 取消 button
+/// while the download kept going.
+fn dismissible(status: Option<&str>) -> bool {
+    status != Some("downloading")
 }
 
 /// Where installers that are about to be installed right away are kept.
@@ -261,8 +343,8 @@ pub fn update_download(
     let dir = dest_dir(&mode);
     if std::fs::create_dir_all(&dir).is_err() {
         jobs().lock().unwrap().remove(&id);
-        let _ = app.emit(
-            "update://progress",
+        publish(
+            &app,
             UpdateProgress {
                 id: id.clone(),
                 received: 0,
@@ -271,13 +353,34 @@ pub fn update_download(
                 path: String::new(),
                 error: "无法创建下载目录".into(),
                 ms: 0,
+                mode: mode.clone(),
+                handover: false,
             },
         );
         return id;
     }
     let dest = unique_path(dir.join(safe_name(&file_name)));
 
+    // Published before the first byte moves: a panel that opens during the
+    // handshake with the mirror must already see the transfer, not an idle
+    // 「发现新版本」 with a 更新 button that starts a second one.
+    publish(
+        &app,
+        UpdateProgress {
+            id: id.clone(),
+            received: 0,
+            total: 0,
+            status: "downloading".into(),
+            path: String::new(),
+            error: String::new(),
+            ms: 0,
+            mode: mode.clone(),
+            handover: false,
+        },
+    );
+
     let thread_id = id.clone();
+    let thread_mode = mode.clone();
     let thread_cancel = cancel.clone();
     let thread_dest = dest.clone();
     let thread_keep = keep_file;
@@ -285,8 +388,8 @@ pub fn update_download(
         let started = std::time::Instant::now();
         let emit =
             |app: &AppHandle, status: &str, received: u64, total: u64, path: &str, error: &str| {
-                let _ = app.emit(
-                    "update://progress",
+                publish(
+                    app,
                     UpdateProgress {
                         id: thread_id.clone(),
                         received,
@@ -295,6 +398,8 @@ pub fn update_download(
                         path: path.to_string(),
                         error: error.to_string(),
                         ms: started.elapsed().as_millis() as u64,
+                        mode: thread_mode.clone(),
+                        handover: false,
                     },
                 );
             };
@@ -368,7 +473,11 @@ pub fn update_cancel(id: String) -> bool {
 /// Hand the downloaded installer over to a detached helper that waits for
 /// this process to exit and then runs it.
 #[tauri::command]
-pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, path: String) -> bool {
+pub fn update_install(
+    app: AppHandle,
+    _state: tauri::State<'_, Arc<crate::state::AppState>>,
+    path: String,
+) -> bool {
     let path = path.trim();
     if path.is_empty() {
         return false;
@@ -397,6 +506,13 @@ pub fn update_install(_state: tauri::State<'_, Arc<crate::state::AppState>>, pat
         return false;
     }
     *HANDED_OVER.lock().unwrap() = Some((path.to_string(), std::time::Instant::now()));
+    // Tell the other windows the installer is running: they show 「正在安装」
+    // from this flag instead of each one trying to hand the same file over.
+    let current = CURRENT.lock().unwrap().clone();
+    if let Some(mut state) = current {
+        state.handover = true;
+        publish(&app, state);
+    }
     true
 }
 
@@ -456,8 +572,8 @@ fn classify_install_mode(exe: &str, local_app_data: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_install_mode, dest_dir, downloads_dir, handover_is_recent, normalize_sha256,
-        safe_name, unique_path, update_dir, verify_download, HANDOVER_HOLDS_FOR,
+        classify_install_mode, dest_dir, dismissible, downloads_dir, handover_is_recent,
+        normalize_sha256, safe_name, unique_path, update_dir, verify_download, HANDOVER_HOLDS_FOR,
     };
     use std::path::PathBuf;
 
@@ -574,6 +690,18 @@ mod tests {
         let p = dir.join("new.msi");
         assert_eq!(unique_path(p.clone()), p);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The banner's ✕ may drop a finished job — otherwise it comes back on the
+    /// next show — but never a transfer that is still writing a file: that
+    /// would leave a download running with nothing on screen to cancel it.
+    #[test]
+    fn a_running_download_cannot_be_dismissed() {
+        assert!(!dismissible(Some("downloading")), "下载中不可关闭");
+        assert!(dismissible(None), "没有任务时等于已清空");
+        assert!(dismissible(Some("done")));
+        assert!(dismissible(Some("error")));
+        assert!(dismissible(Some("canceled")));
     }
 
     /// The reported bug: after the download finished, the panel still offered
