@@ -247,6 +247,11 @@ export default function Launcher() {
   // a query is on screen — the pair "60 / 1,236" tells them the query is too
   // broad, which is something they can do about.
   const [resStat, setResStat] = useState<{ rows: number; total: number; ms: number } | null>(null);
+  // A query that matched nothing leaves the footer advertising keys that have
+  // no row to act on: "↑↓ 选择 / ↵ 打开 / Ctrl ↵ 定位" sat under an empty screen.
+  // Derived from the rows themselves, so it also covers the indexing screen,
+  // which has no rows yet either.
+  const noRows = query.trim() !== "" && hits.length === 0;
 
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
@@ -2158,15 +2163,22 @@ export default function Launcher() {
             </>
           ) : mode === "search" ? (
             <>
-              <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
-              <span className="hint optional"><kbd>Tab</kbd>{t("操作")}</span>
-              {/* Opening is the one thing this screen is for, so its hint is not
-                  "optional": at narrow widths every optional hint is dropped and
-                  the row used to keep "↑↓ 选择" while throwing away "↵ 打开".
-                  One key per chip, joined by "+": "Ctrl↵" in a single chip drew
-                  the arrow over the chip's right border, because the mixed-font
-                  text measured narrower than the glyph it painted. */}
-              <span className="hint"><kbd>↵</kbd>{t("打开 ·")}<kbd>Ctrl</kbd>+<kbd>↵</kbd>{t("定位")}</span>
+              {/* Nothing to select, open or locate when the query returned no
+                  rows, so those three hints are dropped and only the way out
+                  stays. */}
+              {!noRows && (
+                <>
+                  <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
+                  <span className="hint optional"><kbd>Tab</kbd>{t("操作")}</span>
+                  {/* Opening is the one thing this screen is for, so its hint is not
+                      "optional": at narrow widths every optional hint is dropped and
+                      the row used to keep "↑↓ 选择" while throwing away "↵ 打开".
+                      One key per chip, joined by "+": "Ctrl↵" in a single chip drew
+                      the arrow over the chip's right border, because the mixed-font
+                      text measured narrower than the glyph it painted. */}
+                  <span className="hint"><kbd>↵</kbd>{t("打开 ·")}<kbd>Ctrl</kbd>+<kbd>↵</kbd>{t("定位")}</span>
+                </>
+              )}
               <span className="hint optional"><kbd>Esc</kbd>{t("关闭")}</span>
               <span className="grow" />
               {/* The hint can be a whole sentence ("indexing, results fill in

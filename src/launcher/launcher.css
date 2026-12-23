@@ -556,6 +556,10 @@
 .list[data-accent="true"] .row[data-selected="true"] {
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
+/* A row has no hover fill of its own on purpose: the pointer moves the
+   selection (`onMouseEnter` → `setSelected`), so hovering already paints the
+   accent pill. A second, weaker tint underneath it was tried and never showed —
+   by the time it could render, the row was the selected one. */
 
 .row {
   position: relative;
@@ -568,6 +572,7 @@
   cursor: default;
   user-select: none;
   z-index: 1;
+  transition: background var(--dur-fast) var(--ease);
 }
 
 .row .ico {

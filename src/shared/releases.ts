@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.3",
+    date: "2026-12-23",
+    title: {
+      zh: "没有结果时，底栏只留下用得上的那一条",
+      en: "When nothing matches, the footer keeps only the key that still works",
+      ja: "結果がないとき、フッターは使える操作だけを残します",
+      es: "Cuando no hay resultados, el pie solo muestra la tecla que sirve",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "没有结果时底栏不再列「选择 / 打开 / 定位」",
+          en: "The empty result screen no longer lists select, open and locate",
+          ja: "結果がないときは選択・開く・場所の案内を出しません",
+          es: "Sin resultados ya no se listan seleccionar, abrir y ubicar",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "选中高亮在换行时淡入淡出，不再硬跳",
+          en: "The selection fills in and out as it moves instead of jumping",
+          ja: "選択のハイライトが移動時に滑らかに切り替わります",
+          es: "La selección aparece y desaparece con una transición suave",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.2",
     date: "2026-12-23",
     title: {

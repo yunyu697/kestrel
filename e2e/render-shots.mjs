@@ -107,6 +107,20 @@ const evaluate = async (expression) => {
 const settings = JSON.parse(await readFile(new URL("./fixtures/settings.ci.json", import.meta.url), "utf8"));
 settings.language = "zh";
 
+// Arguments are read here, before the stub bridge is serialised below: a skin or
+// theme has to be in the settings the launcher boots with, not applied later.
+// The four skins and both themes differ in surface, row rhythm and line colour;
+// the fade at the bottom edge is painted with `--surface`, so every skin has to
+// be looked at rather than only the one the fixture happens to hold.
+const args = process.argv.slice(2);
+const vpArg = args.find((a) => /^\d+x\d+$/.test(a));
+const ZOOM = args.includes("--zoom");
+const styleArg = args.find((a) => a.startsWith("--style="));
+const themeArg = args.find((a) => a.startsWith("--theme="));
+if (styleArg) settings.style = styleArg.split("=")[1];
+if (themeArg) settings.theme = themeArg.split("=")[1];
+const TAG = [styleArg ? settings.style : null, themeArg ? settings.theme : null].filter(Boolean).join("-");
+
 const command = (id, title, subtitle, badge) => ({ id, kind: "command", title, subtitle, path: null, icon: null, score: 900, badge, meta: { glyph: "gear" } });
 const appHit = (id, title, group) => ({ id, kind: "app", title, subtitle: group, path: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${title}.lnk`, icon: null, score: 800, badge: null, meta: { subEmpty: false } });
 // Sizes and dates are made up but varied on purpose: the row's right end has to
@@ -213,6 +227,8 @@ const mockSource = `
         case "search": {
           const q = (args?.query || "").trim();
           if (!q) return { hits: emptyHits, tookMs: 3, totalMatched: 0, query: "", hint: null };
+          // One query answers with nothing, so the no-result screen can be shot.
+          if (q === "zzzz") return { hits: [], tookMs: 5, totalMatched: 0, query: q, hint: null };
           return { hits: searchHits, tookMs: 12, totalMatched: 1234, query: q, hint: null };
         }
         case "list_apps": return apps;
@@ -254,9 +270,16 @@ const MEASURE = `
     rowH: rows.length ? Math.round(rows[0].getBoundingClientRect().height) : null,
   } : null;
   const hcs = head ? getComputedStyle(head) : null;
+  const hovered = [...document.querySelectorAll(".list .row:hover")];
+  const hover = {
+    count: hovered.length,
+    bg: hovered[0] ? getComputedStyle(hovered[0]).backgroundColor : null,
+    title: hovered[0] ? hovered[0].querySelector(".title")?.textContent.trim().slice(0, 24) : null,
+  };
   return {
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     list,
+    hover,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
     headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
@@ -291,6 +314,30 @@ const STATES = {
     })()`);
     await sleep(300);
   },
+  // Pointer-only state: the row under the cursor is not styled by `:hover` —
+  // the pointer moves the selection, so this state is the proof that hovering
+  // paints the accent pill on the row the click would land on. Nothing in the
+  // DOM shows this state, so the pointer is dispatched, not faked with a class.
+  "search-hover": async () => {
+    await evaluate(typeQuery("invoice"));
+    await sleep(700);
+    const at = await evaluate(`(() => {
+      const rows = [...document.querySelectorAll(".list .row")];
+      const r = rows[2];
+      if (!r) return null;
+      const b = r.getBoundingClientRect();
+      return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+    })()`);
+    if (at) {
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y, buttons: 0 });
+      await sleep(260);
+    }
+  },
+  // The screen a query lands on when the index has nothing to offer.
+  noresult: async () => {
+    await evaluate(typeQuery("zzzz"));
+    await sleep(700);
+  },
   apps: async () => {
     // singleClickOpen is off in the fixture, so the row opens on double click.
     await evaluate(`(() => {
@@ -302,11 +349,8 @@ const STATES = {
   },
 };
 
-const args = process.argv.slice(2);
-const vpArg = args.find((a) => /^\d+x\d+$/.test(a));
-const stateArg = args.find((a) => STATES[a]);
-const ZOOM = args.includes("--zoom");
 const VIEWPORTS = vpArg ? [vpArg.split("x").map(Number)] : [[780, 540], [620, 460]];
+const stateArg = args.find((a) => STATES[a]);
 const STATES_TO_RUN = stateArg ? [stateArg] : Object.keys(STATES);
 
 await send("Page.enable");
@@ -329,7 +373,7 @@ for (const [w, h] of VIEWPORTS) {
     const measure = await evaluate(MEASURE);
     const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
     const buf = Buffer.from(data, "base64");
-    const file = path.join(OUT, `${label}-${w}x${h}.png`);
+    const file = path.join(OUT, `${label}-${w}x${h}${TAG ? "-" + TAG : ""}.png`);
     writeFileSync(file, buf);
     const over = measure.foot ? measure.foot.scrollOver : 0;
     const keysOver = measure.headKeys ? measure.headKeys.over : 0;
@@ -361,6 +405,10 @@ for (const r of report) {
   if (r.measure.list) {
     const l = r.measure.list;
     console.log(`   list ${l.y}..${l.y + l.h} rows=${l.rowH}px scroll=${l.scrollTop}/${l.scrollH - l.clientH} atEnd=${l.atEnd} lastRowGap=${l.gap}`);
+  }
+  if (r.measure.hover) {
+    const h = r.measure.hover;
+    console.log(`   hover rows=${h.count}${h.count ? ` bg=${h.bg} on "${h.title}"` : ""}`);
   }
   if (r.measure.foot) {
     console.log(`   foot ${r.measure.foot.x}..${r.measure.foot.r} scrollOver=${r.overflow.foot}`);
