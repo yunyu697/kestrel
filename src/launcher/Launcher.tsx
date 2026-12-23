@@ -72,11 +72,13 @@ function shortDate(ts: number) {
 function rowMeta(hit: SearchHit): { size: string | null; date: string | null; full: string } | null {
   const meta = hit.meta as { size?: unknown; mtime?: unknown } | null | undefined;
   if (!meta) return null;
-  const size = typeof meta.size === "number" && meta.size > 0 ? meta.size : null;
+  // A folder carries no `size` at all; a file always does, and 0 is a real size
+  // ("0 B"), not "unknown" — hiding it made an empty file look like a folder.
+  const size = typeof meta.size === "number" ? meta.size : null;
   const mtime = typeof meta.mtime === "number" && meta.mtime > 0 ? meta.mtime : null;
   if (size == null && mtime == null) return null;
   return {
-    size: size != null ? formatBytes(size) : null,
+    size: size != null ? (size === 0 ? "0 B" : formatBytes(size)) : null,
     date: mtime != null ? shortDate(mtime) : null,
     full: [size != null ? `${size.toLocaleString()} B` : null, mtime != null ? formatDate(mtime) : null]
       .filter(Boolean)

@@ -27,6 +27,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.1",
+    date: "2026-12-23",
+    title: {
+      zh: "0 字节的文件显示「0 B」，不再只剩一个日期",
+      en: "A zero-byte file reads 0 B instead of showing only a date",
+      ja: "0 バイトのファイルは日付だけでなく「0 B」と出ます",
+      es: "Un archivo de 0 bytes muestra 0 B en vez de solo la fecha",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "0 字节的文件在结果行显示「0 B」",
+          en: "A zero-byte file shows 0 B on its row",
+          ja: "0 バイトのファイルは行に「0 B」と出ます",
+          es: "Un archivo de 0 bytes muestra 0 B en su fila",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.0",
     date: "2026-12-23",
     title: {

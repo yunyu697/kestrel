@@ -3,7 +3,7 @@
 按 `ui-feature-audit` 的台账模式维护：每轮全量复核 `open` / `deferred`，不允许只报新增。
 状态四值：`open` 待修 · `deferred` 明确延后（必须写理由 + 复查触发） · `fixed` 已修待验证 · `wontfix` 明确不做。
 
-最近一轮：**1.7.0 / 2026-12-23（发版）**。范围：结果行右侧的大小与修改时间（K-112）。上一轮为 1.6.9 发版。
+最近一轮：**1.7.1 / 2026-12-23（发版）**。范围：0 字节文件的大小显示（K-113，1.7.0 真机复核时发现）。上一轮为 1.7.0 发版。
 
 | ID | 级别 | 问题 | 状态 | 首见 | 最近核对 | 延后理由 | 复查触发 |
 |---|---|---|---|---|---|---|---|
@@ -377,3 +377,5 @@
 - 2026-12-23 · 1.6.9 发布：搜索底栏显示命中总条数与耗时、窄窗口保留 ↵ 打开与定位提示、全部应用面板头标出翻屏与首尾键位、Ctrl+↵ 拆成两枚 chip；新增 `e2e/render-shots.mjs`（`npm run shots`）首次提供像素证据。Release https://github.com/yunyu697/kestrel/releases/tag/v1.6.9 ，便携 zip 3,850,479 B `ED0516A6`，setup 2,891,711 B `73E678E0`，msi 4,141,056 B `0AF8D030`（与线上 digest 一致）。
 | K-112 | P2 | 结果行右侧那一列除了选中时的回车提示之外基本空着：文件行只印一枚大写的扩展名 chip，而扩展名早就写在标题末尾（「Invoice Document.docx」+「DOCX」），等于把同一件事印两遍；索引条目里现成有 `size` 与 `mtime`，后端 `entry_to_hit` 却把 `meta` 直接写成 `None`，于是「2 GB 的大文件」和「刚改过的版本」在选择前完全看不出来，悬停也没有精确值 | fixed | 1.6.9 | 1.7.0 | — | — | 已修并随 1.7.0 发出：`entry_to_hit` 输出 `meta`（文件 `size` + `mtime`，文件夹只给 `mtime`，不给 `size: 0`）；前端新增 `rowMeta()`，行右侧渲染「1.9 MB · 12-17」（今年只印月日，跨年补年份，`tabular-nums` 对齐），悬停 tooltip 给精确字节数与 `YYYY-MM-DD HH:MM`，无 meta 的行仍退回原 chip；文件/文件夹行不再渲染扩展名 chip（值仍在 meta 里供预览面板的类型标签用） | 新增 Rust 测试 `entry_hit_carries_size_and_mtime`（文件带 size/mtime、文件夹无 size），`cargo test --lib` 231 passed；`e2e/render-shots.mjs` 780/620 两档 6 张真图，右列「1.9 MB · 12-17」到「44 KB · 12-03」逐行对齐、窄窗不挤标题；`test:releases` 76 版 270 条、i18n 610 键 missing 0、no dead controls、`test:footer` 9 档零溢出、`cargo fmt --check` 0、`cargo clippy -D warnings` 0 | 数据已经在索引里、界面上却没有出口，就是「空着的那一列」；行右侧列的可读性靠 tabular-nums + 固定分隔符，别把两个值粘成一串；文件夹不要输出 `size: 0`，否则会被读成「空文件夹」 |
 - 2026-12-23 · 1.7.0 发布：结果行右侧改印文件大小与修改日期（索引里的 `size`/`mtime` 直出，无 stat）、悬停给精确字节与时间、去掉重复的扩展名 chip。Release https://github.com/yunyu697/kestrel/releases/tag/v1.7.0 ，便携 zip 3,850,891 B `801C4E14`，setup 2,893,295 B `5C4BCFCD`，msi 4,141,056 B `A9E72B3B`（与线上 digest 一致）。
+| K-113 | P3 | 1.7.0 的行右列把「有 size 且大于 0」当显示条件，于是 0 字节的文件与文件夹在界面上完全同形：都只剩一个日期，用户看不出「这是空文件」还是「这是目录」；真机复核时同一屏里三行 `Invoice Document` 恰好都是文件夹（`Length` 取不到），靠着这一点才没把 0 字节文件误读成正常 | fixed | 1.7.0 | 1.7.1 | — | — | 已修并随 1.7.1 发出：`rowMeta()` 改为「`size` 字段存在即显示」，0 直接印「0 B」（`formatBytes(0)` 原本返回「—」，所以不能直接复用）；文件夹依旧只有 `mtime`，不给 `size` | 1.7.0 打包产物真机挂 CDP 实测：`.tail .meta` 在 `invoice` 结果里三行文件夹为「08-05 / 11-24 / 08-06」纯日期，文件行为「201 KB·2021-08-09」；改后 `e2e/render-shots.mjs` 的桩数据里放一条 0 字节命中，780×540 真图逐行对齐「0 B · 12-17」/「3.3 KB · 12-15」/「746 KB · 12-13」；`test:releases` 77 版 271 条、no dead controls、`test:footer` 9 档零溢出 | 「字段存在」和「字段非零」是两件事：用 `> 0` 当显示条件会把 0 当成缺失，而 0 恰恰是最需要被说明的值；另外 `formatBytes(0)` 这种公共格式化函数对 0 返回占位符「—」，复用到新场景前先看它对边界值的口径 |
+- 2026-12-23 · 1.7.1 发布：0 字节文件在结果行印「0 B」而不是只剩日期。Release https://github.com/yunyu697/kestrel/releases/tag/v1.7.1 ，便携 zip 3,850,932 B `8729E63F`，setup 2,893,479 B `7F269CA5`，msi 4,141,056 B `A477F0BC`（与线上 digest 一致）。

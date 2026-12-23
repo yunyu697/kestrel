@@ -110,8 +110,9 @@ settings.language = "zh";
 const command = (id, title, subtitle, badge) => ({ id, kind: "command", title, subtitle, path: null, icon: null, score: 900, badge, meta: { glyph: "gear" } });
 const appHit = (id, title, group) => ({ id, kind: "app", title, subtitle: group, path: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${title}.lnk`, icon: null, score: 800, badge: null, meta: { subEmpty: false } });
 // Sizes and dates are made up but varied on purpose: the row's right end has to
-// stay aligned for "3.6 MB" and "1.9 GB" alike.
-const SIZES = [45213, 1264211, 88120, 2038912, 3374, 764002, 145889, 9712, 22501, 1002113];
+// stay aligned for "0 B", "3.3 KB" and "1.9 MB" alike, and a zero-byte file has
+// to read as a size rather than as a missing one.
+const SIZES = [45213, 1264211, 88120, 0, 3374, 764002, 145889, 9712, 22501, 1002113];
 let fileSeq = 0;
 const fileHit = (id, title, p) => {
   const i = fileSeq++;
