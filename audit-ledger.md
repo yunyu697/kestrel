@@ -3,7 +3,7 @@
 按 `ui-feature-audit` 的台账模式维护：每轮全量复核 `open` / `deferred`，不允许只报新增。
 状态四值：`open` 待修 · `deferred` 明确延后（必须写理由 + 复查触发） · `fixed` 已修待验证 · `wontfix` 明确不做。
 
-最近一轮：**1.6.1 / 2026-12-23（发版）**。范围：程序化打开的 Explorer 现在落一条「我们自己给的目录」，自动跳转在盲探针下保留它（K-09）；快速切换的四个从属控件在主开关关闭时灰化（K-08）。上一轮为 1.4.7 发版。
+最近一轮：**1.6.2 / 2026-12-23（发版）**。范围：应用页新增筛选框与按系统语言排序，截断的副行补悬停提示，筛选空态占满整行（K-104、DT-1500、DT-1501）。上一轮为 1.6.1 发版。
 
 | ID | 级别 | 问题 | 状态 | 首见 | 最近核对 | 延后理由 | 复查触发 |
 |---|---|---|---|---|---|---|---|
@@ -359,3 +359,5 @@
 - 2026-12-19 · 1.5.20 发布：开机启动诊断 `--diagnose`；Release `v1.5.20`，portable 3,781,399（sha256 C5182C98…）/ setup 2,842,425（EC3DFB40…）/ msi 4,075,520（2FFBA4A2…），GitHub asset digest 与本地逐份一致（K-101） · K-101
 | K-103 | P2 | 设置页四处说法与结构不对：索引页在启动早期报「已收录 0 项」而运行状态页同一时刻能读到 66 万条；对话框兼容页「部分」与「支持」同色；运行状态页「上次对账」无记录时右侧空白；侧栏四个分组标题与上一项只隔 2px、与自己的项隔 6px，读成上一项的注释 | fixed | 1.6.1 | — | — | 已修并随 1.6.1 发出：`IndexPane` 在 `idle` 且计数为 0 时按 800ms 有界轮询（上限 20 次）直到取到真实条数；`DIALOG_STATUS` 改三态 `true/partial/false`，`.list-row .lr-tag[data-can="partial"]` 用 warn 色 14% 底；`RuntimePane` 补「未对账」pill（四语键齐）；侧栏把裸 `:first-child` 改成 `.sb-side > .nav-group:first-child .nav-group-label`——原来每个标题都是各自分组的首个子元素，那条「首组归零」规则命中了全部四个，基础 padding 从未生效；紧凑断点（780 高以下）改 8px/2px，fluent/apple/ant 三皮肤改 14/4、16/4、15/4 | 实测在 `npm run app:build` 产物上挂 CDP 量：1048×712 与 760×760 标题上 8 下 2、1048×900 上 15 下 4，侧栏 `scrollHeight - clientHeight = 0`（三种高度均不滚动）；索引页「已收录 663,460」与运行状态「条数目 667,465」同为真实读数；对话框兼容 4 蓝 / 1 琥珀 / 1 灰；运行状态「未对账」pill 就位 | 尺寸动画与皮肤差异一律用 CDP（`Emulation.setDeviceMetricsOverride` + `Page.captureScreenshot`）在同一会话内量；PrintWindow 丢右侧合成层、全屏 GDI 在窗口超屏时切边，都不作判据
 - 2026-12-23 · 1.6.1 发布：设置页四笔修补（索引条数按真实读数、部分支持单独着色、上次对账标记、侧栏分组标题节奏）；Release `v1.6.1`，portable 3,828,277（911FB5E1…）/ setup 2,871,192（EF8AB556…）/ msi 4,120,576（93E3D828…），GitHub asset digest 与本地逐份一致（K-103） · K-103
+| K-104 | P2 | 设置页「应用」页 237 个磁贴无法检索、顺序按 UTF-8 码位排（中文整块落在拉丁之后且内部乱序）；搜索引擎/自定义命令/对话框/运行状态的长值被省略号截断却无 `title`，而省略号后面正是唯一区分信息；筛选无结果时提示只占 grid 第一个 140px 格子 | fixed | 1.6.1 | 1.6.2 | — | — | 已修并随 1.6.2 发出：`AppsPane` 增 `appQuery`（命中 name/target/lnk，type=search 原生清除，Esc 清空），`shown` 用 `Intl.Collator(lang,{numeric,sensitivity:"base"})` 排序，源数据 Rust 侧排序不动（服务去重）；9 处 `.lr-sub` 补 `title`；`.apps-grid > .lr-empty { grid-column: 1 / -1 }` | 实测在 `npm run app:build` 产物（关于页显示 1.6.2）上挂 CDP 量：1048×712 首屏 7-Zip → 百度网盘 → 奔图打印 → 奔图扫描助手 → 奔图推扫管理器 → 超级小爱 → 单击以执行 → 道客巴巴提取器（`firstDiff=-1 / isSorted=true / dupes=0`），筛选 adobe 得「5 / 237 个应用」5 磁贴，输入无结果词得「0 / 237」且空态宽 1742 = 网格宽 1742；760 宽下 6 行引擎有 4 行被截断且 `truncatedWithoutTitle=0` | 排序分两层：源数据稳定排序保去重语义，展示层用 `Intl.Collator` 出顺序；两者混用会顺手改掉去重行为 |
+- 2026-12-23 · 1.6.2 发布：应用页可筛选、按系统语言排序、截断副行可悬停读全、筛选空态占满整行；Release `v1.6.2`，portable 3,828,669（BC60B002…）/ setup 2,872,773（047B8E86…）/ msi 4,120,576（ECAD42D5…），GitHub asset digest 与本地逐份一致（K-104） · K-104
