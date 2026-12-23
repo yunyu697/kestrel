@@ -621,6 +621,22 @@
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+/* Size and date at the right end of a file row. Tabular digits keep the column
+   straight down the list; the separator is dimmer so "12.4 MB · 12-19" reads as
+   two values rather than one string. */
+.row .tail .meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.row .tail .meta .mid {
+  opacity: 0.55;
+}
 .row .enter-hint {
   opacity: 0;
   transform: translateX(-4px);

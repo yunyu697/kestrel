@@ -52,6 +52,38 @@ function searchStat(res: { hits: SearchHit[]; totalMatched: number; tookMs: numb
   };
 }
 
+/** "12-19" while the file is from this year, the full date once it is not. */
+function shortDate(ts: number) {
+  const d = new Date(ts * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
+}
+
+/**
+ * The right end of a result row: size and modification time for a file from the
+ * index. Both ride on `SearchHit.meta` (the backend copies them out of the index
+ * entry), so this costs no disk access — and it is the only place the row can
+ * say "this is the 2 GB one" or "this was touched last month".
+ *
+ * `full` keeps the exact numbers for the hover tooltip: the row shows a rounded
+ * size and a short date, and a tooltip that repeated them would add nothing.
+ */
+function rowMeta(hit: SearchHit): { size: string | null; date: string | null; full: string } | null {
+  const meta = hit.meta as { size?: unknown; mtime?: unknown } | null | undefined;
+  if (!meta) return null;
+  const size = typeof meta.size === "number" && meta.size > 0 ? meta.size : null;
+  const mtime = typeof meta.mtime === "number" && meta.mtime > 0 ? meta.mtime : null;
+  if (size == null && mtime == null) return null;
+  return {
+    size: size != null ? formatBytes(size) : null,
+    date: mtime != null ? shortDate(mtime) : null,
+    full: [size != null ? `${size.toLocaleString()} B` : null, mtime != null ? formatDate(mtime) : null]
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
+
 const KIND_ICON: Record<string, string> = {
   file: "file",
   folder: "folder",
@@ -2457,6 +2489,7 @@ function Row(props: {
     : hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
       ? shortPath(full)
       : hit.subtitle;
+  const meta = rowMeta(hit);
   return (
     <div
       data-idx={idx}
@@ -2496,7 +2529,18 @@ function Row(props: {
         )}
       </div>
       <div className="tail">
-        {hit.badge && <span className="badge">{hit.badge}</span>}
+        {/* A file row spends its right end on size and date; the extension it
+            used to print there was already the last four characters of the
+            title. Rows with nothing to measure keep the generic badge. */}
+        {meta ? (
+          <span className="meta" title={meta.full || undefined}>
+            {meta.size && <span className="size">{meta.size}</span>}
+            {meta.size && meta.date && <span className="mid">·</span>}
+            {meta.date && <span className="date">{meta.date}</span>}
+          </span>
+        ) : (
+          hit.badge && <span className="badge">{hit.badge}</span>
+        )}
         <span className="enter-hint"><Icon name="corner-down-left" size={15} /></span>
       </div>
     </div>

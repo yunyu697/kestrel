@@ -540,7 +540,14 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
         } else {
             Some(e.ext.to_string())
         },
-        meta: None,
+        // Size and modification time come straight out of the index entry, so
+        // the row can say how big a file is and when it changed without a
+        // stat() per hit. A folder carries no size (0 would read as "empty").
+        meta: Some(if e.is_dir {
+            serde_json::json!({ "mtime": e.mtime })
+        } else {
+            serde_json::json!({ "size": e.size, "mtime": e.mtime })
+        }),
     }
 }
 
@@ -730,6 +737,26 @@ mod tests {
         );
         assert_eq!(hit.path.as_deref(), Some(&*e.path));
         assert_eq!(hit.badge.as_deref(), Some("md"));
+    }
+
+    /// The row shows the file's size and date, and both have to come from the
+    /// index entry — a stat() per hit would put the disk back in the search
+    /// path. A folder has no size to report.
+    #[test]
+    fn entry_hit_carries_size_and_mtime() {
+        let dir = tree("meta");
+        let list = entries(&dir);
+        let file = list.iter().find(|e| &*e.name == "plain.md").expect("file");
+        let hit = entry_to_hit(file, 1.0);
+        let meta = hit.meta.as_ref().expect("meta");
+        assert_eq!(meta["size"].as_u64(), Some(file.size));
+        assert_eq!(meta["mtime"].as_i64(), Some(file.mtime));
+
+        let folder = list.iter().find(|e| e.is_dir).expect("folder");
+        let hit = entry_to_hit(folder, 1.0);
+        let meta = hit.meta.as_ref().expect("meta");
+        assert!(meta.get("size").is_none(), "a folder has no size");
+        assert_eq!(meta["mtime"].as_i64(), Some(folder.mtime));
     }
 
     /// Run real queries against a real index file. Skipped unless

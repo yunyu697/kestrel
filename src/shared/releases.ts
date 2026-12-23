@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.0",
+    date: "2026-12-23",
+    title: {
+      zh: "结果行右侧给出文件大小与修改时间，扩展名不再重复印两遍",
+      en: "Result rows show file size and modification time, and the extension is no longer printed twice",
+      ja: "結果行の右側にサイズと更新日時が出て、拡張子の二重表示がなくなりました",
+      es: "Las filas muestran tamaño y fecha de modificación, y la extensión ya no se repite",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "文件结果右侧显示大小与修改日期",
+          en: "File rows show their size and the date they changed",
+          ja: "ファイル行の右側にサイズと更新日が出ます",
+          es: "Las filas de archivos muestran su tamaño y la fecha de cambio",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "悬停结果行可看精确字节数与时间",
+          en: "Hovering a row gives the exact byte count and timestamp",
+          ja: "行にホバーすると正確なバイト数と日時が出ます",
+          es: "Al pasar el cursor se ven los bytes exactos y la hora",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "结果行不再重复印一遍文件扩展名",
+          en: "Rows no longer repeat the file extension already in the name",
+          ja: "ファイル名に入っている拡張子を重ねて表示しません",
+          es: "Las filas ya no repiten la extensión que ya está en el nombre",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.9",
     date: "2026-12-23",
     title: {

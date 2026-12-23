@@ -109,7 +109,24 @@ settings.language = "zh";
 
 const command = (id, title, subtitle, badge) => ({ id, kind: "command", title, subtitle, path: null, icon: null, score: 900, badge, meta: { glyph: "gear" } });
 const appHit = (id, title, group) => ({ id, kind: "app", title, subtitle: group, path: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${title}.lnk`, icon: null, score: 800, badge: null, meta: { subEmpty: false } });
-const fileHit = (id, title, p) => ({ id, kind: "file", title, subtitle: p, path: p, icon: null, score: 700, badge: null, meta: null });
+// Sizes and dates are made up but varied on purpose: the row's right end has to
+// stay aligned for "3.6 MB" and "1.9 GB" alike.
+const SIZES = [45213, 1264211, 88120, 2038912, 3374, 764002, 145889, 9712, 22501, 1002113];
+let fileSeq = 0;
+const fileHit = (id, title, p) => {
+  const i = fileSeq++;
+  return {
+    id,
+    kind: "file",
+    title,
+    subtitle: p,
+    path: p,
+    icon: null,
+    score: 700,
+    badge: null,
+    meta: { size: SIZES[i % SIZES.length], mtime: Math.floor(Date.now() / 1000) - i * 86400 * 2 },
+  };
+};
 
 const EMPTY_HITS = [
   { id: "cmd.apps", kind: "command", title: "全部应用", subtitle: "按首字母浏览已安装的应用", path: null, icon: null, score: 1100, badge: null, meta: { glyph: "grid", commandId: "cmd.apps" } },
