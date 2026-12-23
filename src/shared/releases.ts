@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.7",
+    date: "2026-12-23",
+    title: {
+      zh: "设置窗口打开就能用键盘",
+      en: "The settings window is usable from the keyboard the moment it opens",
+      ja: "設定ウィンドウは開いた瞬間からキーボードで操作できます",
+      es: "La ventana de ajustes se maneja con el teclado al abrirse",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "打开设置后光标就在侧栏，↑↓ 直接换页，不用先按 Tab",
+          en: "Focus starts on the rail, so arrows switch pages right away",
+          ja: "開いた時点でサイドバーにフォーカスがあり、矢印で移動できます",
+          es: "El foco empieza en la barra lateral y las flechas cambian de página",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "标题栏的关闭钮不再抢第一个 Tab，Esc 直接关窗",
+          en: "The title-bar close button no longer takes the first Tab; Esc closes",
+          ja: "タイトルバーの閉じるボタンは最初の Tab を取らず、Esc で閉じます",
+          es: "El botón de cerrar ya no ocupa el primer Tab; Esc cierra",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "侧栏装不下时两端渐隐，看得出下面还有条目",
+          en: "A rail that must scroll fades at its edges instead of cutting a row",
+          ja: "サイドバーが収まらない時は端がフェードし、続きがあると分かります",
+          es: "Si la barra no cabe, sus bordes se difuminan en vez de cortar una fila",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "侧栏分组「关于」改名为「信息」，不再和下面的条目同名",
+          en: "The last rail group is named Info, no longer the same as its item",
+          ja: "最後のグループ名を「情報」にし、項目名との重複を解消しました",
+          es: "El último grupo pasa a llamarse Información y no repite el ítem",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.6",
     date: "2026-12-23",
     title: {

@@ -147,6 +147,29 @@ body.win-settings {
   flex-direction: column;
   gap: 2px;
 }
+/* The rail is exactly as tall as its own contents at the ant canvas (568 px of
+   rows in a 568 px rail), so every smaller work area scrolls it while the
+   overlay scrollbar stays invisible until you drag it — a row sliced at the
+   bottom edge then reads as a rendering fault. The mask below is set from JS
+   only when there really is content past that edge; where everything fits the
+   rail is untouched. */
+.sb-side[data-edge-bottom],
+.sb-side[data-edge-top] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 100%);
+}
+.sb-side[data-edge-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 26px), transparent 100%);
+}
+.sb-side[data-edge-top="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 100%);
+}
+.sb-side[data-edge-top="true"][data-edge-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 26px), transparent 100%);
+}
 .sb-side .nav-group-label {
   font-size: var(--fs-caption);
   font-weight: 600;

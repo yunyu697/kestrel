@@ -444,6 +444,25 @@ const MEASURE = `
     warnText: warnRows[0]?.querySelector(".row-desc")?.textContent.trim() ?? null,
     capture: document.querySelector(".hk")?.textContent.trim() ?? null,
   };
+  const scan = document.querySelector(".sb-side");
+  const rail = scan
+    ? (() => {
+        const cs = getComputedStyle(scan);
+        const mask = cs.maskImage && cs.maskImage !== "none" ? cs.maskImage : cs.webkitMaskImage;
+        const focusEl = document.activeElement;
+        return {
+          items: scan.querySelectorAll(".sb-nav-item").length,
+          groups: [...scan.querySelectorAll(".nav-group-label")].map((e) => e.textContent.trim()),
+          over: scan.scrollHeight - scan.clientHeight,
+          scrollTop: scan.scrollTop,
+          edgeTop: scan.dataset.edgeTop === "true",
+          edgeBottom: scan.dataset.edgeBottom === "true",
+          mask: (mask ?? "none").slice(0, 40),
+          focusLabel: focusEl && focusEl.classList && focusEl.classList.contains("sb-nav-item") ? focusEl.textContent.trim() : null,
+          activeLabel: scan.querySelector('.sb-nav-item[data-active="true"]')?.textContent.trim() ?? null,
+        };
+      })()
+    : null;
   return {
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     list,
@@ -452,6 +471,7 @@ const MEASURE = `
     edges,
     update,
     sindex,
+    rail,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
     headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
@@ -574,9 +594,13 @@ const STATES = {
 
 const VIEWPORTS = vpArg ? [vpArg.split("x").map(Number)] : [[780, 540], [620, 460]];
 
-// The settings window is a second entry with its own geometry (the rail is 12
-// rows tall), so it gets its own sizes instead of the launcher's two.
+// The settings window is a second entry with its own geometry. The first size
+// is the ant canvas itself (1004×664 + the 44×48 pad the window adds), which is
+// the only size where the rail is exactly full — 568 px of rows in 568 px. The
+// others are a smaller work area and the smallest a 560×420 window allows,
+// where rows go out of sight and the rail has to say so.
 const SETTINGS_VIEWPORTS = [
+  [1048, 712],
   [900, 620],
   [660, 468],
 ];
@@ -595,6 +619,20 @@ const clickNav = async (label) => {
 // refused. Each is the state a person actually hits — none of them is a mock-up
 // of a message I typed into the DOM.
 const SETTINGS_STATES = {
+  // The window the moment it opens — nothing clicked, nothing typed. Focus has
+  // to be on the rail already, otherwise ↑↓ do nothing and the rail is a tab
+  // stop nobody reaches.
+  "settings-open": async () => {},
+  // Two presses of ↓ from the row the window opens on: 常规 → 外观 → 快捷键.
+  // Before this release the same two presses did nothing at all, because focus
+  // was still on <body>.
+  "settings-keyboard": async () => {
+    for (let i = 0; i < 2; i++) {
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      await sleep(260);
+    }
+  },
   "settings-index": async () => {
     await clickNav("索引");
   },
@@ -611,8 +649,7 @@ const SETTINGS_STATES = {
     })()`);
     await sleep(450);
   },
-  "settings-hotkeys-conflict": async () => {
-    await clickNav("快捷键");
+  "settings-hotkeys-conflict": async () => {    await clickNav("快捷键");
     await evaluate(`(() => { window.__applyHotkeyResult(false); document.querySelector(".hk")?.click(); return 1; })()`);
     await sleep(180);
     // Ctrl+Alt+K: a chord the system already owns as far as the mock is concerned.
@@ -724,20 +761,41 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
     const file = path.join(OUT, `${label}-${w}x${h}${TAG ? "-" + TAG : ""}.png`);
     writeFileSync(file, buf);
     const s = measure.sindex;
-    const broken =
-      label === "settings-index"
-        ? /索引就绪/.test(s.text ?? "") && /674,279/.test(s.text ?? "")
+    const r = measure.rail;
+    const pane =
+      label === "settings-open" || label === "settings-keyboard"
+        ? /常规|快捷键/.test(s.pane ?? "")
           ? 0
           : 1
-        : label === "settings-index-scan"
-          ? /正在索引/.test(s.text ?? "") && !s.idle && s.progress
+        : label === "settings-index"
+          ? /索引就绪/.test(s.text ?? "") && /674,279/.test(s.text ?? "")
             ? 0
             : 1
-          : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
-            ? 0
-            : 1;
+          : label === "settings-index-scan"
+            ? /正在索引/.test(s.text ?? "") && !s.idle && s.progress
+              ? 0
+              : 1
+            : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
+              ? 0
+              : 1;
+    // The rail itself: 14 rows, the last group renamed away from the item it
+    // contains, and an edge fade exactly when there is something past the edge.
+    const railOk = r && r.items === 14 && r.groups[r.groups.length - 1] === "信息";
+    const fadeOk = r ? (r.over > 1 ? (r.edgeBottom && r.mask !== "none" ? 1 : 0) : r.edgeBottom || r.mask !== "none" ? 0 : 1) : 0;
+    // Keyboard entry: the rail owns focus at open, and ↓ moves the page.
+    const focusOk =
+      label === "settings-open"
+        ? r.focusLabel === "常规" && r.activeLabel === "常规"
+          ? 1
+          : 0
+        : label === "settings-keyboard"
+          ? r.focusLabel === "快捷键" && r.activeLabel === "快捷键" && /快捷键/.test(s.pane ?? "")
+            ? 1
+            : 0
+          : 1;
+    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) ? 1 : 0;
     if (broken) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken } });
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1 } });
   }
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 }
@@ -770,7 +828,14 @@ for (const r of report) {
   }
   if (r.overflow.settings !== undefined) {
     const s = r.measure.sindex;
+    const rail = r.measure.rail;
     console.log(`   pane=${s.pane} status="${s.text}" bar=${s.progress} warn=${s.warn} "${s.warnText ?? ""}" broken=${r.overflow.settings}`);
+    if (rail) {
+      console.log(
+        `   rail rows=${rail.items} over=${rail.over} edge=${rail.edgeTop ? "top" : ""}${rail.edgeBottom ? "+bottom" : ""} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
+      );
+    }
+    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus}`);
   }
 }
 console.log(`\nwritten ${OUT}`);

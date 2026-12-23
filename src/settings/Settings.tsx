@@ -108,7 +108,9 @@ const NAV: { group: string; items: { id: string; label: string; icon: string }[]
     ],
   },
   {
-    group: "关于",
+    // Not 「关于」: the group already ends with an item of that name, and the
+    // rail printed 「关于」 twice in a row.
+    group: "信息",
     items: [
       { id: "status", label: "运行状态", icon: "activity" },
       { id: "about", label: "关于", icon: "info" },
@@ -150,6 +152,11 @@ export default function Settings() {
   const saveTimer = useRef<number | null>(null);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
+  // Which end of the rail has rows beyond it. The rail is exactly as tall as
+  // its 14 rows at the ant canvas (568 px both), so any smaller work area —
+  // a 1366×768 laptop at 150 %, say — puts rows out of sight with nothing on
+  // screen saying so. These two flags drive the edge fade.
+  const [railEdge, setRailEdge] = useState({ top: false, bottom: false });
 
   // One tab stop for the whole rail, arrows move inside it — the pattern every
   // tablist uses. Clicking a row also activates it, so the two input methods
@@ -188,6 +195,46 @@ export default function Settings() {
     window.addEventListener("resize", keepVisible);
     return () => window.removeEventListener("resize", keepVisible);
   }, [active]);
+
+  // Fading the rail's ends is the only affordance it has: its scrollbar is an
+  // overlay that stays invisible until something scrolls, and a row sliced at
+  // the bottom edge reads as a rendering fault rather than "there is more".
+  const railSync = useCallback(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const rest = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const next = { top: el.scrollTop > 1, bottom: rest > 1 };
+    setRailEdge((cur) => (cur.top === next.top && cur.bottom === next.bottom ? cur : next));
+  }, []);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    railSync();
+    el.addEventListener("scroll", railSync, { passive: true });
+    // The rail changes height when the style (and with it the window canvas)
+    // changes, and when the system font scale differs — neither fires scroll.
+    const ro = new ResizeObserver(railSync);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", railSync);
+      ro.disconnect();
+    };
+  }, [settings !== null, railSync]);
+
+  // Opening the window used to leave focus on <body>, so ↑↓/Home/End did
+  // nothing at all and Tab landed on the title bar's close button before the
+  // rail — 1.7.5 made the rail a single roving tab stop that nobody could
+  // reach. The active row takes focus as soon as the rail exists.
+  const focusRail = useCallback(() => {
+    navRef.current?.querySelector<HTMLButtonElement>('.sb-nav-item[data-active="true"]')?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!settings) return;
+    // Two frames: the rail is mounted but not yet laid out on the first one,
+    // and focus() on an unlaid-out flex child is dropped.
+    const id = requestAnimationFrame(() => requestAnimationFrame(focusRail));
+    return () => cancelAnimationFrame(id);
+  }, [settings !== null, focusRail]);
   // Re-render every label when the language changes.
   const lang = useLang();
   void lang;
@@ -217,6 +264,27 @@ export default function Settings() {
   // that must not depend on which tab happens to be open.
   useEffect(() => {
     initUpdateJob();
+  }, []);
+
+  // Esc closes the window — the keyboard's only way out now that the title bar
+  // is out of the tab order. Three cases are left alone: the shortcut recorder
+  // (it consumes Escape itself, before this listener runs), a text field (Esc
+  // means "stop editing here", not "close everything"), and anything that
+  // already handled the key.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      const el = document.activeElement as HTMLElement | null;
+      const typing =
+        !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (typing) {
+        el.blur();
+        return;
+      }
+      getCurrentWindow().hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   // The job also gets a strip of its own, above the pane. A download started in
@@ -290,7 +358,10 @@ export default function Settings() {
           resized, and two dead circles next to a live one invite the wrong
           click. */}
       <div className="traffic">
-        <button className="tl" data-tl="close" title={t("关闭")} onClick={() => getCurrentWindow().hide()} />
+        {/* Out of the tab order on purpose: this is a pointer affordance, and
+            it used to be the first thing Tab reached — before the rail, before
+            any control the keyboard user came here for. Esc closes instead. */}
+        <button className="tl" data-tl="close" tabIndex={-1} title={t("关闭")} onClick={() => getCurrentWindow().hide()} />
       </div>
 
       <div className="sb-title" data-tauri-drag-region>
@@ -303,13 +374,22 @@ export default function Settings() {
         </div>
         <div className="spacer" />
         <div className="title-name">{t("设置")}</div>
-        <button className="win-ctl" title={t("关闭")} data-close onClick={() => getCurrentWindow().hide()}>
+        <button className="win-ctl" title={t("关闭")} tabIndex={-1} data-close onClick={() => getCurrentWindow().hide()}>
           <Icon name="close" size={16} />
         </button>
       </div>
 
       <div className="sb-body">
-        <nav className="sb-side" role="tablist" aria-orientation="vertical" aria-label={t("设置")} ref={navRef} onKeyDown={onNavKeyDown}>
+        <nav
+          className="sb-side"
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={t("设置")}
+          ref={navRef}
+          onKeyDown={onNavKeyDown}
+          data-edge-top={railEdge.top || undefined}
+          data-edge-bottom={railEdge.bottom || undefined}
+        >
           {NAV.map((g) => (
             <div key={g.group} className="nav-group">
               <div className="nav-group-label" aria-hidden="true">{t(g.group)}</div>
@@ -1428,6 +1508,10 @@ function HotkeyCapture({
       else key = e.key.length === 1 ? e.key.toUpperCase() : "";
 
       if (e.code === "Escape") {
+        // Cancel the recording and stop here: the window-level Esc handler
+        // closes the window, and cancelling a capture must not close it.
+        e.preventDefault();
+        e.stopPropagation();
         setCapturing(false);
         return;
       }
