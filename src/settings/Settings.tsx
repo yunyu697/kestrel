@@ -362,8 +362,8 @@ export default function Settings() {
   // footer says so instead of a dialog interrupting the click that caused it.
   const [undo, setUndo] = useState<UndoItem | null>(null);
 
-  const offerUndo = useCallback((label: string, restore: () => void) => {
-    const item = { label, restore };
+  const offerUndo = useCallback((what: { kind: UndoKind; label: string }, restore: () => void) => {
+    const item = { kind: what.kind, label: what.label, restore };
     undoRef.current = item;
     setUndo(item);
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
@@ -560,9 +560,11 @@ export default function Settings() {
           // pane: the row is already gone, so the strip is the only thing that
           // can say what went and how to get it back.
           <div className="undo" role="status" aria-live="polite">
-            <Icon name="trash" size={14} />
+            <Icon name={undo.kind === "deleted" ? "trash" : "pen"} size={14} />
             <span className="undo-text" title={undo.label}>
-              {t("已删除「{name}」", { name: undo.label })}
+              {undo.kind === "deleted"
+                ? t("已删除「{name}」", { name: undo.label })
+                : t("已修改「{name}」", { name: undo.label })}
             </span>
             <button className="btn" data-size="sm" onClick={takeUndo}>
               <Icon name="refresh" size={14} />{t("撤销")}</button>
@@ -597,9 +599,10 @@ type Updater = <K extends keyof Settings>(key: K, value: Settings[K]) => void;
 /** Restores a deleted entry against the live list rather than a stale one. */
 type ListUpdater = <K extends keyof Settings>(key: K, fn: (cur: Settings[K]) => Settings[K]) => void;
 
-/** What a pane hands the footer after it deletes something. */
-type UndoOffer = (label: string, restore: () => void) => void;
-type UndoItem = { label: string; restore: () => void };
+/** What a pane hands the footer after it deletes or rewrites something. */
+type UndoKind = "deleted" | "edited";
+type UndoOffer = (what: { kind: UndoKind; label: string }, restore: () => void) => void;
+type UndoItem = { kind: UndoKind; label: string; restore: () => void };
 
 /** How long the footer keeps offering the way back. */
 const UNDO_MS = 8000;
@@ -2008,7 +2011,7 @@ function IndexPane({
       if (!ok) return;
     }
     update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
-    offerUndo(d, () =>
+    offerUndo({ kind: "deleted", label: d }, () =>
       updateList("excludeDirs", (cur) => (cur.includes(d) ? cur : [...cur, d]))
     );
   };
@@ -2263,7 +2266,7 @@ function FavoritesPane({
   // way it was: a row deleted while turned off must not come back turned on.
   const remove = async (f: Favorite) => {
     update("favorites", await api.favoritesRemove(f.id));
-    offerUndo(f.name || f.path, async () => {
+    offerUndo({ kind: "deleted", label: f.name || f.path }, async () => {
       let list = await api.favoritesAdd(f.path);
       const back = list.find((x) => x.path === f.path);
       if (back && back.enabled !== f.enabled) {
@@ -2366,18 +2369,30 @@ function WebPane({
   offerUndo: UndoOffer;
 }) {
   const [editId, setEditId] = useState<string | null>(null);
+  /** Same rule as the command list: a new engine is written in the editor and
+   *  only joins the list once it has a name, a URL and a keyword. */
+  const [draft, setDraft] = useState<WebEngine | null>(null);
 
   const upsert = (eng: WebEngine) => {
-    const list = s.webEngines.slice();
-    const i = list.findIndex((e) => e.id === eng.id);
-    if (i >= 0) list[i] = eng;
-    else list.push(eng);
-    update("webEngines", list);
+    const prev = s.webEngines.find((e) => e.id === eng.id);
+    updateList("webEngines", (cur) => {
+      const i = cur.findIndex((e) => e.id === eng.id);
+      if (i < 0) return [...cur, eng];
+      const next = cur.slice();
+      next[i] = eng;
+      return next;
+    });
     setEditId(null);
+    setDraft(null);
+    if (prev) {
+      offerUndo({ kind: "edited", label: prev.name }, () =>
+        updateList("webEngines", (cur) => cur.map((e) => (e.id === prev.id ? prev : e)))
+      );
+    }
   };
   const remove = (eng: WebEngine) => {
     update("webEngines", s.webEngines.filter((e) => e.id !== eng.id));
-    offerUndo(eng.name, () =>
+    offerUndo({ kind: "deleted", label: eng.name }, () =>
       updateList("webEngines", (cur) => {
         if (cur.some((e) => e.id === eng.id)) return cur;
         const next = cur.slice();
@@ -2421,7 +2436,7 @@ function WebPane({
                   </div>
                   <div className="lr-actions">
                     <Toggle on={e.enabled} onChange={() => toggle(e.id)} />
-                    <button className="btn" data-size="sm" onClick={() => setEditId(e.id)}>
+                    <button className="btn" data-size="sm" title={t("编辑")} onClick={() => setEditId(e.id)}>
                       <Icon name="pen" size={14} />
                     </button>
                     <button
@@ -2439,11 +2454,14 @@ function WebPane({
             </div>
           ))}
         </div>
+        {draft && (
+          <EngineEditor eng={draft} onSave={upsert} onCancel={() => setDraft(null)} />
+        )}
         <button
           className="btn"
           style={{ marginTop: 12 }}
           onClick={() =>
-            upsert({
+            setDraft({
               id: `eng-${Date.now()}`,
               name: t("新引擎"),
               keyword: "",
@@ -2468,6 +2486,16 @@ function EngineEditor({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(eng);
+  // An engine without a URL or without a name cannot be triggered or told
+  // apart; a keyword-less engine additionally never matches. Keep 保存 shut
+  // and name the field instead of writing the half-filled row.
+  const missing = !draft.name.trim()
+    ? t("请填写名称")
+    : !draft.url.trim()
+      ? t("请填写搜索 URL")
+      : !draft.keyword.trim()
+        ? t("请填写关键字")
+        : "";
   return (
     <div className="lr-edit">
       <div className="grid2">
@@ -2490,9 +2518,27 @@ function EngineEditor({
         value={draft.url}
         onChange={(e) => setDraft({ ...draft, url: e.target.value })}
       />
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
+        {missing && (
+          <div className="lr-note" data-tone="warn" style={{ marginTop: 0, marginRight: "auto" }}>
+            {missing}
+          </div>
+        )}
         <button className="btn" data-size="sm" onClick={onCancel}>{t("取消")}</button>
-        <button className="btn" data-variant="primary" data-size="sm" onClick={() => onSave(draft)}>{t("保存")}</button>
+        <button
+          className="btn"
+          data-variant="primary"
+          data-size="sm"
+          disabled={!!missing}
+          onClick={() =>
+            onSave({
+              ...draft,
+              name: draft.name.trim(),
+              keyword: draft.keyword.trim(),
+              url: draft.url.trim(),
+            })
+          }
+        >{t("保存")}</button>
       </div>
     </div>
   );
@@ -2510,21 +2556,41 @@ function CommandsPane({
   offerUndo: UndoOffer;
 }) {
   const [editId, setEditId] = useState<string | null>(null);
+  /**
+   * A command being written for the first time stays out of the list until it
+   * is saved. The add button used to insert it right away with an empty
+   * target, so one click left a 「新命令」 row in the launcher that ran nothing
+   * — the launcher listed it, Enter did nothing, and nothing said why.
+   */
+  const [draft, setDraft] = useState<CustomCommand | null>(null);
 
   const upsert = (c: CustomCommand) => {
-    const list = s.customCommands.slice();
-    const i = list.findIndex((x) => x.id === c.id);
-    if (i >= 0) list[i] = c;
-    else list.push(c);
-    update("customCommands", list);
+    const prev = s.customCommands.find((x) => x.id === c.id);
+    updateList("customCommands", (cur) => {
+      const i = cur.findIndex((x) => x.id === c.id);
+      if (i < 0) return [...cur, c];
+      const next = cur.slice();
+      next[i] = c;
+      return next;
+    });
     setEditId(null);
+    setDraft(null);
+    // Saving an edit is a change to something hand-typed; the version it
+    // replaced has to be one Ctrl+Z away, in the same footer slot a delete uses.
+    if (prev) {
+      offerUndo({ kind: "edited", label: prev.name }, () =>
+        updateList("customCommands", (cur) =>
+          cur.map((x) => (x.id === prev.id ? prev : x))
+        )
+      );
+    }
   };
   // A command carries a target, arguments and a keyword that the user typed by
   // hand — losing one to a stray click is not recoverable by retyping memory.
   const remove = (c: CustomCommand) => {
     update("customCommands", s.customCommands.filter((x) => x.id !== c.id));
     if (editId === c.id) setEditId(null);
-    offerUndo(c.name, () =>
+    offerUndo({ kind: "deleted", label: c.name }, () =>
       updateList("customCommands", (cur) => {
         if (cur.some((x) => x.id === c.id)) return cur;
         const next = cur.slice();
@@ -2594,12 +2660,19 @@ function CommandsPane({
           {s.customCommands.length === 0 && (
             <div className="lr-empty">{t("暂无自定义命令。")}</div>
           )}
+          {draft && (
+            <CommandEditor
+              cmd={draft}
+              onSave={upsert}
+              onCancel={() => setDraft(null)}
+            />
+          )}
         </div>
         <button
           className="btn"
           style={{ marginTop: 12 }}
           onClick={() =>
-            upsert({
+            setDraft({
               id: `cmd-${Date.now()}`,
               name: t("新命令"),
               keyword: "",
@@ -2627,6 +2700,16 @@ function CommandEditor({
   onCancel: () => void;
 }) {
   const [d, setD] = useState(cmd);
+  /**
+   * A save that writes a command with no target produces an entry the launcher
+   * lists and cannot run: `run_builtin` answers false and the window just
+   * closes. Say which field is missing and keep 保存 shut instead.
+   */
+  const missing = !d.name.trim()
+    ? t("请填写名称")
+    : d.action !== "kestrel" && !d.target.trim()
+      ? t("请填写目标")
+      : "";
   return (
     <div className="lr-edit">
       <div className="grid2">
@@ -2668,9 +2751,20 @@ function CommandEditor({
         value={d.args}
         onChange={(e) => setD({ ...d, args: e.target.value })}
       />
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
+        {missing && (
+          <div className="lr-note" data-tone="warn" style={{ marginTop: 0, marginRight: "auto" }}>
+            {missing}
+          </div>
+        )}
         <button className="btn" data-size="sm" onClick={onCancel}>{t("取消")}</button>
-        <button className="btn" data-variant="primary" data-size="sm" onClick={() => onSave(d)}>{t("保存")}</button>
+        <button
+          className="btn"
+          data-variant="primary"
+          data-size="sm"
+          disabled={!!missing}
+          onClick={() => onSave({ ...d, name: d.name.trim(), target: d.target.trim() })}
+        >{t("保存")}</button>
       </div>
     </div>
   );

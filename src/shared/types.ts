@@ -53,7 +53,12 @@ export interface CustomCommand {
   id: string;
   name: string;
   keyword: string;
-  action: "url" | "path" | "shell" | "program";
+  /**
+   * `kestrel` opens the settings window — the backend's `run_builtin` has
+   * handled it for a while and the editor has always offered it, but the type
+   * left it out, so choosing it wrote a value TS did not admit existed.
+   */
+  action: "url" | "path" | "shell" | "program" | "kestrel";
   target: string;
   args: string;
   description: string;

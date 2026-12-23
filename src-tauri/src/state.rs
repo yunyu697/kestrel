@@ -154,24 +154,12 @@ impl AppState {
         let qs_history = load_json::<Vec<String>>(&paths.qs_dirs()).unwrap_or_default();
         let mut settings = load_json::<Settings>(&paths.settings()).unwrap_or_default();
         let mut settings_changed = false;
-        if settings.custom_commands.is_empty() {
-            // Seed the presets for existing installs too.
-            settings.custom_commands = crate::model::preset_commands(&settings.language);
+        // Seeding the presets is a one-time migration, not an emptiness test:
+        // see `migrate_commands`. Doing it on every start brought back a list
+        // the user had deliberately cleared.
+        let lang = settings.language.clone();
+        if crate::model::migrate_commands(&mut settings, &lang) {
             settings_changed = true;
-        }
-        if !settings
-            .custom_commands
-            .iter()
-            .any(|c| c.id == "preset-settings")
-        {
-            // Migration: add the new "打开设置" preset.
-            if let Some(p) = crate::model::preset_commands(&settings.language)
-                .into_iter()
-                .find(|c| c.id == "preset-settings")
-            {
-                settings.custom_commands.insert(0, p);
-                settings_changed = true;
-            }
         }
         // Migration: adopt the built-in exclusions this profile has not seen
         // yet, and split a flat old list into presets + user folders. A preset

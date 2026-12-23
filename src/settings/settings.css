@@ -776,6 +776,11 @@ textarea.input {
   color: var(--text-3);
   line-height: var(--lh-relaxed);
 }
+/* A field that blocks 保存: same warn ink the warned rows use, so "why is the
+   button shut" reads at a glance instead of needing a hover. */
+.lr-note[data-tone="warn"] {
+  color: var(--warn);
+}
 .lr-edit {
   display: grid;
   gap: var(--sp-2);

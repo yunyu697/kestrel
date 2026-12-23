@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.9",
+    date: "2026-12-23",
+    title: {
+      zh: "删掉的命令不再自己回来",
+      en: "A deleted command stays deleted",
+      ja: "削除したコマンドは戻ってきません",
+      es: "Un comando borrado ya no vuelve solo",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "删光自定义命令、或只删「打开设置」，下次启动都不会再把预设塞回来",
+          en: "Clearing the command list, or removing just 「打开设置」, no longer re-seeds presets on the next start",
+          ja: "コマンドを全部消しても、「打开设置」だけ消しても、次回起動でプリセットが戻りません",
+          es: "Vaciar la lista o borrar solo 「打开设置」 ya no repone los preajustes al reiniciar",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "编辑命令或搜索引擎后保存，底栏留一条「已修改」，Ctrl+Z 换回改动前的版本",
+          en: "Saving an edited command or engine leaves an 「已修改」 strip; Ctrl+Z restores the version before",
+          ja: "コマンドや検索エンジンの編集を保存すると「已修改」行が残り、Ctrl+Z で元に戻せます",
+          es: "Guardar una edición deja una tira 「已修改」 y Ctrl+Z recupera la versión anterior",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "名称为空、目标为空或没有关键字的条目不再能保存，编辑器当场写明缺哪一项",
+          en: "A missing name, target or keyword can no longer be saved; the editor names the field",
+          ja: "名前・対象・キーワードが空のままでは保存できず、足りない項目をその場で示します",
+          es: "Ya no se guarda sin nombre, destino o palabra clave: el editor dice qué falta",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "添加命令先进编辑器，保存后才进列表，启动器里不再出现跑不动的空条目",
+          en: "Adding a command opens the editor first; nothing reaches the launcher until it runs",
+          ja: "追加は先に編集画面を開き、保存してから一覧に入るので、動かない空項目は残りません",
+          es: "Añadir abre primero el editor: nada llega al lanzador hasta que puede ejecutarse",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.8",
     date: "2026-12-23",
     title: {

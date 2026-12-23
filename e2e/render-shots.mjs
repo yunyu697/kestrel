@@ -614,6 +614,42 @@ const clickNav = async (label) => {
   await sleep(500);
 };
 
+// The draft a new command is written in. Nothing joins the list until 保存.
+const clickAddCommand = async () => {
+  await evaluate(`(() => {
+    const b = [...document.querySelectorAll(".sb-pane button")].find((el) => el.textContent.includes("添加命令"));
+    if (b) b.click();
+    return b ? 1 : 0;
+  })()`);
+  await sleep(340);
+};
+
+// React reads the input event, not the value assignment — set through the
+// native setter so the controlled field actually changes.
+const fillEditorValue = async (placeholderPart, value) => {
+  await evaluate(`(() => {
+    const inp = [...document.querySelectorAll(".sb-pane .lr-edit input")].find((i) => (i.placeholder || "").includes(${JSON.stringify(placeholderPart)}));
+    if (!inp) return 0;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    set.call(inp, ${JSON.stringify(value)});
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    return 1;
+  })()`);
+  await sleep(240);
+};
+
+const clickEditorSave = async () => {
+  await evaluate(`(() => {
+    const b = [...document.querySelectorAll(".sb-pane .lr-edit button")].find((el) => el.textContent.trim() === "保存");
+    if (!b || b.disabled) return 0;
+    b.click();
+    return 1;
+  })()`);
+  await sleep(300);
+};
+
+const NEW_CMD_TARGET = "C:\\Windows\\System32\\notepad.exe";
+
 // Three states, one per sentence this release has to keep true: a settled
 // index, a walk that this window did not start, and a shortcut the system
 // refused. Each is the state a person actually hits — none of them is a mock-up
@@ -658,21 +694,46 @@ const SETTINGS_STATES = {
     await send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
     await sleep(450);
   },
+  // A new command has to be written before it exists: the list stays at zero
+  // rows, the editor sits where the row would be, 保存 is shut and the reason
+  // stands next to it. The add button used to insert a row with an empty target
+  // — a launcher entry that listed, closed the window and ran nothing.
+  "settings-command-new": async () => {
+    await clickNav("自定义命令");
+    await clickAddCommand();
+    await sleep(360);
+  },
+  // Same editor, target filled: 保存 opens, the row joins the list, and editing
+  // it afterwards has to leave the previous target one Ctrl+Z away — the strip
+  // says 已修改 rather than 已删除, because nothing was removed.
+  "settings-command-edited": async () => {
+    await clickNav("自定义命令");
+    await clickAddCommand();
+    await fillEditorValue("目标", NEW_CMD_TARGET);
+    await clickEditorSave();
+    await sleep(380);
+    await evaluate(`(() => {
+      const row = document.querySelector(".sb-pane .list-row");
+      row?.querySelector('button[title="编辑"]')?.click();
+      return row ? 1 : 0;
+    })()`);
+    await sleep(320);
+    await fillEditorValue("目标", NEW_CMD_TARGET + ".bak");
+    await clickEditorSave();
+    await sleep(420);
+  },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
   // gone with the strip naming it — the sonner-style toast that used to say
   // "已保存" told nobody anything.
   "settings-undo": async () => {
     await clickNav("自定义命令");
-    const add = `(() => {
-      const b = [...document.querySelectorAll(".sb-pane button")].find((el) => el.textContent.includes("添加命令"));
-      if (b) b.click();
-      return b ? 1 : 0;
-    })()`;
-    await evaluate(add);
-    await sleep(320);
-    await evaluate(add);
-    await sleep(320);
+    for (let i = 0; i < 2; i++) {
+      await clickAddCommand();
+      await fillEditorValue("目标", NEW_CMD_TARGET);
+      await clickEditorSave();
+      await sleep(320);
+    }
     await evaluate(`(() => {
       const rows = [...document.querySelectorAll(".sb-pane .list-row")];
       const last = rows[rows.length - 1];
@@ -683,8 +744,7 @@ const SETTINGS_STATES = {
   },
 };
 
-const stateArg = args.find((a) => STATES[a] || SETTINGS_STATES[a]);
-const isSettingsState = (label) => Object.prototype.hasOwnProperty.call(SETTINGS_STATES, label);
+const stateArg = args.find((a) => STATES[a] || SETTINGS_STATES[a]);const isSettingsState = (label) => Object.prototype.hasOwnProperty.call(SETTINGS_STATES, label);
 const STATES_TO_RUN = stateArg && !isSettingsState(stateArg) ? [stateArg] : [];
 const SETTINGS_TO_RUN = stateArg ? (isSettingsState(stateArg) ? [stateArg] : []) : Object.keys(SETTINGS_STATES);
 
@@ -787,6 +847,52 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
     const r = measure.rail;
     const footText = (measure.foot?.kids ?? []).map((k) => k.t).join(" ");
     let undoOk = 1;
+    if (label === "settings-command-new") {
+      // The editor has to be the only thing that appeared: no row joined the
+      // list, 保存 is shut, and the reason stands beside it.
+      const rows = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+      const editor = await evaluate(`!!document.querySelector(".sb-pane .lr-edit")`);
+      const saveShut = await evaluate(`(() => {
+        const b = [...document.querySelectorAll(".sb-pane .lr-edit button")].find((el) => el.textContent.trim() === "保存");
+        return b ? b.disabled : null;
+      })()`);
+      const why = await evaluate(`(() => {
+        const el = document.querySelector(".sb-pane .lr-edit .lr-note");
+        return el ? el.innerText.trim() : "";
+      })()`);
+      undoOk = editor && saveShut === true && /请填写目标/.test(why) && rows === 0 ? 1 : 0;
+      if (!undoOk)
+        console.log(`   new-command debug editor=${editor} saveDisabled=${saveShut} why="${why}" rows=${rows}`);
+    }
+    if (label === "settings-command-edited") {
+      // The strip has to say 已修改, name the command, and Ctrl+Z has to bring
+      // the previous target back — the row is the editable object here.
+      const stripText = await evaluate(`(() => {
+        const el = document.querySelector(".sb-footer .undo");
+        return el ? el.innerText.replace(/\\s+/g, " ").trim() : "";
+      })()`);
+      const strip =
+        /已修改/.test(stripText) && /新命令/.test(stripText) && /撤销/.test(stripText) && /Ctrl\+Z/.test(stripText);
+      const edited = await evaluate(`(() => {
+        const el = document.querySelector(".sb-pane .list-row .lr-sub");
+        return el ? el.innerText.trim() : "";
+      })()`);
+      const z = { key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2 };
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...z, text: "z" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...z });
+      await sleep(420);
+      const restored = await evaluate(`(() => {
+        const el = document.querySelector(".sb-pane .list-row .lr-sub");
+        return el ? el.innerText.trim() : "";
+      })()`);
+      const ok =
+        strip && /\.bak/.test(edited) && !/\.bak/.test(restored) && /notepad\.exe/.test(restored);
+      undoOk = ok ? 1 : 0;
+      if (!undoOk)
+        console.log(
+          `   edited debug strip="${stripText}" edited="${edited}" restored="${restored}"`,
+        );
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -822,7 +928,9 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             ? /正在索引/.test(s.text ?? "") && !s.idle && s.progress
               ? 0
               : 1
-            : label === "settings-undo"
+            : label === "settings-undo" ||
+                label === "settings-command-new" ||
+                label === "settings-command-edited"
               ? /自定义命令/.test(s.pane ?? "")
                 ? 0
                 : 1

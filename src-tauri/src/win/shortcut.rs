@@ -205,7 +205,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let lnk = dir.join("Kestrel.lnk");
 
-        let exe = std::env::current_exe().unwrap();
+        // Point at a file in the same folder as the link. This used to be
+        // `current_exe()`, which lands on whatever volume `CARGO_TARGET_DIR`
+        // names: a link whose target sits on another volume makes the lnk
+        // crate read a bogus LinkInfo offset and panic, so the same suite went
+        // green or red depending on where the build directory lived. The
+        // fixture only has to prove a readable link came out of `write_link`.
+        let exe = dir.join("Kestrel.exe");
+        std::fs::write(&exe, b"MZ").unwrap();
         let written = write_link(&lnk, &exe);
         let readable = written.is_ok() && lnk::ShellLink::open(&lnk).is_ok();
         let size = std::fs::metadata(&lnk).map(|m| m.len()).unwrap_or(0);

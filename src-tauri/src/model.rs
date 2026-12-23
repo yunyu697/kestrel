@@ -177,6 +177,41 @@ pub fn preset_commands(lang: &str) -> Vec<CustomCommand> {
         .collect()
 }
 
+/// Generation of the seeded preset command list. Bumped whenever a new preset
+/// ships, so an existing profile is migrated exactly once.
+pub const COMMANDS_VERSION: u32 = 1;
+
+/// Seed/migrate the preset command list, once per profile.
+///
+/// This used to be an emptiness test plus a "preset-settings is missing, put it
+/// back" check, and both undid deliberate deletions on the next start: remove
+/// every command and the thirteen presets returned; remove only 「打开设置」
+/// and that one returned on its own. Neither was reachable through the UI in a
+/// way the user could keep. A stamp only moves forward, so a cleaned-out list
+/// stays cleaned out.
+pub fn migrate_commands(settings: &mut Settings, lang: &str) -> bool {
+    if settings.commands_version >= COMMANDS_VERSION {
+        return false;
+    }
+    if settings.custom_commands.is_empty() {
+        settings.custom_commands = preset_commands(lang);
+    } else if !settings
+        .custom_commands
+        .iter()
+        .any(|c| c.id == "preset-settings")
+    {
+        // Migration: profiles seeded before the "open settings" preset existed.
+        if let Some(p) = preset_commands(lang)
+            .into_iter()
+            .find(|c| c.id == "preset-settings")
+        {
+            settings.custom_commands.insert(0, p);
+        }
+    }
+    settings.commands_version = COMMANDS_VERSION;
+    true
+}
+
 /// Re-translate seeded presets after a language switch.
 ///
 /// A preset is only rewritten when its current name still matches the shipped
@@ -338,6 +373,14 @@ pub struct Settings {
     pub favorites: Vec<Favorite>,
     pub web_engines: Vec<WebEngine>,
     pub custom_commands: Vec<CustomCommand>,
+    /// Which generation of seeded preset commands this profile has been
+    /// migrated to. 0 = written before the stamp existed.
+    ///
+    /// Same reason as `excludes_version`: an emptiness test cannot tell a
+    /// fresh profile from one where the user deleted everything on purpose,
+    /// so asking "is the list empty?" resurrects deleted presets on every
+    /// start. A stamp only moves forward.
+    pub commands_version: u32,
 }
 
 impl Default for Settings {
@@ -415,6 +458,10 @@ impl Default for Settings {
             favorites: default_favorites(crate::i18n::detect_system()),
             web_engines: default_engines(),
             custom_commands: preset_commands(crate::i18n::detect_system()),
+            // 0, not the current stamp: `#[serde(default)]` on the struct
+            // fills a missing field from this value, and an upgrade has to be
+            // able to tell it has never been through the migration.
+            commands_version: 0,
         }
     }
 }
@@ -1251,6 +1298,78 @@ mod exclude_migration_tests {
             ..Settings::default()
         };
         assert_eq!(settings.effective_excludes(), default_excludes());
+    }
+}
+
+#[cfg(test)]
+mod command_migration_tests {
+    use super::*;
+
+    #[test]
+    fn a_cleaned_out_list_is_left_alone() {
+        let mut s = Settings {
+            custom_commands: Vec::new(),
+            commands_version: COMMANDS_VERSION,
+            ..Settings::default()
+        };
+        assert!(
+            !migrate_commands(&mut s, "zh-CN"),
+            "nothing left to migrate"
+        );
+        assert!(
+            s.custom_commands.is_empty(),
+            "deleting every command has to survive a restart"
+        );
+    }
+
+    #[test]
+    fn the_settings_preset_is_not_resurrected_after_removal() {
+        let mut s = Settings {
+            custom_commands: preset_commands("zh-CN")
+                .into_iter()
+                .filter(|c| c.id != "preset-settings")
+                .collect(),
+            commands_version: COMMANDS_VERSION,
+            ..Settings::default()
+        };
+        let before = s.custom_commands.len();
+        assert!(!migrate_commands(&mut s, "zh-CN"));
+        assert_eq!(
+            s.custom_commands.len(),
+            before,
+            "the removed preset stays out"
+        );
+    }
+
+    #[test]
+    fn a_fresh_profile_is_seeded_then_stamped_once() {
+        let mut s = Settings {
+            custom_commands: Vec::new(),
+            commands_version: 0,
+            ..Settings::default()
+        };
+        assert!(migrate_commands(&mut s, "zh-CN"));
+        assert!(s.custom_commands.iter().any(|c| c.id == "preset-settings"));
+        assert_eq!(s.commands_version, COMMANDS_VERSION);
+        // Cleaning out the seeded list afterwards has to stick.
+        s.custom_commands.clear();
+        assert!(!migrate_commands(&mut s, "zh-CN"));
+        assert!(s.custom_commands.is_empty());
+    }
+
+    #[test]
+    fn an_old_profile_gains_the_settings_preset_once() {
+        let mut s = Settings {
+            custom_commands: preset_commands("zh-CN")
+                .into_iter()
+                .filter(|c| c.id != "preset-settings")
+                .collect(),
+            commands_version: 0,
+            ..Settings::default()
+        };
+        assert!(migrate_commands(&mut s, "zh-CN"));
+        assert_eq!(s.custom_commands[0].id, "preset-settings");
+        assert!(!migrate_commands(&mut s, "zh-CN"), "stamped: runs once");
     }
 }
 
