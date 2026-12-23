@@ -237,9 +237,26 @@ const MEASURE = `
   const foot = document.querySelector(".foot");
   const head = document.querySelector(".panel-head");
   const keys = document.querySelector(".panel-head .keys");
+  // The list is the one surface that ends at the footer's edge: a row parked
+  // there gets cut mid-glyph unless the last row can clear a fade of its own.
+  const wrap = document.querySelector(".list-wrap");
+  const rows = [...document.querySelectorAll(".list .row")];
+  const last = rows[rows.length - 1];
+  const list = wrap ? {
+    ...box(wrap),
+    scrollTop: Math.round(wrap.scrollTop),
+    scrollH: wrap.scrollHeight,
+    clientH: wrap.clientHeight,
+    atEnd: wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 2,
+    // Distance from the bottom edge of the last row to the bottom edge of the
+    // port. Negative means that row is sliced by the footer.
+    gap: last ? Math.round(wrap.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom) : null,
+    rowH: rows.length ? Math.round(rows[0].getBoundingClientRect().height) : null,
+  } : null;
   const hcs = head ? getComputedStyle(head) : null;
   return {
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
+    list,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
     headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
@@ -261,6 +278,18 @@ const STATES = {
   search: async () => {
     await evaluate(typeQuery("invoice"));
     await sleep(700);
+  },
+  // The state that shows the bottom edge: scrolled to the end, the last row has
+  // to sit clear of the port so the fade is never drawn over text.
+  "search-end": async () => {
+    await evaluate(typeQuery("invoice"));
+    await sleep(700);
+    await evaluate(`(() => {
+      const w = document.querySelector(".list-wrap");
+      if (w) w.scrollTop = w.scrollHeight;
+      return w ? w.scrollTop : -1;
+    })()`);
+    await sleep(300);
   },
   apps: async () => {
     // singleClickOpen is off in the fixture, so the row opens on double click.
@@ -304,8 +333,11 @@ for (const [w, h] of VIEWPORTS) {
     writeFileSync(file, buf);
     const over = measure.foot ? measure.foot.scrollOver : 0;
     const keysOver = measure.headKeys ? measure.headKeys.over : 0;
-    if (over > 0 || keysOver > 0) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver } });
+    // Scrolled to the end, the last row must keep its own 20px of clearance;
+    // anything less means the fade is painted across live text.
+    const squeezed = label === "search-end" && measure.list ? (measure.list.atEnd && measure.list.gap >= 16 ? 0 : 1) : 0;
+    if (over > 0 || keysOver > 0 || squeezed > 0) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed } });
     if (ZOOM && measure.foot) {
       // Chips and hint text are 10-12px; at the card's own scale a clipped glyph
       // is invisible, so the footer also gets a 3x clip for close inspection.
@@ -326,6 +358,10 @@ server.close();
 writeFileSync(path.join(OUT, "report.json"), JSON.stringify(report, null, 2));
 for (const r of report) {
   console.log(`\n== ${r.state} ${r.viewport.join("x")} -> ${path.basename(r.shot.file)} (${r.shot.bytes} B)`);
+  if (r.measure.list) {
+    const l = r.measure.list;
+    console.log(`   list ${l.y}..${l.y + l.h} rows=${l.rowH}px scroll=${l.scrollTop}/${l.scrollH - l.clientH} atEnd=${l.atEnd} lastRowGap=${l.gap}`);
+  }
   if (r.measure.foot) {
     console.log(`   foot ${r.measure.foot.x}..${r.measure.foot.r} scrollOver=${r.overflow.foot}`);
     for (const k of r.measure.foot.kids) console.log(`     ${k.c}[${k.t}] ${k.x}..${k.r}`);

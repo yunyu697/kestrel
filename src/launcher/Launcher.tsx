@@ -349,6 +349,11 @@ export default function Launcher() {
   // drift apart. Compact mode wins over the style's own rhythm.
   const styleId = normalizeStyle(settings?.style);
   const rowH = settings?.compactMode ? 38 : STYLE_ROW_H[styleId];
+  // The app browser lists names only — no subtitle, no meta column — so the
+  // result-row rhythm leaves a band of empty space above and below every name
+  // and only five apps fit where seven could. Browsing is a scanning task, so the
+  // app rows ride tighter; the results list keeps the style's own height.
+  const appRowH = Math.max(34, Math.round(rowH * 0.78));
   // Re-render on language change so every t() call below picks up the new one.
   const lang = useLang();
   void lang;
@@ -1674,7 +1679,7 @@ export default function Launcher() {
         // few result rows, so it always keeps the side panel.
         !quick && settings?.previewPosition === "bottom" ? "bottom" : "right"
       }
-      style={{ "--row-h": `${rowH}px` } as React.CSSProperties}
+      style={{ "--row-h": `${mode === "apps" ? appRowH : rowH}px` } as React.CSSProperties}
     >
       <div className="card">
         {updateFound && (

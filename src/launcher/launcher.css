@@ -353,6 +353,32 @@
   min-height: 0;
   display: flex;
   overflow: hidden;
+  /* The rows scroll all the way to this box's bottom edge, which is the footer's
+     top edge. The fade below is painted against that edge, so the box has to be
+     the containing block. */
+  position: relative;
+}
+
+/* A row caught by the bottom edge was cut straight through its subtitle text,
+   which reads as a rendering fault rather than as "the list continues". Twenty
+   pixels of surface gradient ends the visible list softly instead of guillotining
+   it. Quick Switch is exactly as tall as its rows and has nothing to announce,
+   so it is excluded. */
+.shell[data-qs="false"] .body::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 20px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--surface));
+}
+/* The fade must not cover the last row when the list is scrolled to its end:
+   the same 20px as extra bottom padding parks the final row above it. */
+.shell[data-qs="false"] .list-wrap {
+  padding-bottom: calc(var(--sp-2) + 12px);
 }
 
 .list-wrap {

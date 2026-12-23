@@ -27,6 +27,36 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.2",
+    date: "2026-12-23",
+    title: {
+      zh: "列表在底边淡出，应用列表一屏能看到更多",
+      en: "The list fades out at the bottom, and the app browser fits more per screen",
+      ja: "リストは下端で淡く消え、アプリ一覧は一度に多く見えます",
+      es: "La lista se desvanece al final y el explorador de aplicaciones muestra más",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "滚动到一半的行在底边淡出，不再被切掉半行字",
+          en: "A half-scrolled row fades out at the bottom instead of being cut through its text",
+          ja: "途中まで見えている行は下端で淡く消え、文字が切れません",
+          es: "Una fila a medio desplazar se desvanece en el borde en vez de cortarse",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "应用列表的行更紧凑，一屏多看两三个",
+          en: "Rows in the app browser are tighter, so two or three more fit on screen",
+          ja: "アプリ一覧の行が詰まり、一度に二三件多く見えます",
+          es: "Las filas del explorador son más compactas y caben dos o tres más",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.1",
     date: "2026-12-23",
     title: {
