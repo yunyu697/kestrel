@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.5",
+    date: "2026-12-23",
+    title: {
+      zh: "全部应用顶端有了自己的标题栏，最近用过的程序排到最前",
+      en: "The app browser gets a real title bar, and recently opened programs lead",
+      ja: "アプリ一覧の上部がタイトルバーになり、最近使ったアプリが先頭に",
+      es: "El explorador de aplicaciones estrena barra de título y los usados recientemente van primero",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "顶端改成标题栏，不再和下面的字母分段叠成两条灰带",
+          en: "A title bar replaces the label strip that doubled up with the first section head",
+          ja: "上部はタイトルバーになり、見出しの帯が二重に重ならなくなりました",
+          es: "Una barra de título sustituye la franja que se duplicaba con el primer encabezado",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "从启动器打开过的程序排在字母分段之前",
+          en: "Programs opened from the launcher sit above the letter sections",
+          ja: "ランチャーから開いたアプリは頭文字の区分より上に並びます",
+          es: "Los programas abiertos desde el lanzador van antes de las secciones por letra",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "筛选时名称以关键词开头的排在只包含关键词的前面",
+          en: "Filtering puts names that start with the query above ones that merely contain it",
+          ja: "絞り込みでは、入力で始まる名前が含むだけの名前より先に並びます",
+          es: "Al filtrar, los nombres que empiezan por el texto van antes que los que solo lo contienen",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "字母分段不再铺底色，只留小标签",
+          en: "Letter sections drop the tinted band and keep only the label",
+          ja: "頭文字の区分は背景色をやめ、ラベルだけになりました",
+          es: "Las secciones por letra pierden la banda de color y conservan la etiqueta",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.4",
     date: "2026-12-23",
     title: {

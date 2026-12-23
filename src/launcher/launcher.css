@@ -187,6 +187,25 @@
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
+/* One letter bucket inside the app browser. Same micro-label as a section head,
+   without its tinted band: 26 buckets each painting a bar over the rows reads
+   as striping, not as structure. The panel above it owns the title, so this is
+   the only thing separating one letter from the next. */
+.ab-letter {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 16px;
+  font-size: var(--qs-group-fs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  user-select: none;
+}
+.ab-letter:not(:first-child) {
+  margin-top: 4px;
+}
 /* Where the dialog stands. It is a real path, so it does not get the header's
    uppercase treatment — it shares the header's per-style height token. */
 .qs-loc {

@@ -310,6 +310,16 @@ export interface AppEntry {
   initial?: string;
 }
 
+/** One row of the recent-opened list (`recent.json`), newest first. */
+export interface RecentHit {
+  path: string;
+  title: string;
+  /** `app` · `folder` · `file` */
+  kind: string;
+  /** Unix seconds. */
+  ts: number;
+}
+
 export interface ColorSample {
   hex: string;
   r: number;

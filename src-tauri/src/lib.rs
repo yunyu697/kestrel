@@ -445,6 +445,7 @@ pub fn run() {
             commands::index::clear_index,
             // files
             commands::files::file_info,
+            commands::files::recent_list,
             commands::files::icons_for,
             commands::files::open_path,
             commands::files::open_url,

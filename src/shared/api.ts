@@ -10,6 +10,7 @@ import type {
   HttpProbeResult,
   IndexStatus,
   OpenFallback,
+  RecentHit,
   RuntimeStatus,
   SearchResponse,
   Settings,
@@ -92,6 +93,8 @@ export const api = {
   installMode: () => call<string>("install_mode"),
   listApps: () => call<AppEntry[]>("list_apps"),
   refreshApps: () => call<AppEntry[]>("refresh_apps"),
+  /** Most recently opened files, folders and apps; newest first. */
+  recentList: () => call<RecentHit[]>("recent_list"),
 
   clipboardList: () => call<ClipboardItem[]>("clipboard_list"),
   clipboardCopy: (id: string) => call<boolean>("clipboard_copy", { id }),

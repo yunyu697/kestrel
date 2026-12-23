@@ -1,5 +1,6 @@
 //! File operations, icon/thumbnail extraction and preview metadata.
 
+use crate::model::RecentHit;
 use crate::state::AppState;
 use crate::win::{icon as winicon, shell};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -222,6 +223,21 @@ pub async fn open_path(state: State<'_, Arc<AppState>>, path: String) -> Result<
         st.record_recent(&path, &title, kind);
     }
     Ok(ok)
+}
+
+/// The recently opened list, newest first.
+///
+/// The app browser reads it to pin programs opened from the launcher above the
+/// letter buckets. Rows whose target is gone are dropped here rather than in the
+/// UI: the frontend has no way to stat a path from the webview.
+#[tauri::command]
+pub fn recent_list(st: State<'_, Arc<AppState>>) -> Vec<RecentHit> {
+    st.recent
+        .read()
+        .iter()
+        .filter(|r| std::path::Path::new(&r.path).exists())
+        .cloned()
+        .collect()
 }
 
 /// Choose how a result is launched (常规 › 权限 › 搜索结果的打开权限).

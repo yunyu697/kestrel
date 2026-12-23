@@ -27,7 +27,7 @@ import {
   type FoundUpdate,
 } from "../shared/updater";
 import UpdateActions from "../shared/UpdateActions";
-import type { AppEntry, ClipboardItem, FileInfo, SearchHit, Settings, WindowInfo } from "../shared/types";
+import type { AppEntry, ClipboardItem, FileInfo, RecentHit, SearchHit, Settings, WindowInfo } from "../shared/types";
 
 // "apps" is the installed-app browser behind the 全部应用 row of the empty
 // screen: same list, same keys, but its rows come from the app catalogue
@@ -55,6 +55,9 @@ function glyphFor(hit: SearchHit): string {
 
 /** Commands that swap the box into one of its own panels. */
 const PANEL_COMMANDS = new Set(["cmd.clipboard", "cmd.notes", "cmd.apps"]);
+
+/** How many recently opened programs the app browser pins above the buckets. */
+const RECENT_APPS = 6;
 
 /** Extensions the "runas" verb can actually elevate. Anything else makes the
  *  shell answer with an error dialog instead of a UAC prompt, so those hits
@@ -190,6 +193,9 @@ export default function Launcher() {
   const [mode, setMode] = useState<Mode>("search");
   // The installed-app catalogue, loaded once per open of the browser.
   const [apps, setApps] = useState<AppEntry[]>([]);
+  // Recents travel with it: the browser pins the programs opened from the
+  // launcher above the letter buckets.
+  const [recentRows, setRecentRows] = useState<RecentHit[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [preview, setPreview] = useState<FileInfo | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -749,6 +755,9 @@ export default function Launcher() {
     if (mode !== "apps") return [];
     const q = query.trim().toLowerCase();
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    // While filtering, a name that *starts* with what was typed outranks one
+    // that merely contains it — otherwise typing `adobe` buries Adobe Acrobat
+    // under every app whose path happens to have the letters somewhere.
     const rows = (q
       ? apps.filter(
           (a) =>
@@ -760,10 +769,19 @@ export default function Launcher() {
     )
       .map((a) => {
         const head = (a.initial || "").toUpperCase() || (/^[a-z0-9]/i.test(a.name) ? a.name[0].toUpperCase() : "#");
-        return { a, head };
+        const lead = q && a.name.trim().toLowerCase().startsWith(q) ? 0 : 1;
+        return { a, head, lead };
       })
-      .sort((x, y) => (x.head === y.head ? collator.compare(x.a.name, y.a.name) : x.head < y.head ? -1 : 1));
-    return rows.map(({ a, head }) => {
+      .sort((x, y) =>
+        x.lead !== y.lead
+          ? x.lead - y.lead
+          : x.head === y.head
+            ? collator.compare(x.a.name, y.a.name)
+            : x.head < y.head
+              ? -1
+              : 1,
+      );
+    const built = rows.map(({ a, head }) => {
       // The `.lnk` path is the same noise for every start-menu entry ("…\Start
       // Menu\Programs\7-Zip\7-Zip File Manager.lnk"). What a reader can use is
       // the program's own top folder under the Start Menu — not the inner
@@ -793,7 +811,35 @@ export default function Launcher() {
         meta: { section: head, source: a.source, subEmpty: !group },
       };
     });
-  }, [apps, mode, query]);
+
+    // Programs opened from the launcher ride above the buckets while the filter
+    // box is empty. Each one moves rather than repeats: the same program twice
+    // in one list reads as two programs. A bucket left empty by the move drops
+    // its letter with it. The head is set here rather than in `segRows` because
+    // the same row carries a letter everywhere else.
+    if (q || !recentRows.length) return built;
+    const rank = new Map<string, number>();
+    recentRows.forEach((r) => {
+      const key = r.path.toLowerCase();
+      if (r.kind === "app" && !rank.has(key)) rank.set(key, rank.size);
+    });
+    if (!rank.size) return built;
+    const pinned: { h: SearchHit; at: number }[] = [];
+    const rest: SearchHit[] = [];
+    const seen = new Set<string>();
+    built.forEach((h) => {
+      const key = (h.path ?? "").toLowerCase();
+      const at = rank.get(key);
+      if (at === undefined || seen.has(key) || pinned.length >= RECENT_APPS) {
+        rest.push(h);
+        return;
+      }
+      seen.add(key);
+      pinned.push({ h: { ...h, meta: { ...(h.meta ?? {}), section: "recentApps" } }, at });
+    });
+    pinned.sort((x, y) => x.at - y.at);
+    return [...pinned.map((p) => p.h), ...rest];
+  }, [apps, mode, query, recentRows]);
 
   const navHits = useMemo(
     () =>
@@ -816,6 +862,7 @@ export default function Launcher() {
   const segRows = useMemo(() => {
     const labels: Record<string, string> = {
       recent: t("最近打开"),
+      recentApps: t("最近使用"),
       frequent: t("常用"),
       command: t("命令"),
     };
@@ -975,6 +1022,9 @@ export default function Launcher() {
     setSelected(0);
     setMode("apps");
     api.listApps().then(setApps).catch(() => setApps([]));
+    // Recents are read alongside the catalogue: a program opened from the
+    // launcher a minute ago should be one keystroke away, not 200 rows down.
+    api.recentList().then(setRecentRows).catch(() => setRecentRows([]));
   }, []);
 
   const handleCommand = useCallback(
@@ -1802,24 +1852,33 @@ export default function Launcher() {
           {/* The installed-app browser. Same rows, same keys as the search list;
               the letters are the sections, and the box at the top filters. */}
           {mode === "apps" && (
-            <div className="list-wrap">
-              <div className="qs-head seg">
-                <span>{t("全部应用")}</span>
-                <span className="n">{t("{a} / {b} 个应用", { a: appHits.length, b: apps.length })}</span>
+            <div className="panel">
+              {/* Its own head, the same one the clipboard and notes panels wear:
+                  borrowing the section-head style here put two identical grey
+                  bands at the top of the list (this one and the first letter). */}
+              <div className="panel-head">
+                <Icon name="grid" size={16} />
+                <span className="t">{t("全部应用")}</span>
+                {query.trim() && (
+                  <span className="count">{t("{a} / {b} 个应用", { a: appHits.length, b: apps.length })}</span>
+                )}
+                <span className="spacer" />
               </div>
-              <div className="list">
-                {appHits.length === 0 && (
-                  <div className="empty">
-                    <div className="big">{apps.length ? t("没有匹配的应用。") : t("正在读取已安装的应用…")}</div>
-                  </div>
-                )}
-                {segRows.map((r) =>
-                  r.head ? (
-                    <div className="qs-head" key={r.key}>{r.head}</div>
-                  ) : (
-                    renderRow(r.hit as SearchHit, r.i as number)
-                  ),
-                )}
+              <div className="list-wrap">
+                <div className="list">
+                  {appHits.length === 0 && (
+                    <div className="empty">
+                      <div className="big">{apps.length ? t("没有匹配的应用。") : t("正在读取已安装的应用…")}</div>
+                    </div>
+                  )}
+                  {segRows.map((r) =>
+                    r.head ? (
+                      <div className="ab-letter" key={r.key}>{r.head}</div>
+                    ) : (
+                      renderRow(r.hit as SearchHit, r.i as number)
+                    ),
+                  )}
+                </div>
               </div>
             </div>
           )}
