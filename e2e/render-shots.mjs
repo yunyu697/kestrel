@@ -249,6 +249,16 @@ const mockSource = `
   // one, because "nothing is downloading" is the normal case.
   let updateState = null;
   window.__setUpdateJob = (job) => { updateState = job; };
+  // The index status the backend would answer with, and a way to make the
+  // settings page see a walk that started elsewhere — exactly the case the
+  // pane used to miss.
+  let indexStatus = { state: "ready", count: 674279, scanned: 674279, current: "", roots: ["C:\\\\"] };
+  let applyHotkeyOk = true;
+  window.__indexStatus = (v) => { indexStatus = v; };
+  window.__applyHotkeyResult = (v) => { applyHotkeyOk = v; };
+  window.__emitIndex = (event, payload) => {
+    for (const fn of (handlers.get(event) || [])) fn({ event, id: 0, payload });
+  };
   // Deliver a progress event the way the real bridge does: to the callbacks
   // that registered for it. This is what the panels must all react to.
   window.__emitUpdate = (job) => {
@@ -286,7 +296,27 @@ const mockSource = `
           { path: apps[26].lnk, title: "Notepad3", kind: "app", ts: Math.floor(Date.now() / 1000) },
           { path: apps[0].lnk, title: "7-Zip File Manager", kind: "app", ts: Math.floor(Date.now() / 1000) },
         ];
-        case "index_status": return { state: "idle", count: 674279, scanned: 674279 };
+        case "index_status": return indexStatus;
+        // The settings window asks for more than the launcher does. Only what
+        // the two panes under audit touch is answered here; anything else stays
+        // null, as before.
+        case "save_settings": return null;
+        case "reset_settings": return settings;
+        case "exclude_presets": return [];
+        case "build_info":
+          return {
+            name: "Kestrel",
+            version: "1.7.6",
+            build: 1740,
+            builtAt: "2026-12-23 18:00:00",
+            arch: "x86_64",
+            os: "Windows 11",
+            indexCount: 674279,
+            indexRoots: ["C:\\\\", "D:\\\\"],
+          };
+        case "apply_hotkey":
+          if (applyHotkeyOk) settings.hotkeyToggle = args?.accelerator || settings.hotkeyToggle;
+          return applyHotkeyOk;
         case "clipboard_list": return clips;
         case "clipboard_delete": {
           const i = clips.findIndex((c) => c.id === args?.id);
@@ -398,6 +428,22 @@ const MEASURE = `
     })(),
     num: document.querySelector(".upd-prog-num")?.textContent.trim() ?? null,
   };
+  // Settings window: the pane in view, the index status sentence, and whether
+  // any row is currently carrying a setting that did not apply.
+  const warnRows = [...document.querySelectorAll('.row[data-tone="warn"]')];
+  const progress = document.querySelector(".progress");
+  const bar = document.querySelector(".status-bar");
+  const sindex = {
+    pane: document.querySelector(".sb-pane h1")?.textContent.trim() ?? null,
+    text: bar ? bar.innerText.replace(/\s+/g, " ").trim() : null,
+    scanning: bar ? /正在索引|正在重建/.test(bar.innerText) : false,
+    idle: bar ? /空闲/.test(bar.innerText) : false,
+    progress: !!progress,
+    indeterminate: progress ? progress.dataset.indeterminate === "true" : null,
+    warn: warnRows.length,
+    warnText: warnRows[0]?.querySelector(".row-desc")?.textContent.trim() ?? null,
+    capture: document.querySelector(".hk")?.textContent.trim() ?? null,
+  };
   return {
     vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
     list,
@@ -405,6 +451,7 @@ const MEASURE = `
     clip,
     edges,
     update,
+    sindex,
     foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
     head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
     headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
@@ -526,8 +573,60 @@ const STATES = {
 };
 
 const VIEWPORTS = vpArg ? [vpArg.split("x").map(Number)] : [[780, 540], [620, 460]];
-const stateArg = args.find((a) => STATES[a]);
-const STATES_TO_RUN = stateArg ? [stateArg] : Object.keys(STATES);
+
+// The settings window is a second entry with its own geometry (the rail is 12
+// rows tall), so it gets its own sizes instead of the launcher's two.
+const SETTINGS_VIEWPORTS = [
+  [900, 620],
+  [660, 468],
+];
+
+const clickNav = async (label) => {
+  await evaluate(`(() => {
+    const it = [...document.querySelectorAll(".sb-nav-item")].find((el) => el.textContent.includes(${JSON.stringify(label)}));
+    if (it) it.click();
+    return it ? 1 : 0;
+  })()`);
+  await sleep(500);
+};
+
+// Three states, one per sentence this release has to keep true: a settled
+// index, a walk that this window did not start, and a shortcut the system
+// refused. Each is the state a person actually hits — none of them is a mock-up
+// of a message I typed into the DOM.
+const SETTINGS_STATES = {
+  "settings-index": async () => {
+    await clickNav("索引");
+  },
+  // `index://progress` from the backend is the only thing that changes here: the
+  // pane's own state never heard of this walk. Before the fix the status line
+  // stayed on 空闲 and the bar never appeared.
+  "settings-index-scan": async () => {
+    await clickNav("索引");
+    await evaluate(`(() => {
+      const st = { state: "scanning", count: 674279, scanned: 312480, current: "C:\\\\Windows\\\\System32", roots: ["C:\\\\"] };
+      window.__indexStatus(st);
+      window.__emitIndex("index://progress", { scanned: 312480, current: "C:\\\\Windows\\\\System32" });
+      return 1;
+    })()`);
+    await sleep(450);
+  },
+  "settings-hotkeys-conflict": async () => {
+    await clickNav("快捷键");
+    await evaluate(`(() => { window.__applyHotkeyResult(false); document.querySelector(".hk")?.click(); return 1; })()`);
+    await sleep(180);
+    // Ctrl+Alt+K: a chord the system already owns as far as the mock is concerned.
+    const k = { key: "k", code: "KeyK", windowsVirtualKeyCode: 75, modifiers: 3 };
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...k });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", ...k });
+    await sleep(450);
+  },
+};
+
+const stateArg = args.find((a) => STATES[a] || SETTINGS_STATES[a]);
+const isSettingsState = (label) => Object.prototype.hasOwnProperty.call(SETTINGS_STATES, label);
+const STATES_TO_RUN = stateArg && !isSettingsState(stateArg) ? [stateArg] : [];
+const SETTINGS_TO_RUN = stateArg ? (isSettingsState(stateArg) ? [stateArg] : []) : Object.keys(SETTINGS_STATES);
 
 await send("Page.enable");
 await send("Runtime.enable");
@@ -607,6 +706,42 @@ for (const [w, h] of VIEWPORTS) {
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 }
 
+// ---- settings window ----
+// Same mock, second entry. Each shot is here to keep one sentence honest: a
+// settled index reads 索引就绪 with the real count, a walk announced only by
+// `index://progress` is visible on the page that never started it, and a
+// refused chord stays on its row instead of vanishing with a toast.
+for (const [w, h] of SETTINGS_VIEWPORTS) {
+  const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: mockSource });
+  for (const label of SETTINGS_TO_RUN) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: false });
+    await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/settings.html` });
+    await sleep(900);
+    await SETTINGS_STATES[label]();
+    const measure = await evaluate(MEASURE);
+    const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    const buf = Buffer.from(data, "base64");
+    const file = path.join(OUT, `${label}-${w}x${h}${TAG ? "-" + TAG : ""}.png`);
+    writeFileSync(file, buf);
+    const s = measure.sindex;
+    const broken =
+      label === "settings-index"
+        ? /索引就绪/.test(s.text ?? "") && /674,279/.test(s.text ?? "")
+          ? 0
+          : 1
+        : label === "settings-index-scan"
+          ? /正在索引/.test(s.text ?? "") && !s.idle && s.progress
+            ? 0
+            : 1
+          : s.warn === 1 && /已被其他程序占用/.test(s.warnText ?? "") && /Ctrl\+Alt\+K/.test(s.warnText ?? "")
+            ? 0
+            : 1;
+    if (broken) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken } });
+  }
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+}
+
 edge.kill();
 server.close();
 
@@ -632,6 +767,10 @@ for (const r of report) {
     console.log(
       `   update bar="${u.bar}" bodyOpen=${u.bodyShown} close=${u.closeShown} fill=${u.fill ? `${u.fill.pct} (${u.fill.w}/${u.fill.barW}px)` : "none"} num="${u.num}" broken=${r.overflow.update}`,
     );
+  }
+  if (r.overflow.settings !== undefined) {
+    const s = r.measure.sindex;
+    console.log(`   pane=${s.pane} status="${s.text}" bar=${s.progress} warn=${s.warn} "${s.warnText ?? ""}" broken=${r.overflow.settings}`);
   }
 }
 console.log(`\nwritten ${OUT}`);

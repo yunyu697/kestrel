@@ -424,6 +424,11 @@ const en: Dict = {
     "Click to apply a common combination, or record one above",
   "快捷键注册失败，可能已被其他程序占用":
     "Shortcut could not be registered — another program may already own it",
+  "「{k}」已被其他程序占用，仍使用 {old}":
+    "“{k}” is already taken by another program — still using {old}",
+  "需要一个字母、数字或功能键：只有修饰键的组合无法唤起":
+    "Needs a letter, digit or function key — modifiers alone cannot invoke it",
+  "正在重建…": "Rebuilding…",
   "固定": "Built-in",
   "修改路径": "Change path",
   "删除": "Delete",
@@ -1097,6 +1102,11 @@ const ja: Dict = {
     "クリックで常用の組み合わせを適用できます。上で自由に記録することもできます",
   "快捷键注册失败，可能已被其他程序占用":
     "ショートカットを登録できません。他のプログラムが使用している可能性があります",
+  "「{k}」已被其他程序占用，仍使用 {old}":
+    "「{k}」は他のプログラムが使用中です。{old} を引き続き使用します",
+  "需要一个字母、数字或功能键：只有修饰键的组合无法唤起":
+    "英字・数字・ファンクションキーが必要です（修飾キーだけでは呼び出せません）",
+  "正在重建…": "再構築中…",
   "固定": "固定",
   "修改路径": "パスを変更",
   "删除": "削除",
@@ -1786,6 +1796,11 @@ const es: Dict = {
     "Haz clic para aplicar una combinación habitual o grabar una arriba",
   "快捷键注册失败，可能已被其他程序占用":
     "No se pudo registrar el atajo: puede que otro programa ya lo use",
+  "「{k}」已被其他程序占用，仍使用 {old}":
+    "«{k}» ya lo usa otro programa; se mantiene {old}",
+  "需要一个字母、数字或功能键：只有修饰键的组合无法唤起":
+    "Hace falta una letra, un número o una tecla de función: solo modificadores no invocan nada",
+  "正在重建…": "Reconstruyendo…",
   "固定": "Integrada",
   "修改路径": "Cambiar ruta",
   "删除": "Eliminar",
@@ -2450,6 +2465,11 @@ const zhTW: Dict = {
     "點擊套用常用組合，也可在上方手動錄製",
   "快捷键注册失败，可能已被其他程序占用":
     "快捷鍵註冊失敗，可能已被其他程式佔用",
+  "「{k}」已被其他程序占用，仍使用 {old}":
+    "「{k}」已被其他程式佔用，仍使用 {old}",
+  "需要一个字母、数字或功能键：只有修饰键的组合无法唤起":
+    "需要一個字母、數字或功能鍵：只有修飾鍵無法喚起",
+  "正在重建…": "正在重建…",
   "固定": "固定",
   "修改路径": "修改路徑",
   "删除": "刪除",

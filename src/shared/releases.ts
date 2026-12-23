@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.6",
+    date: "2026-12-23",
+    title: {
+      zh: "设置页把「没生效」和「正在跑」写在原处",
+      en: "Settings says what did not apply and what is running, in place",
+      ja: "設定ページは「効かなかった」「実行中」をその場に書きます",
+      es: "Ajustes dice en su sitio qué no se aplicó y qué está en marcha",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "快捷键被占用时，冲突留在那一行的说明里，不再一闪而过",
+          en: "A refused shortcut stays on its row instead of a passing toast",
+          ja: "使えないショートカットは一瞬の通知ではなく行に残ります",
+          es: "Un atajo rechazado se queda en su fila, no en un aviso fugaz",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "只按修饰键录不下快捷键，会直接说缺一个键",
+          en: "Modifier-only chords are refused with the reason on the row",
+          ja: "修飾キーだけの組み合わせは理由付きで拒否します",
+          es: "Las combinaciones solo de modificadores se rechazan con motivo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "改索引磁盘后立刻进入「正在重建」，不再假装空闲",
+          en: "Changing indexed drives shows the rebuild at once, not an idle bar",
+          ja: "索引ディスクの変更で即座に「再構築中」を表示します",
+          es: "Cambiar los discos muestra la reconstrucción al instante",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "别处启动的重建也能在这页看到进度",
+          en: "A rebuild started anywhere is visible on this page too",
+          ja: "他の場所で始まった再構築もこのページで見えます",
+          es: "Una reconstrucción iniciada en otro sitio también se ve aquí",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.5",
     date: "2026-12-23",
     title: {

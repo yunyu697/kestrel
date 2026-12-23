@@ -1186,16 +1186,27 @@ function HotkeysPane({
   update: Updater;
   flash: (m: string) => void;
 }) {
+  // A refused combination has to stay on screen. The old path raised a toast for
+  // 1.6 s on a page the user is still reading: by the time the eye reached the
+  // row the sentence was gone, the field showed the previous value, and the only
+  // trace of the attempt was a keystroke that seemed to do nothing. Same
+  // judgement as the launcher footer — say what is true *now*, in place, and let
+  // the row carry it (`tone="warn"` is the established marker for a setting that
+  // demonstrably did not apply).
+  const [toggleErr, setToggleErr] = useState<string | null>(null);
+  const [qsErr, setQsErr] = useState<string | null>(null);
+
   // Register the combination right away: the backend reports whether the
   // system accepted it, so a conflict is visible instead of silent.
   const apply = async (v: string) => {
     if (!v) return;
     const ok = await api.applyHotkey(v).catch(() => false);
     if (ok) {
+      setToggleErr(null);
       update("hotkeyToggle", v);
       flash(t("快捷键已更新"));
     } else {
-      flash(t("快捷键注册失败，可能已被其他程序占用"));
+      setToggleErr(t("「{k}」已被其他程序占用，仍使用 {old}", { k: v, old: s.hotkeyToggle }));
     }
   };
 
@@ -1214,8 +1225,11 @@ function HotkeysPane({
           </Row>
           <Row
             label={t("主快捷键")}
+            tone={toggleErr ? "warn" : undefined}
             desc={
-              s.hotkeyToggleEnabled
+              toggleErr
+                ? toggleErr
+                : s.hotkeyToggleEnabled
                 ? t("随时呼出 / 隐藏 Kestrel（需含修饰键）")
                 : t("已关闭，组合键已交还系统")
             }
@@ -1224,6 +1238,8 @@ function HotkeysPane({
               value={s.hotkeyToggle}
               disabled={!s.hotkeyToggleEnabled}
               onChange={(v) => apply(v)}
+              onInvalid={(m) => setToggleErr(m)}
+              onCaptureStart={() => setToggleErr(null)}
             />
           </Row>
           <Row label={t("双击 Ctrl")} desc={t("快速连按两次 Ctrl 呼出，可与主快捷键并用")}>
@@ -1311,11 +1327,20 @@ function HotkeysPane({
               onChange={(v) => update("qsVisibleRows", Math.round(v))}
             />
           </Row>
-          <Row label={t("快速切换快捷键")} desc={t("在文件对话框内按下以唤起选择")}>
+          <Row
+            label={t("快速切换快捷键")}
+            tone={qsErr ? "warn" : undefined}
+            desc={qsErr ? qsErr : t("在文件对话框内按下以唤起选择")}
+          >
             <HotkeyCapture
               value={s.hotkeyQuickSwitch}
               disabled={!s.quickSwitchEnabled}
-              onChange={(v) => update("hotkeyQuickSwitch", v)}
+              onChange={(v) => {
+                setQsErr(null);
+                update("hotkeyQuickSwitch", v);
+              }}
+              onInvalid={(m) => setQsErr(m)}
+              onCaptureStart={() => setQsErr(null)}
             />
           </Row>
         </div>
@@ -1370,10 +1395,15 @@ function HotkeyCapture({
   value,
   onChange,
   disabled,
+  onInvalid,
+  onCaptureStart,
 }: {
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
+  /** Reached for a chord this app cannot use — reported in place, not as a toast. */
+  onInvalid?: (msg: string) => void;
+  onCaptureStart?: () => void;
 }) {
   const [capturing, setCapturing] = useState(false);
 
@@ -1402,6 +1432,15 @@ function HotkeyCapture({
         return;
       }
       if (!ctrl && !alt && !meta) return; // require a modifier
+      // Shift alone is a modifier too: "Ctrl+Shift" parses to no virtual key at
+      // all, so the quick-switch binding silently kept the previous combination
+      // while the field displayed the new chord. Reject it here, where the
+      // user is still looking at the control.
+      if (!key || key === "Shift") {
+        setCapturing(false);
+        onInvalid?.(t("需要一个字母、数字或功能键：只有修饰键的组合无法唤起"));
+        return;
+      }
       const parts: string[] = [];
       if (ctrl) parts.push("Ctrl");
       if (alt) parts.push("Alt");
@@ -1413,7 +1452,7 @@ function HotkeyCapture({
     };
     window.addEventListener("keydown", handler, true);
     return () => window.removeEventListener("keydown", handler, true);
-  }, [capturing, onChange]);
+  }, [capturing, onChange, onInvalid]);
 
   return (
     <button
@@ -1423,6 +1462,7 @@ function HotkeyCapture({
       title={disabled ? t("主快捷键已关闭") : undefined}
       onClick={() => {
         if (disabled) return;
+        if (!capturing) onCaptureStart?.();
         setCapturing((c) => !c);
       }}
     >
@@ -1579,6 +1619,34 @@ function IndexPane({
     }
   }, [busy, scanning, refreshStatus]);
 
+  // The poll above only runs once something already knows a walk is going on,
+  // and this window is not the only thing that can start one: changing a drive
+  // (saved from right here), the launcher's command menu, and the watcher's own
+  // overflow path all call `spawn_rebuild` without ever touching this pane's
+  // state. The result was a status bar that kept reading 空闲 for a whole walk
+  // while the disk churned — the pane simply never asked again. The backend
+  // already announces both ends of every walk, so listen instead of guessing.
+  useEffect(() => {
+    let alive = true;
+    const un: (() => void)[] = [];
+    (async () => {
+      const { listen } = await import("@tauri-apps/api/event");
+      const refresh = () => {
+        if (alive) api.indexStatus().then(setStatus).catch(() => {});
+      };
+      for (const ev of ["index://progress", "index://done", "index://overflow"]) {
+        const off = await listen(ev, refresh);
+        if (alive) un.push(off);
+        else off();
+      }
+      refresh();
+    })();
+    return () => {
+      alive = false;
+      un.forEach((f) => f());
+    };
+  }, [setStatus]);
+
   // The settings window can open before this process has read index.bin, and an
   // idle index with an empty count looked like "已收录 0 项" while 运行状态 in the
   // same window reported the real 667k — two pages disagreeing about one fact.
@@ -1620,9 +1688,16 @@ function IndexPane({
     return () => window.clearTimeout(t);
   }, [busy]);
 
+  // Adding or removing a drive is not just a stored preference: `save_settings`
+  // restarts the watcher and walks every root again. The chip used to flip and
+  // that was all — the status bar kept saying 空闲 while the disk was already
+  // being re-read, and the page invited a second press of 重建索引 for work that
+  // was already running. Mark the walk as pending here; the events above and the
+  // existing polls hand the flag back when the walk really ends.
   const toggleDrive = (d: string) => {
     const has = s.indexedDrives.includes(d);
     const next = has ? s.indexedDrives.filter((x) => x !== d) : [...s.indexedDrives, d];
+    setBusy(true);
     update("indexedDrives", next);
   };
 
@@ -1630,7 +1705,10 @@ function IndexPane({
     const p = await withLauncherTopmost(() => dialogOpen({ directory: true, multiple: false }));
     if (typeof p === "string") {
       const root = p.endsWith("\\") ? p : p + "\\";
-      if (!s.indexedDrives.includes(root)) update("indexedDrives", [...s.indexedDrives, root]);
+      if (!s.indexedDrives.includes(root)) {
+        setBusy(true);
+        update("indexedDrives", [...s.indexedDrives, root]);
+      }
     }
   };
 
@@ -1762,6 +1840,8 @@ function IndexPane({
           <span>
             {scanning
               ? t("正在索引：{name}", { name: status?.current || "" })
+              : busy
+              ? t("正在重建…")
               : status?.state === "ready"
               ? t("索引就绪")
               : t("空闲")}
@@ -1773,7 +1853,7 @@ function IndexPane({
               : t("已收录 {n} 项", { n: (status?.count ?? 0).toLocaleString() })}
           </span>
         </div>
-        {scanning && (
+        {(scanning || busy) && (
           <div className="progress" data-indeterminate={pct === null}>
             <i style={pct === null ? undefined : { width: `${pct}%` }} />
           </div>
