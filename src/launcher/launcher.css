@@ -556,6 +556,12 @@
   direction: rtl;
   text-align: left;
 }
+/* A second line that is not a path — an app's program folder — is read as one
+   word, so it keeps the normal direction. Under the rtl above the bidi
+   algorithm reordered it: "7-Zip" was painted as "Zip-7". */
+.row .sub.plain {
+  direction: ltr;
+}
 
 .row .tail {
   display: flex;

@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.6",
+    date: "2026-12-23",
+    title: {
+      zh: "空态与全部应用统一成分段小标签，最近打开不再显示开始菜单路径",
+      en: "The empty screen and the app browser share one section label, and recent programs stop printing a Start Menu path",
+      ja: "空の画面とアプリ一覧が同じ区分ラベルを使い、最近使ったアプリはスタートメニューのパスを出しません",
+      es: "La pantalla vacía y el explorador comparten la misma etiqueta de sección, y los programas recientes dejan de mostrar una ruta del menú Inicio",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "空态的分组标题不再铺整条底色，与字母分段用同一枚标签",
+          en: "Section titles on the empty screen drop the full-width tint and use the same label as the letter sections",
+          ja: "空の画面の区分見出しは背景の帯をやめ、頭文字の区分と同じラベルになります",
+          es: "Los títulos de sección de la pantalla vacía pierden la banda y usan la misma etiqueta que las secciones por letra",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "最近打开的程序显示所属程序组，而不是开始菜单容器路径",
+          en: "A recent program shows its program folder instead of the Start Menu container path",
+          ja: "最近使ったアプリはスタートメニューの入り口パスではなく、所属フォルダーを表示します",
+          es: "Un programa reciente muestra su carpeta de programa en lugar de la ruta contenedora del menú Inicio",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "纯字母的程序组名不再被镜像显示",
+          en: "A program folder made of plain words is no longer mirrored",
+          ja: "英字だけのフォルダー名が左右反転して表示されなくなりました",
+          es: "Una carpeta de programa con solo letras ya no se muestra reflejada",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "「全部应用」一行改用列表图标",
+          en: "The 全部应用 row takes the browser's own grid icon",
+          ja: "「すべてのアプリ」の行は一覧のアイコンを使います",
+          es: "La fila de todas las aplicaciones usa el icono del explorador",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "筛选应用时底栏不再与标题栏重复计数",
+          en: "Filtering apps no longer prints the count twice",
+          ja: "アプリの絞り込み中、下部に件数が二重に出なくなりました",
+          es: "Al filtrar aplicaciones el recuento ya no aparece dos veces",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.5",
     date: "2026-12-23",
     title: {

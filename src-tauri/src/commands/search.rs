@@ -240,6 +240,30 @@ fn rank_hits(
 /// while the index is still being read — falls back to the filesystem. Without
 /// that, the whole "frequent" section would be empty exactly when the launcher
 /// is first opened, which is when the section matters most.
+/// The program folder the app browser shows under a name: the segment two
+/// places after "Start Menu" (…\Start Menu\Programs\7-Zip\x.lnk → `7-Zip`).
+/// Empty for a Store app, for a shortcut sitting directly in `Programs`, and
+/// for a folder that only repeats the app's own name.
+fn app_group(lnk: &str, name: &str) -> String {
+    let parts: Vec<&str> = lnk.split(['\\', '/']).collect();
+    let Some(sm) = parts
+        .iter()
+        .position(|p| p.eq_ignore_ascii_case("start menu"))
+    else {
+        return String::new();
+    };
+    let Some(folder) = parts.get(sm + 2).copied() else {
+        return String::new();
+    };
+    let ext = folder
+        .rsplit_once('.')
+        .is_some_and(|(_, e)| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    if folder.is_empty() || ext || folder.trim().eq_ignore_ascii_case(name.trim()) {
+        return String::new();
+    }
+    folder.to_string()
+}
+
 fn frequent_hits(
     entries: &[crate::index::Entry],
     by_path: &std::collections::HashMap<std::sync::Arc<str>, usize>,
@@ -356,7 +380,10 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             // No badge: the title already says 全部应用, and a second label on
             // the same row only repeats it.
             badge: None,
-            meta: Some(json!({ "glyph": "▦", "commandId": "cmd.apps" })),
+            // The same grid the app browser's own head wears. This used to be a
+            // box-drawing character, which the icon set does not know and drew
+            // as its fallback — a row that looked like a broken image.
+            meta: Some(json!({ "glyph": "grid", "commandId": "cmd.apps" })),
         });
 
         let usage = st.usage.read();
@@ -374,20 +401,34 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
                 continue;
             }
             shown.insert(r.path.to_lowercase());
-            let dir = std::path::Path::new(&r.path)
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
+            // An installed program's shortcut sits under the Start Menu, so its
+            // parent folder is the same noise for every row ("…\Start Menu\
+            // Programs"). Show the program's own top folder there — the same
+            // line 全部应用 gives it — and leave the line out when there is
+            // none, rather than printing that container path.
+            let (subtitle, sub_empty) = if r.kind == "app" {
+                let group = app_group(&r.path, &r.title);
+                let empty = group.is_empty();
+                (group, empty)
+            } else {
+                let dir = std::path::Path::new(&r.path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                (dir, false)
+            };
             hits.push(SearchHit {
                 id: format!("recent:{}", r.path),
                 kind: r.kind.clone(),
                 title: r.title.clone(),
-                subtitle: dir,
+                subtitle,
                 path: Some(r.path.clone()),
                 icon: None,
                 score: 950.0,
                 badge: Some(crate::i18n::tr(&settings.language, "badge.recent").into()),
-                meta: Some(json!({ "section": "recent" })),
+                // `subEmpty` keeps the row from falling back to the shortcut
+                // path on its own second line.
+                meta: Some(json!({ "section": "recent", "subEmpty": sub_empty })),
             });
         }
         {
@@ -658,6 +699,37 @@ mod tests {
 
     fn by_score(hits: &mut [SearchHit]) {
         hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+    }
+
+    #[test]
+    fn the_recent_row_of_a_program_names_its_folder_not_the_start_menu() {
+        // A shortcut two levels under Programs has a folder worth showing.
+        assert_eq!(
+            app_group(
+                r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\7-Zip\7-Zip File Manager.lnk",
+                "7-Zip File Manager"
+            ),
+            "7-Zip"
+        );
+        // Directly in Programs: there is no folder, so the row gets no second
+        // line instead of the container path that every row shares.
+        assert_eq!(
+            app_group(
+                r"C:\Users\t\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Notepad3.lnk",
+                "Notepad3"
+            ),
+            ""
+        );
+        // A folder that only repeats the name says nothing.
+        assert_eq!(
+            app_group(
+                r"C:\x\Start Menu\Programs\Notepad3\Notepad3.lnk",
+                "Notepad3"
+            ),
+            ""
+        );
+        // No Start Menu anywhere (a Store app, or a plain exe): nothing to say.
+        assert_eq!(app_group(r"C:\Apps\thing.exe", "thing"), "");
     }
 
     #[test]

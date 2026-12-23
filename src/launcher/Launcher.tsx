@@ -1839,7 +1839,11 @@ export default function Launcher() {
                 )}
                 {!plan && !qsFolderHits.length && !(quick && query === "") && segRows.map((r) =>
                   r.head ? (
-                    <div className="qs-head seg" key={r.key}>{r.head}</div>
+                    // The same micro-label the letter buckets wear, not a
+                    // tinted band: ant paints `.qs-head` with a 4% fill, so
+                    // every section head on the empty screen drew a full-width
+                    // grey stripe over the rows it was labelling.
+                    <div className="ab-letter" key={r.key}>{r.head}</div>
                   ) : (
                     renderRow(r.hit as SearchHit, r.i as number)
                   ),
@@ -2055,10 +2059,14 @@ export default function Launcher() {
               <span className="hint optional"><kbd>↵</kbd>{t("打开")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
-              <span className="stat">
-                <Icon name="app" size={13} />
-                {t("{n} 个应用", { n: appHits.length.toLocaleString() })}
-              </span>
+              {/* Filtering already says "5 / 237 个应用" in the head above; the
+                  foot repeated the same 5 on the same screen. */}
+              {!query.trim() && (
+                <span className="stat">
+                  <Icon name="app" size={13} />
+                  {t("{n} 个应用", { n: appHits.length.toLocaleString() })}
+                </span>
+              )}
               <button className="btn" data-size="sm" onClick={() => { setQuery(""); setMode("search"); }}>{t("返回搜索")}</button>
             </>
           ) : mode === "windows" ? (
@@ -2363,7 +2371,13 @@ function Row(props: {
         {/* No second line at all when there is nothing to say: an empty `.sub`
             still claims a line box, which pushes the title above the row's
             centre for every app that has no program group. */}
-        {sub !== "" && <div className="sub" title={full || undefined}>{sub}</div>}      </div>
+        {sub !== "" && (
+          // The path line is right-to-left so it clips at the head; a line that
+          // is not a path (a program's folder) has to stay left-to-right or the
+          // bidi algorithm mirrors it — "7-Zip" came out as "Zip-7".
+          <div className={/[\\/]/.test(sub) ? "sub" : "sub plain"} title={full || undefined}>{sub}</div>
+        )}
+      </div>
       <div className="tail">
         {hit.badge && <span className="badge">{hit.badge}</span>}
         <span className="enter-hint"><Icon name="corner-down-left" size={15} /></span>
