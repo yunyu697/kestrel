@@ -948,7 +948,44 @@ export default function Launcher() {
         ? (list.querySelector('.qs-dir[data-selected="true"]') as HTMLElement | null)
         : (list.querySelector(`[data-idx="${selected}"]`) as HTMLElement | null);
     row?.scrollIntoView({ block: "nearest" });
+    // `nearest` parks an upward jump flush with the scroll port, which is under
+    // the sticky section label. `scroll-margin-top` on the row covers the common
+    // case, but a jump across a hundred rows landed 8px short (measured: row top
+    // 168, label band 150–176), so the last step is done here against the label's
+    // real bottom edge.
+    const port = list.parentElement;
+    const label = list.querySelector(".ab-letter") as HTMLElement | null;
+    if (row && port && label) {
+      const portTop = port.getBoundingClientRect().top;
+      const band = label.getBoundingClientRect().bottom - portTop;
+      const top = row.getBoundingClientRect().top - portTop;
+      if (top < band - 1 && port.scrollTop > 0) port.scrollTop -= band - top;
+    }
   }, [selected, dirSel, hits, quick, query, qsDirN, qsFileHits.length]);
+
+  /**
+   * How many whole rows fit in the scroll port.
+   *
+   * Measured rather than fixed: the launcher is 540 tall on this machine but
+   * 320 at its minimum, and the app browser carries a title bar the results
+   * list does not. The 26px taken off the top is the sticky section label,
+   * which covers that much of the port permanently.
+   */
+  const pageRows = useCallback(() => {
+    const list = listRef.current;
+    const port = list?.parentElement;
+    if (!list || !port) return 8;
+    const sample = list.querySelector(".row, .qs-dir") as HTMLElement | null;
+    const rowH = sample?.offsetHeight || 34;
+    return Math.max(1, Math.floor((port.clientHeight - 26) / rowH));
+  }, []);
+
+  /** Last selectable index in whichever list ↑↓ is currently driving. */
+  const navLast = useCallback(() => {
+    if (qsDirN || qsFileHits.length) return qsDirN + qsFileHits.length - 1;
+    if (plan && plan.candidates.length) return plan.candidates.length - 1;
+    return Math.max(0, navHits.length - 1);
+  }, [qsDirN, qsFileHits.length, plan, navHits.length]);
 
   // A shorter recents list (a folder got excluded, or the dialog moved) must not
   // leave the cursor pointing past its end — Enter would then do nothing.
@@ -1180,6 +1217,22 @@ export default function Launcher() {
         e.preventDefault();
         if (quick && query === "") setDirSel((s) => Math.max(s - 1, 0));
         else setSelected((s) => Math.max(s - 1, 0));
+      } else if (e.key === "PageDown" || e.key === "PageUp") {
+        // A screenful at a time, measured from the port rather than fixed, so
+        // the 237-row app browser and a five-row result list both page sanely.
+        e.preventDefault();
+        const step = pageRows() * (e.key === "PageDown" ? 1 : -1);
+        if (quick && query === "") {
+          setDirSel((s) => Math.max(0, Math.min(s + step, Math.max(0, qsRecents.length - 1))));
+        } else {
+          const last = navLast();
+          setSelected((s) => Math.max(0, Math.min(s + step, last)));
+        }
+      } else if (mode === "apps" && query === "" && (e.key === "Home" || e.key === "End")) {
+        // Only with the filter empty: once there is text in the box, Home and
+        // End belong to the caret like they do in any input.
+        e.preventDefault();
+        setSelected(e.key === "Home" ? 0 : navLast());
       } else if (e.key === "ArrowRight") {
         // → walks into a folder. Outside Quick Switch it belongs to the caret.
         if (!quick) return;
@@ -1253,6 +1306,8 @@ export default function Launcher() {
       pathTarget,
       qsFolder,
       qsJump,
+      pageRows,
+      navLast,
     ],
   );
 
@@ -1869,7 +1924,12 @@ export default function Launcher() {
                 <span className="spacer" />
               </div>
               <div className="list-wrap">
-                <div className="list">
+                {/* `listRef` is shared with the results list on purpose: only one
+                    of the two is mounted at a time, and the scroll-into-view
+                    effect needs a handle on whichever one is — without it, ↑↓
+                    and PageDown walked the selection down 237 rows with the
+                    highlight long gone off the bottom of the panel. */}
+                <div className="list" ref={listRef}>
                   {appHits.length === 0 && (
                     <div className="empty">
                       <div className="big">{apps.length ? t("没有匹配的应用。") : t("正在读取已安装的应用…")}</div>

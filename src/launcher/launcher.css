@@ -210,11 +210,24 @@
      is the grey band this label replaced in 1.6.5 all over again. */
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the rows, not level with them. `.row` carries `z-index: 1` for its own
+     hover/selection stacking, and it comes later in the DOM — at equal depth a
+     row scrolled into the label's band painted *over* the label, which is the
+     opposite of what a stuck header is for. */
+  z-index: 2;
   background: var(--surface);
 }
 .ab-letter:not(:first-child) {
   margin-top: 4px;
+}
+/* `scrollIntoView({block:"nearest"})` parks a row flush with the scroll port,
+   which is where the stuck label is: arrow-up then hid the row it had just
+   selected. The margin has to clear the label *plus* the wrap's 8px top padding,
+   because the label sticks to the content box (measured: port top 143, label
+   151–177). Scoped to rows that follow a label — the results list has none and
+   must not gain a 34px gap. */
+.ab-letter ~ .row {
+  scroll-margin-top: 34px;
 }
 /* Where the dialog stands. It is a real path, so it does not get the header's
    uppercase treatment — it shares the header's per-style height token. */

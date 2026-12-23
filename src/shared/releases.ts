@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.8",
+    date: "2026-12-23",
+    title: {
+      zh: "全部应用可以翻屏和跳首尾，选中行不再被分段标题压住",
+      en: "The app browser pages and jumps to either end, and the selection no longer hides under a section label",
+      ja: "アプリ一覧はページ移動と先頭・末尾への移動ができ、選択行が区分ラベルの下に隠れません",
+      es: "El explorador se pagina y salta a los extremos, y la selección ya no queda bajo la etiqueta de sección",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "全部应用里 PageUp/PageDown 翻一屏，Home/End 跳到首尾",
+          en: "PageUp and PageDown move a screenful, Home and End jump to either end",
+          ja: "PageUp/PageDown で一画面、Home/End で先頭と末尾へ移動します",
+          es: "PageUp y PageDown avanzan una pantalla; Inicio y Fin van a los extremos",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "全部应用里上下键移动选中项时，列表跟着滚动",
+          en: "Arrow keys in the app browser scroll the list along with the selection",
+          ja: "アプリ一覧で上下キーを押すと、一覧も選択に合わせてスクロールします",
+          es: "Las flechas en el explorador desplazan la lista junto con la selección",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "选中行停在列表顶部时，不再被吸顶的分段标题遮住",
+          en: "A row stopped at the top of the list no longer hides under the sticky label",
+          ja: "一覧の先頭に止まった行が、貼り付いた区分ラベルの下に隠れません",
+          es: "Una fila detenida arriba ya no se oculta bajo la etiqueta fijada",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "分段标题改为盖在列表行上方，行不会画在标题上",
+          en: "The sticky label now paints above the rows instead of under them",
+          ja: "貼り付いた区分ラベルは行の上に描かれます",
+          es: "La etiqueta fijada se dibuja sobre las filas, no debajo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.7",
     date: "2026-12-23",
     title: {
