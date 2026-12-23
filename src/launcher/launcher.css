@@ -176,6 +176,17 @@
   opacity: 0.6;
   user-select: none;
 }
+/* A section head that carries a count on its right ("全部应用 · 237"): the
+   empty screen and the app browser both label their groups with this one. */
+.qs-head > .n {
+  margin-left: auto;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
 /* Where the dialog stands. It is a real path, so it does not get the header's
    uppercase treatment — it shares the header's per-style height token. */
 .qs-loc {

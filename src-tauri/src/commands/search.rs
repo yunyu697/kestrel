@@ -235,6 +235,11 @@ fn rank_hits(
 /// twice on one screen — once as a chip, once here with a "frequent" badge.
 /// Rows count against `limit`, so a path that has since left the index no
 /// longer eats one of the ten slots.
+///
+/// A path the index does not know yet — the first seconds after a cold start,
+/// while the index is still being read — falls back to the filesystem. Without
+/// that, the whole "frequent" section would be empty exactly when the launcher
+/// is first opened, which is when the section matters most.
 fn frequent_hits(
     entries: &[crate::index::Entry],
     by_path: &std::collections::HashMap<std::sync::Arc<str>, usize>,
@@ -254,6 +259,9 @@ fn frequent_hits(
             continue;
         }
         let Some(&idx) = by_path.get(path.as_str()) else {
+            if let Some(hit) = hit_from_disk(path, *count, lang) {
+                out.push(hit);
+            }
             continue;
         };
         let e = &entries[idx];
@@ -270,10 +278,36 @@ fn frequent_hits(
             icon: None,
             score: 900.0 - (*count as f64) * 0.1,
             badge: Some(crate::i18n::tr(lang, "badge.frequent").into()),
-            meta: None,
+            meta: Some(json!({ "section": "frequent" })),
         });
     }
     out
+}
+
+/// A "frequent" row for a path the index has not caught up with yet.
+///
+/// Everything shown here comes from the filesystem: the row is only worth
+/// rendering when the path still exists, so the metadata probe doubles as the
+/// liveness check that the index lookup used to provide.
+fn hit_from_disk(path: &str, count: u32, lang: &str) -> Option<SearchHit> {
+    let p = std::path::Path::new(path);
+    let meta = std::fs::metadata(p).ok()?;
+    let name = p.file_name()?.to_string_lossy().to_string();
+    let dir = p
+        .parent()
+        .map(|d| d.to_string_lossy().to_string())
+        .unwrap_or_default();
+    Some(SearchHit {
+        id: path.to_string(),
+        kind: if meta.is_dir() { "folder" } else { "file" }.into(),
+        title: name,
+        subtitle: dir,
+        path: Some(path.to_string()),
+        icon: None,
+        score: 900.0 - (count as f64) * 0.1,
+        badge: Some(crate::i18n::tr(lang, "badge.frequent").into()),
+        meta: Some(json!({ "section": "frequent" })),
+    })
 }
 
 fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchResponse {
@@ -309,17 +343,69 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
                 meta: None,
             });
         }
+        // The browser behind 全部应用. One row, not 237 tiles: the empty screen
+        // is the place to say "everything is in here", not to list it.
+        hits.push(SearchHit {
+            id: "cmd.apps".into(),
+            kind: "command".into(),
+            title: crate::i18n::tr(&settings.language, "cmd.all_apps").into(),
+            subtitle: crate::i18n::tr(&settings.language, "cmd.all_apps.desc").into(),
+            path: None,
+            icon: None,
+            score: 970.0,
+            // No badge: the title already says 全部应用, and a second label on
+            // the same row only repeats it.
+            badge: None,
+            meta: Some(json!({ "glyph": "▦", "commandId": "cmd.apps" })),
+        });
+
         let usage = st.usage.read();
+        // 最近打开 sits between the favorites strip and the frequent rows: it
+        // answers "where was I" before "what do I use most", and anything that
+        // is also a favorite is already on screen as a chip.
+        let mut shown: std::collections::HashSet<String> = fav_paths.clone();
+        for r in st.recent.read().iter().take(6) {
+            if shown.contains(&r.path.to_lowercase()) {
+                continue;
+            }
+            // A file that has since been deleted or renamed must not offer a
+            // row that fails when it is clicked.
+            if !std::path::Path::new(&r.path).exists() {
+                continue;
+            }
+            shown.insert(r.path.to_lowercase());
+            let dir = std::path::Path::new(&r.path)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            hits.push(SearchHit {
+                id: format!("recent:{}", r.path),
+                kind: r.kind.clone(),
+                title: r.title.clone(),
+                subtitle: dir,
+                path: Some(r.path.clone()),
+                icon: None,
+                score: 950.0,
+                badge: Some(crate::i18n::tr(&settings.language, "badge.recent").into()),
+                meta: Some(json!({ "section": "recent" })),
+            });
+        }
         {
             let store = st.index.store.read();
-            hits.extend(frequent_hits(
+            let frequent = frequent_hits(
                 &store.entries,
                 &store.by_path,
                 &usage,
                 &fav_paths,
                 &settings.language,
-                10,
-            ));
+                8,
+            );
+            // The same path may be both recent and frequent; one row is enough.
+            hits.extend(
+                frequent
+                    .into_iter()
+                    .filter(|h| !shown.contains(&h.id.to_lowercase())),
+            );
         }
         drop(usage);
 
@@ -333,7 +419,11 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
                 icon: None,
                 score: 800.0,
                 badge: Some(cmd.group.clone()),
-                meta: Some(json!({ "glyph": cmd.icon, "commandId": cmd.id })),
+                meta: Some(json!({
+                    "glyph": cmd.icon,
+                    "commandId": cmd.id,
+                    "section": "command",
+                })),
             });
         }
 
@@ -608,6 +698,31 @@ mod tests {
     }
 
     #[test]
+    fn a_frequent_row_survives_an_index_that_has_not_caught_up() {
+        let dir = std::env::temp_dir().join(format!("kestrel-coldstart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let used = dir.join("cold.txt");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(&used, b"x").expect("file");
+        let used_path = used.to_string_lossy().to_string();
+        let usage: HashMap<String, u32> = [(used_path.clone(), 3u32)].into_iter().collect();
+
+        // Empty index: the same shape the first seconds after a cold start have.
+        let out = frequent_hits(&[], &HashMap::new(), &usage, &HashSet::new(), "zh", 10);
+        assert_eq!(out.len(), 1, "索引还没读进来时，常用行不该整段消失");
+        assert_eq!(out[0].title, "cold.txt");
+        assert_eq!(out[0].kind, "file");
+        assert_eq!(out[0].badge.as_deref(), Some("常用"));
+
+        // A path that no longer exists is still dropped — the probe is the liveness check.
+        std::fs::remove_file(&used).expect("remove");
+        let out = frequent_hits(&[], &HashMap::new(), &usage, &HashSet::new(), "zh", 10);
+        assert!(out.is_empty(), "已经删掉的路径不该出现在常用里");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn apps_rank_above_a_better_file_match() {
         let mut hits = vec![
             hit("file", "file", Some(r"C:/docs/we.pdf"), 1000.0),
@@ -734,6 +849,7 @@ mod tests {
             lnk: format!("C:/start/{name}.lnk"),
             icon: None,
             source: "start".into(),
+            initial: String::new(),
         }
     }
 

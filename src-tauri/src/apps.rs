@@ -89,6 +89,7 @@ fn walk(dir: &Path, out: &mut Vec<AppEntry>, depth: usize) {
             lnk: path.to_string_lossy().to_string(),
             icon: None,
             source: source.to_string(),
+            initial: String::new(),
         });
     }
 }
@@ -134,6 +135,31 @@ fn locale_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// Grouping letter for the "all apps" browser.
+///
+/// A Latin name keeps its own first letter, a Chinese one uses the pinyin
+/// initial (百度网盘 → B) so the browser is alphabetical on a Chinese system
+/// instead of one giant "其它" pile, and anything else — digits, punctuation —
+/// goes under `#`.
+pub(crate) fn initial_of(name: &str) -> String {
+    use pinyin::ToPinyin;
+
+    let Some(ch) = name.trim().chars().next() else {
+        return "#".into();
+    };
+    let letter = if ch.is_ascii_alphanumeric() {
+        Some(ch.to_ascii_uppercase())
+    } else if let Some(p) = ch.to_pinyin() {
+        p.plain().chars().next().map(|c| c.to_ascii_uppercase())
+    } else {
+        None
+    };
+    match letter {
+        Some(c) if c.is_ascii_alphanumeric() => c.to_string(),
+        _ => "#".into(),
+    }
+}
+
 pub fn scan_apps() -> Vec<AppEntry> {
     let mut out: Vec<AppEntry> = Vec::new();
     for dir in start_menu_dirs() {
@@ -148,6 +174,9 @@ pub fn scan_apps() -> Vec<AppEntry> {
     // from the system locale.
     out.sort_by(|a, b| locale_cmp(&a.name, &b.name));
     out.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    for a in out.iter_mut() {
+        a.initial = initial_of(&a.name);
+    }
     out
 }
 
@@ -244,6 +273,7 @@ fn uwp_apps() -> Vec<AppEntry> {
                 lnk: target,
                 icon: None,
                 source: "uwp".into(),
+                initial: String::new(),
             });
         }
     }
@@ -520,6 +550,21 @@ mod tests {
             1,
             "case variants must be adjacent: {dupes:?}"
         );
+    }
+
+    /// The app browser groups by this letter, so it has to be the letter a
+    /// reader would look under — a Chinese name belongs under its pinyin
+    /// initial, not in one `#` pile with the digits.
+    #[test]
+    fn buckets_follow_the_letter_a_reader_would_look_under() {
+        assert_eq!(initial_of("百度网盘"), "B");
+        assert_eq!(initial_of("超级小爱"), "C");
+        assert_eq!(initial_of("微信"), "W");
+        assert_eq!(initial_of("7-Zip"), "7");
+        assert_eq!(initial_of("word"), "W");
+        // Punctuation and anything unspellable still needs a home.
+        assert_eq!(initial_of("（内部）工具"), "#");
+        assert_eq!(initial_of(""), "#");
     }
 
     fn probe_dir(name: &str) -> PathBuf {

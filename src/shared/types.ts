@@ -306,6 +306,8 @@ export interface AppEntry {
   lnk: string;
   icon?: string | null;
   source: string;
+  /** Bucket letter for the app browser: A–Z, `#`; pinyin initial for Chinese. */
+  initial?: string;
 }
 
 export interface ColorSample {

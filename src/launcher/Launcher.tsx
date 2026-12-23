@@ -27,9 +27,12 @@ import {
   type FoundUpdate,
 } from "../shared/updater";
 import UpdateActions from "../shared/UpdateActions";
-import type { ClipboardItem, FileInfo, SearchHit, Settings, WindowInfo } from "../shared/types";
+import type { AppEntry, ClipboardItem, FileInfo, SearchHit, Settings, WindowInfo } from "../shared/types";
 
-type Mode = "search" | "clipboard" | "windows" | "notes";
+// "apps" is the installed-app browser behind the 全部应用 row of the empty
+// screen: same list, same keys, but its rows come from the app catalogue
+// instead of a search.
+type Mode = "search" | "clipboard" | "windows" | "notes" | "apps";
 
 const KIND_ICON: Record<string, string> = {
   file: "file",
@@ -49,6 +52,9 @@ function glyphFor(hit: SearchHit): string {
   if (hit.kind === "calc") return "calc";
   return KIND_ICON[hit.kind] || "file";
 }
+
+/** Commands that swap the box into one of its own panels. */
+const PANEL_COMMANDS = new Set(["cmd.clipboard", "cmd.notes", "cmd.apps"]);
 
 /** Extensions the "runas" verb can actually elevate. Anything else makes the
  *  shell answer with an error dialog instead of a UAC prompt, so those hits
@@ -182,6 +188,8 @@ export default function Launcher() {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
+  // The installed-app catalogue, loaded once per open of the browser.
+  const [apps, setApps] = useState<AppEntry[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [preview, setPreview] = useState<FileInfo | null>(null);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -593,6 +601,33 @@ export default function Launcher() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The app browser lists the whole catalogue, so its icons are fetched in
+  // batches instead of the 16-row window search uses — otherwise the first
+  // screen shows pictures and the rest of the list falls back to one glyph.
+  useEffect(() => {
+    if (mode !== "apps" || !apps.length) return;
+    let cancelled = false;
+    const want = apps
+      .map((a) => a.lnk || a.target)
+      .filter((p) => p && !iconCache.current[p]);
+    const batches: string[][] = [];
+    for (let i = 0; i < want.length; i += 40) batches.push(want.slice(i, i + 40));
+    void (async () => {
+      for (const batch of batches) {
+        if (cancelled) return;
+        try {
+          const map = await api.iconsFor(batch, 32);
+          if (cancelled) return;
+          iconCache.current = { ...iconCache.current, ...map };
+          setIcons(iconCache.current);
+        } catch {
+          // A failed batch keeps the glyph for those rows; the list still works.
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [mode, apps]);
+
   // ---- Quick Switch path navigation ----
   // The attached box is sized in whole rows by the backend, so the list must
   // never claim more rows than the window was given.
@@ -705,15 +740,97 @@ export default function Launcher() {
     () => (showFavStrip ? hits.filter((h) => h.kind === "favorite") : []),
     [hits, showFavStrip],
   );
+
+  // The app browser. Buckets come from the backend (`initial`, pinyin for a
+  // Chinese name), and each bucket is sorted by the interface language so the
+  // letters stay contiguous — a list sorted by system collation alone would
+  // scatter the same letter down the panel.
+  const appHits = useMemo<SearchHit[]>(() => {
+    if (mode !== "apps") return [];
+    const q = query.trim().toLowerCase();
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    const rows = (q
+      ? apps.filter(
+          (a) =>
+            a.name.toLowerCase().includes(q) ||
+            a.target.toLowerCase().includes(q) ||
+            a.lnk.toLowerCase().includes(q),
+        )
+      : apps.slice()
+    )
+      .map((a) => {
+        const head = (a.initial || "").toUpperCase() || (/^[a-z0-9]/i.test(a.name) ? a.name[0].toUpperCase() : "#");
+        return { a, head };
+      })
+      .sort((x, y) => (x.head === y.head ? collator.compare(x.a.name, y.a.name) : x.head < y.head ? -1 : 1));
+    return rows.map(({ a, head }) => {
+      // The `.lnk` path is the same noise for every start-menu entry ("…\Start
+      // Menu\Programs\7-Zip\7-Zip File Manager.lnk"). What a reader can use is
+      // the program's own top folder under the Start Menu — not the inner
+      // subfolder, which is often just "Tools", and not the app's own name
+      // repeated under itself. The container's name is never spelled out: the
+      // segment two places after "Start Menu" is the app folder whatever the
+      // containers are called in this language.
+      const parts = a.lnk.split(/[\\/]/);
+      const sm = parts.findIndex((p) => p.toLowerCase() === "start menu");
+      const folder = sm >= 0 ? parts[sm + 2] ?? "" : "";
+      const group = a.source === "uwp" || /\.\w+$/.test(folder) || folder.toLowerCase() === a.name.trim().toLowerCase()
+        ? ""
+        : folder;
+      return {
+        id: a.id,
+        kind: "app" as const,
+        title: a.name,
+        subtitle: group,
+        path: a.lnk || a.target,
+        icon: a.icon ?? null,
+        score: 0,
+        badge: null,
+        // `source` rides along because "run as administrator" is offered from
+        // it: a Store app has no such verb. `subEmpty` marks a row whose second
+        // line is deliberately blank — without it the row would fall back to
+        // printing the shortcut's own path.
+        meta: { section: head, source: a.source, subEmpty: !group },
+      };
+    });
+  }, [apps, mode, query]);
+
   const navHits = useMemo(
     () =>
-      (showFavStrip ? hits.filter((h) => h.kind !== "favorite") : hits).filter(
-        // Quick Switch is filling in a file dialog: a row that starts a program
-        // has no place in it, and Enter there must never run anything.
-        (h) => !quick || h.kind !== "run",
-      ),
-    [hits, showFavStrip, quick],
+      mode === "apps"
+        ? appHits
+        : (showFavStrip ? hits.filter((h) => h.kind !== "favorite") : hits).filter(
+            // Quick Switch is filling in a file dialog: a row that starts a program
+            // has no place in it, and Enter there must never run anything.
+            (h) => !quick || h.kind !== "run",
+          ),
+    [hits, showFavStrip, quick, mode, appHits],
   );
+
+  /**
+   * The empty screen and the app browser are lists with section heads, not a
+   * flat run of rows. The grouping is data — the backend tags a row with
+   * `meta.section` — so a head is drawn exactly where the section changes and
+   * never twice; the app browser uses the bucket letter itself as its head.
+   */
+  const segRows = useMemo(() => {
+    const labels: Record<string, string> = {
+      recent: t("最近打开"),
+      frequent: t("常用"),
+      command: t("命令"),
+    };
+    const out: { key: string; head?: string; hit?: SearchHit; i?: number }[] = [];
+    let prev = "";
+    navHits.forEach((h, i) => {
+      const raw = typeof h.meta?.section === "string" ? (h.meta.section as string) : "";
+      const head = labels[raw] ?? (mode === "apps" ? raw : "");
+      if (head && raw !== prev) out.push({ key: `head:${raw}:${i}`, head });
+      prev = raw;
+      out.push({ key: `${h.id}:${i}`, hit: h, i });
+    });
+    return out;
+    // `lang` is a dependency so the labels follow the interface language.
+  }, [navHits, mode, lang]);
 
   // Folders claim rows first but not all of them: someone typing the start of a
   // file name should still see a file or two underneath, otherwise matching
@@ -850,14 +967,25 @@ export default function Launcher() {
     [query, settings?.closeAfterOpen, showToast],
   );
 
+  // The installed-app browser. The catalogue is read on every open so a just
+  // installed program shows up without restarting the box; the switch happens
+  // first, so the panel responds on the keystroke and fills in after.
+  const openApps = useCallback(() => {
+    setQuery("");
+    setSelected(0);
+    setMode("apps");
+    api.listApps().then(setApps).catch(() => setApps([]));
+  }, []);
+
   const handleCommand = useCallback(
     async (id: string) => {
+      if (id === "cmd.apps") { openApps(); return; }
       if (id === "cmd.clipboard") { setMode("clipboard"); return; }
       if (id === "cmd.notes") { setMode("notes"); return; }
       if (id === "cmd.about") { await api.openSettingsWindow(); return; }
       await api.runBuiltin(id);
     },
-    [],
+    [openApps],
   );
 
   /**
@@ -896,7 +1024,9 @@ export default function Launcher() {
       if (hit.kind === "command" && hit.meta) {
         const id = hit.meta.commandId as string;
         await handleCommand(id);
-        if (settings?.closeAfterOpen) api.hideLauncher();
+        // A command that opens a panel inside this box must not also close it:
+        // the panel would flash and vanish with the window.
+        if (settings?.closeAfterOpen && !PANEL_COMMANDS.has(id)) api.hideLauncher();
         return;
       }
       const path = hit.path;
@@ -968,6 +1098,17 @@ export default function Launcher() {
       }
       if (mode === "clipboard") return clipKeyDown(e);
       if (mode === "windows") return winKeyDown(e);
+
+      // The app browser is one level in: Escape clears the filter first, then
+      // steps back to the empty screen. It never puts the whole box away —
+      // that is the search screen's Escape, one step further out. ↓↑ / ↵ / Tab
+      // need no branch of their own: they already drive `navHits`.
+      if (mode === "apps" && (e.key === "Escape" || (e.key === "Backspace" && !query))) {
+        e.preventDefault();
+        if (query) setQuery("");
+        else setMode("search");
+        return;
+      }
 
       if (e.key === "Escape") {
         e.preventDefault();
@@ -1110,7 +1251,7 @@ export default function Launcher() {
   // next keystroke landed on <body> and the search box looked dead until it was
   // clicked — the same bug wearing a different hat.
   useEffect(() => {
-    if (!action && !confirmSheet && !menuOpen && mode === "search") {
+    if (!action && !confirmSheet && !menuOpen && (mode === "search" || mode === "apps")) {
       inputRef.current?.focus();
     }
   }, [action, confirmSheet, menuOpen, mode]);
@@ -1333,6 +1474,26 @@ export default function Launcher() {
     api.saveSettings(next);
   };
 
+  // One row renderer for both list screens: the empty screen and the app
+  // browser must behave identically, and a second copy of these handlers is
+  // exactly how they would drift apart.
+  const renderRow = (h: SearchHit, i: number) => (
+    <Row
+      key={h.id}
+      hit={h}
+      idx={i}
+      selected={i === selected}
+      icon={h.path ? icons[h.path] : undefined}
+      singleClick={settings?.singleClickOpen ?? true}
+      onHover={() => setSelected(i)}
+      onOpen={() => { setSelected(i); openSelected(false, false); }}
+      onMenu={() => {
+        setSelected(i);
+        setAction({ hit: h, items: buildActions(h), idx: 0 });
+      }}
+    />
+  );
+
   return (
     <div
       ref={shellRef}
@@ -1386,25 +1547,32 @@ export default function Launcher() {
           </div>
         )}
         <header className="bar">
-          <div className="bar-icon" data-active={mode === "search" && query.length > 0}>
+          <div className="bar-icon" data-active={(mode === "search" || mode === "apps") && query.length > 0}>
             <Icon name="search" size={20} />
           </div>
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => { setQuery(e.target.value); if (mode !== "search") setMode("search"); }}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // Typing in the app browser filters the catalogue; it must not
+              // yank the user back to the search screen.
+              if (mode !== "search" && mode !== "apps") setMode("search");
+            }}
             onKeyDown={onKeyDown}
             placeholder={
-              mode !== "search"
-                ? ""
-                : quick
-                  ? t("输入路径或文件夹名…")
-                  : t("搜索文件、应用、命令、计算…")
+              mode === "apps"
+                ? t("筛选应用")
+                : mode !== "search"
+                  ? ""
+                  : quick
+                    ? t("输入路径或文件夹名…")
+                    : t("搜索文件、应用、命令、计算…")
             }
             spellCheck={false}
             autoComplete="off"
           />
-          {query && mode === "search" && (
+          {query && (mode === "search" || mode === "apps") && (
             <button className="icon-btn" onClick={() => { setQuery(""); inputRef.current?.focus(); }} title={t("清除")}>
               <Icon name="close" size={16} />
             </button>
@@ -1619,25 +1787,41 @@ export default function Launcher() {
                     </div>
                   </div>
                 )}
-                {!plan && !qsFolderHits.length && !(quick && query === "") && navHits.map((h, i) => (
-                  <Row
-                    key={h.id}
-                    hit={h}
-                    idx={i}
-                    selected={i === selected}
-                    icon={h.path ? icons[h.path] : undefined}
-                    singleClick={settings?.singleClickOpen ?? true}
-                    onHover={() => setSelected(i)}
-                    onOpen={() => { setSelected(i); openSelected(false, false); }}
-                    onMenu={() => {
-                      setSelected(i);
-                      setAction({ hit: h, items: buildActions(h), idx: 0 });
-                    }}
-                  />
-                ))}
+                {!plan && !qsFolderHits.length && !(quick && query === "") && segRows.map((r) =>
+                  r.head ? (
+                    <div className="qs-head seg" key={r.key}>{r.head}</div>
+                  ) : (
+                    renderRow(r.hit as SearchHit, r.i as number)
+                  ),
+                )}
               </div>
             </div>
             </>
+          )}
+
+          {/* The installed-app browser. Same rows, same keys as the search list;
+              the letters are the sections, and the box at the top filters. */}
+          {mode === "apps" && (
+            <div className="list-wrap">
+              <div className="qs-head seg">
+                <span>{t("全部应用")}</span>
+                <span className="n">{t("{a} / {b} 个应用", { a: appHits.length, b: apps.length })}</span>
+              </div>
+              <div className="list">
+                {appHits.length === 0 && (
+                  <div className="empty">
+                    <div className="big">{apps.length ? t("没有匹配的应用。") : t("正在读取已安装的应用…")}</div>
+                  </div>
+                )}
+                {segRows.map((r) =>
+                  r.head ? (
+                    <div className="qs-head" key={r.key}>{r.head}</div>
+                  ) : (
+                    renderRow(r.hit as SearchHit, r.i as number)
+                  ),
+                )}
+              </div>
+            </div>
           )}
 
           {mode === "clipboard" && (
@@ -1804,6 +1988,19 @@ export default function Launcher() {
               <button className="icon-btn" onClick={() => api.openSettingsWindow()} title={t("设置")}>
                 <Icon name="gear" size={15} />
               </button>
+            </>
+          ) : mode === "apps" ? (
+            <>
+              <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
+              <span className="hint optional"><kbd>Tab</kbd>{t("操作")}</span>
+              <span className="hint optional"><kbd>↵</kbd>{t("打开")}</span>
+              <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
+              <span className="grow" />
+              <span className="stat">
+                <Icon name="app" size={13} />
+                {t("{n} 个应用", { n: appHits.length.toLocaleString() })}
+              </span>
+              <button className="btn" data-size="sm" onClick={() => { setQuery(""); setMode("search"); }}>{t("返回搜索")}</button>
             </>
           ) : mode === "windows" ? (
             <>
@@ -2068,9 +2265,14 @@ function Row(props: {
   // is usually the only part that tells two same-named rows apart, so the full
   // value has to stay reachable: hover shows it.
   const full = hit.subtitle || hit.path || "";
-  const sub = hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
-    ? shortPath(full)
-    : hit.subtitle;
+  // A row may declare that its second line is meant to be empty (an app with no
+  // program group): falling back to the path there would print the same
+  // shortcut path on every row of the browser.
+  const sub = hit.meta?.subEmpty
+    ? ""
+    : hit.kind === "file" || hit.kind === "folder" || hit.kind === "favorite" || hit.kind === "app"
+      ? shortPath(full)
+      : hit.subtitle;
   return (
     <div
       data-idx={idx}
@@ -2099,8 +2301,10 @@ function Row(props: {
       </div>
       <div className="texts">
         <div className="title" title={hit.title}>{hit.title}</div>
-        <div className="sub" title={full || undefined}>{sub}</div>
-      </div>
+        {/* No second line at all when there is nothing to say: an empty `.sub`
+            still claims a line box, which pushes the title above the row's
+            centre for every app that has no program group. */}
+        {sub !== "" && <div className="sub" title={full || undefined}>{sub}</div>}      </div>
       <div className="tail">
         {hit.badge && <span className="badge">{hit.badge}</span>}
         <span className="enter-hint"><Icon name="corner-down-left" size={15} /></span>

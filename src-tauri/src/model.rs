@@ -1025,6 +1025,24 @@ pub struct AppEntry {
     pub lnk: String,
     pub icon: Option<String>,
     pub source: String,
+    /// Grouping letter for the "all apps" browser: `A`–`Z`, `#` for a leading
+    /// digit, and the pinyin initial for a Chinese name. Empty when the cached
+    /// `apps.json` predates the field, in which case the UI falls back to `#`.
+    #[serde(default)]
+    pub initial: String,
+}
+
+/// One opened item, newest first. `usage.json` only counts how often something
+/// was opened, so it cannot answer "what did I just open" — this is the list
+/// behind 最近打开.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentHit {
+    pub path: String,
+    pub title: String,
+    pub kind: String,
+    /// Unix seconds.
+    pub ts: u64,
 }
 
 #[cfg(test)]

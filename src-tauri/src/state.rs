@@ -29,6 +29,9 @@ impl Paths {
     pub fn usage(&self) -> PathBuf {
         self.base.join("usage.json")
     }
+    pub fn recent(&self) -> PathBuf {
+        self.base.join("recent.json")
+    }
     pub fn history(&self) -> PathBuf {
         self.base.join("history.json")
     }
@@ -57,6 +60,7 @@ pub struct AppState {
     pub index: Arc<Index>,
     pub apps: RwLock<Vec<AppEntry>>,
     pub usage: RwLock<HashMap<String, u32>>,
+    pub recent: RwLock<Vec<crate::model::RecentHit>>,
     pub history: RwLock<Vec<HistoryEntry>>,
     pub clipboard: RwLock<Vec<ClipboardItem>>,
     pub watcher: Mutex<Option<WatcherHandle>>,
@@ -128,9 +132,25 @@ impl AppState {
     pub fn new(base: PathBuf) -> Arc<Self> {
         let paths = Paths::new(base);
         let usage = load_json::<HashMap<String, u32>>(&paths.usage()).unwrap_or_default();
+        let recent = load_json::<Vec<crate::model::RecentHit>>(&paths.recent()).unwrap_or_default();
         let history = load_json::<Vec<HistoryEntry>>(&paths.history()).unwrap_or_default();
         let clipboard = load_json::<Vec<ClipboardItem>>(&paths.clipboard()).unwrap_or_default();
         let apps = load_json::<Vec<AppEntry>>(&paths.apps()).unwrap_or_default();
+        // A cached catalogue written before the letter existed would put every
+        // Chinese name in one `#` pile, and the browser is grouped by that
+        // letter. Fill the gaps here instead of waiting for the next full
+        // rescan, which only happens when a shortcut actually changes.
+        let mut apps = apps;
+        let mut apps_backfilled = false;
+        for a in apps.iter_mut() {
+            if a.initial.is_empty() {
+                a.initial = crate::apps::initial_of(&a.name);
+                apps_backfilled = true;
+            }
+        }
+        if apps_backfilled {
+            save_json(&paths.apps(), &apps);
+        }
         let qs_history = load_json::<Vec<String>>(&paths.qs_dirs()).unwrap_or_default();
         let mut settings = load_json::<Settings>(&paths.settings()).unwrap_or_default();
         let mut settings_changed = false;
@@ -192,6 +212,7 @@ impl AppState {
             index: Index::new(),
             apps: RwLock::new(apps),
             usage: RwLock::new(usage),
+            recent: RwLock::new(recent),
             history: RwLock::new(history),
             clipboard: RwLock::new(clipboard),
             watcher: Mutex::new(None),
@@ -237,6 +258,40 @@ impl AppState {
             *u.entry(key.to_string()).or_insert(0) += 1;
         }
         self.save_usage();
+    }
+
+    pub fn save_recent(&self) {
+        save_json(&self.paths.recent(), &*self.recent.read());
+    }
+
+    /// Note an opened item at the front of 最近打开.
+    ///
+    /// Re-opening something moves it to the front instead of adding a second
+    /// row, so the list length is the number of distinct things opened. The cap
+    /// is small on purpose: this feeds one screen of suggestions, not a history.
+    pub fn record_recent(&self, path: &str, title: &str, kind: &str) {
+        if path.trim().is_empty() {
+            return;
+        }
+        const CAP: usize = 12;
+        {
+            let mut r = self.recent.write();
+            r.retain(|e| !e.path.eq_ignore_ascii_case(path));
+            r.insert(
+                0,
+                crate::model::RecentHit {
+                    path: path.to_string(),
+                    title: title.to_string(),
+                    kind: kind.to_string(),
+                    ts: std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0),
+                },
+            );
+            r.truncate(CAP);
+        }
+        self.save_recent();
     }
 
     /// Was the box explicitly closed on this dialog?
@@ -340,5 +395,52 @@ fn write_json<T: serde::Serialize>(path: &PathBuf, value: &T, pretty: bool) {
         if std::fs::write(&tmp, raw).is_ok() {
             let _ = std::fs::rename(&tmp, path);
         }
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 最近打开 has to behave like a most-recent-first list: re-opening a file
+    /// moves it up instead of listing it twice, the list is bounded, and the
+    /// order survives a restart — the panel reads this after every launch.
+    #[test]
+    fn recent_keeps_one_row_per_file_newest_first() {
+        let dir = scratch("kestrel-recent-test");
+        let st = AppState::new(dir.clone());
+        for i in 0..14 {
+            st.record_recent(&format!("C:/f{i}.txt"), &format!("f{i}"), "file");
+        }
+        {
+            let r = st.recent.read();
+            assert_eq!(r.len(), 12, "the list is capped, not a history");
+            assert_eq!(r[0].path, "C:/f13.txt");
+            assert_eq!(r[0].title, "f13");
+            assert!(r[0].ts > 0);
+        }
+
+        st.record_recent("C:/f5.txt", "f5", "file");
+        {
+            let r = st.recent.read();
+            assert_eq!(r[0].path, "C:/f5.txt", "re-opening moves it to the top");
+            assert_eq!(r.iter().filter(|e| e.path == "C:/f5.txt").count(), 1);
+        }
+
+        // An empty path is not a row: it would be an unclickable blank line.
+        let before = st.recent.read().len();
+        st.record_recent("  ", "nothing", "file");
+        assert_eq!(st.recent.read().len(), before);
+
+        let reloaded = load_json::<Vec<crate::model::RecentHit>>(&Paths::new(dir).recent())
+            .expect("recent.json must round-trip");
+        assert_eq!(reloaded[0].path, "C:/f5.txt");
     }
 }

@@ -27,6 +27,63 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.4",
+    date: "2026-12-23",
+    title: {
+      zh: "空态分成最近与常用两段，应用有了浏览入口",
+      en: "The empty screen is split into recent and frequent, and apps get a browser",
+      ja: "空の画面を「最近」「よく使う」に分け、アプリ一覧も追加",
+      es: "La pantalla vacía se divide en recientes y frecuentes, y las aplicaciones tienen explorador",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "空态先列最近打开的文件，再列常用与命令",
+          en: "The empty screen lists recently opened files before frequent rows and commands",
+          ja: "空の画面は最近開いたファイル、よく使う項目、コマンドの順に並びます",
+          es: "La pantalla vacía lista primero los archivos recientes",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "新增全部应用入口，按首字母浏览已安装的应用",
+          en: "A new All apps entry browses installed apps by first letter",
+          ja: "「すべてのアプリ」から頭文字ごとにアプリを辿れます",
+          es: "Nueva entrada Todas las aplicaciones, ordenada por inicial",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "最近打开去重并保留 12 条，重新打开即置顶",
+          en: "Recents de-duplicate, keep 12 entries, and move a reopened file to the top",
+          ja: "最近使った項目は重複を除いて 12 件まで保持し、開き直すと先頭へ",
+          es: "Los recientes no se repiten, guardan 12 y suben al abrirse de nuevo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "面板类命令不再顺手把窗口一起关掉",
+          en: "A command that opens a panel no longer closes the window with it",
+          ja: "パネルを開くコマンドでウィンドウが閉じなくなりました",
+          es: "Un comando que abre un panel ya no cierra la ventana",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引还没读完时，常用一段不再空着",
+          en: "Frequent rows no longer vanish while the index is still loading",
+          ja: "索引の読み込み中でも「よく使う」が空になりません",
+          es: "Los frecuentes ya no desaparecen mientras carga el índice",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.3",
     date: "2026-12-23",
     title: {

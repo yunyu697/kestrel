@@ -119,6 +119,16 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         ],
         "badge.favorite" => ["收藏", "收藏", "Favorite", "お気に入り", "Favorito"],
         "badge.frequent" => ["常用", "常用", "Frequent", "よく使う", "Frecuente"],
+        "badge.recent" => ["最近", "最近", "Recent", "最近", "Reciente"],
+        // The empty-query row that opens the installed-app browser.
+        "cmd.all_apps" => ["全部应用", "全部應用", "All apps", "すべてのアプリ", "Todas las aplicaciones"],
+        "cmd.all_apps.desc" => [
+            "按首字母浏览已安装的应用",
+            "按首字母瀏覽已安裝的應用",
+            "Browse installed apps by first letter",
+            "インストール済みのアプリを頭文字から探す",
+            "Explorar las aplicaciones instaladas por inicial",
+        ],
         "badge.calc" => ["计算", "計算", "Calc", "計算", "Cálculo"],
         "badge.run" => ["运行", "執行", "Run", "実行", "Ejecutar"],
         // The dialog's own wording, so a failed lookup reads the same wherever

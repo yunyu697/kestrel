@@ -199,6 +199,27 @@ pub async fn open_path(state: State<'_, Arc<AppState>>, path: String) -> Result<
     let ok = run_detached(path.clone(), move |p| open_with_privilege(p, &privilege)).await;
     if ok {
         st.bump_usage(&path);
+        // 最近打开: the title is what the row will show, so derive it here rather
+        // than asking the frontend to report back after a successful open.
+        let file = Path::new(&path);
+        let is_app = path.starts_with("shell:AppsFolder")
+            || file
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+        let title = file
+            .file_stem()
+            .filter(|_| !is_app)
+            .map(|s| s.to_string_lossy().to_string())
+            .or_else(|| file.file_name().map(|s| s.to_string_lossy().to_string()))
+            .unwrap_or_else(|| path.clone());
+        let kind = if is_app {
+            "app"
+        } else if file.is_dir() {
+            "folder"
+        } else {
+            "file"
+        };
+        st.record_recent(&path, &title, kind);
     }
     Ok(ok)
 }
