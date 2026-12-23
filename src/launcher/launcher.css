@@ -1199,6 +1199,29 @@
 .panel-head .spacer {
   flex: 1;
 }
+/* The keys this panel answers to, parked on the empty right side of its own
+   head. Caption size and the same dimmed tone as every other secondary label —
+   a hint row here must not compete with the panel title. */
+.panel-head .keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.panel-head .keys kbd {
+  font-size: var(--fs-caption);
+  padding: 2px 4px;
+  min-width: 16px;
+}
+.panel-head .keys-sep {
+  width: 1px;
+  height: 11px;
+  margin: 0 6px;
+  background: var(--line);
+}
 
 .clip-list {
   flex: 1;

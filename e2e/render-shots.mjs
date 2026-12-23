@@ -1,0 +1,318 @@
+// Render evidence for launcher UI changes.
+//
+// Boots the built `dist` in headless Edge with a stubbed Tauri bridge and
+// captures PNGs of the screens a change touches, plus the geometry that would
+// otherwise be judged from numbers alone. Kestrel's real window cannot supply a
+// frame: it parks itself hidden the moment it loses focus, and a hidden WebView2
+// produces none (see the ledger entry on that). This harness paints the same
+// bundle in a real Chromium and is the closest thing to a screenshot the repo
+// can produce headlessly.
+//
+// What it does NOT prove: that the backend fed the same data, or that the window
+// chrome around the card looks right. The data below is invented on purpose, so
+// the render is about layout and wording, not about a live index.
+//
+// Usage:
+//   node e2e/render-shots.mjs               # 780x540 + 620x460, all states
+//   node e2e/render-shots.mjs 780x540       # one viewport
+//   node e2e/render-shots.mjs 780x540 apps  # one viewport, one state
+//   node e2e/render-shots.mjs 780x540 search --zoom  # also a 3x clip of the footer
+// Output: .tmp/shots/<state>-<w>x<h>.png + .tmp/shots/report.json
+// Exit: 0 when the footer keeps its content inside its own box and the panel
+//       head does not push its key hints past the padding edge; 1 otherwise.
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+
+const ROOT = process.cwd();
+const DIST = path.join(ROOT, "dist");
+const OUT = path.join(ROOT, ".tmp", "shots");
+const EDGE = process.env.DPP_EDGE || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const PORT = 5361;
+const CDP_PORT = 9391;
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};
+
+const server = http.createServer(async (req, res) => {
+  let p = decodeURIComponent(req.url.split("?")[0]);
+  if (p === "/") p = "/index.html";
+  const f = path.join(DIST, p);
+  if (!existsSync(f) || !f.startsWith(DIST)) return void res.writeHead(404).end("no");
+  res.writeHead(200, { "content-type": MIME[path.extname(f)] || "application/octet-stream" });
+  res.end(await readFile(f));
+});
+await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
+
+mkdirSync(OUT, { recursive: true });
+const profile = path.join(ROOT, ".tmp", "dpp", "profile-render-shots");
+mkdirSync(profile, { recursive: true });
+const edge = spawn(
+  EDGE,
+  [
+    "--headless=new",
+    `--remote-debugging-port=${CDP_PORT}`,
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu",
+    "about:blank",
+  ],
+  { stdio: "ignore" },
+);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function wsUrl() {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const l = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+      const t = l.find((x) => x.type === "page");
+      if (t) return t.webSocketDebuggerUrl;
+    } catch {}
+    await sleep(250);
+  }
+  throw new Error("headless browser did not expose a target");
+}
+const ws = new WebSocket(await wsUrl());
+await new Promise((r) => (ws.onopen = r));
+let seq = 0;
+const waiting = new Map();
+ws.onmessage = (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.id && waiting.has(m.id)) {
+    const { ok, bad } = waiting.get(m.id);
+    waiting.delete(m.id);
+    m.error ? bad(new Error(JSON.stringify(m.error))) : ok(m.result);
+  }
+};
+const send = (method, params = {}) =>
+  new Promise((ok, bad) => {
+    const id = ++seq;
+    waiting.set(id, { ok, bad });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+const evaluate = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+  return r.result?.value;
+};
+
+const settings = JSON.parse(await readFile(new URL("./fixtures/settings.ci.json", import.meta.url), "utf8"));
+settings.language = "zh";
+
+const command = (id, title, subtitle, badge) => ({ id, kind: "command", title, subtitle, path: null, icon: null, score: 900, badge, meta: { glyph: "gear" } });
+const appHit = (id, title, group) => ({ id, kind: "app", title, subtitle: group, path: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${title}.lnk`, icon: null, score: 800, badge: null, meta: { subEmpty: false } });
+const fileHit = (id, title, p) => ({ id, kind: "file", title, subtitle: p, path: p, icon: null, score: 700, badge: null, meta: null });
+
+const EMPTY_HITS = [
+  { id: "cmd.apps", kind: "command", title: "全部应用", subtitle: "按首字母浏览已安装的应用", path: null, icon: null, score: 1100, badge: null, meta: { glyph: "grid", commandId: "cmd.apps" } },
+  { id: "fav:desktop", kind: "favorite", title: "桌面", subtitle: "C:\\Users\\Tyler Zhang\\Desktop", path: "C:\\Users\\Tyler Zhang\\Desktop", icon: null, score: 1000, badge: null, meta: { isDir: true } },
+  { id: "fav:downloads", kind: "favorite", title: "下载", subtitle: "C:\\Users\\Tyler Zhang\\Downloads", path: "C:\\Users\\Tyler Zhang\\Downloads", icon: null, score: 999, badge: null, meta: { isDir: true } },
+  { id: "fav:docs", kind: "favorite", title: "文档", subtitle: "C:\\Users\\Tyler Zhang\\Documents", path: "C:\\Users\\Tyler Zhang\\Documents", icon: null, score: 998, badge: null, meta: { isDir: true } },
+  { id: "fav:pics", kind: "favorite", title: "图片", subtitle: "C:\\Users\\Tyler Zhang\\Pictures", path: "C:\\Users\\Tyler Zhang\\Pictures", icon: null, score: 997, badge: null, meta: { isDir: true } },
+  appHit("app:notepad", "Notepad3", "Notepad3"),
+  appHit("app:7zip", "7-Zip File Manager", "7-Zip"),
+  fileHit("f:btcd", "Bussiness Trip Cost Details (BTCD).xlsx", "D:\\Data\\Sync\\OneDrive - 广州柏曼灯具有限公司\\Finance\\2026\\Bussiness Trip Cost Details (BTCD).xlsx"),
+  fileHit("f:doc88", "doc88_extractor.exe", "D:\\Apps\\doc88\\doc88_extractor.exe"),
+  fileHit("f:iec", "IEC 60598-1-2024 RLV.pdf", "D:\\Data\\Standards\\IEC\\IEC 60598-1-2024 RLV.pdf"),
+  command("sys:settings", "Windows 设置", "打开系统设置", "系统"),
+  command("sys:control", "控制面板", "打开控制面板", "系统"),
+  command("sys:taskmgr", "任务管理器", "打开任务管理器", "系统"),
+  command("sys:terminal", "终端", "打开 Windows 终端", "系统"),
+];
+
+const SEARCH_HITS = [
+  appHit("app:inventor-ro", "Inventor Read-only Mode 2027 - 简体中文 (Simplified Chinese)", "Autodesk Inventor 2027"),
+  appHit("app:inventor", "Autodesk Inventor Professional 2027 - 简体中文 (Simplified Chinese)", "Autodesk Inventor 2027"),
+  fileHit("f:inv1", "Invoice Document.docx", "C:\\Users\\Tyler Zhang\\Documents\\Finance\\2026\\Q4\\Invoice Document.docx"),
+  fileHit("f:inv2", "Invoice Document.docx", "D:\\Data\\Sync\\OneDrive - 广州柏曼灯具有限公司\\Finance\\Invoice Document.docx"),
+  fileHit("f:inv3", "Invoice Document.docx", "C:\\Users\\Tyler Zhang\\AppData\\Local\\Temp\\Invoice Document.docx"),
+  fileHit("f:inv4", "invoice-tool.exe", "D:\\Apps\\invoice-tool\\invoice-tool.exe"),
+  fileHit("f:inv5", "invoice_16051752.pdf", "C:\\Users\\Tyler Zhang\\Downloads\\invoice_16051752.pdf"),
+  fileHit("f:inv6", "InvoiceUpdateSample.pdf", "D:\\Data\\Samples\\InvoiceUpdateSample.pdf"),
+  fileHit("f:inv7", "Sample Invoice on ID 4821.pdf", "D:\\Data\\Samples\\Billing\\Sample Invoice on ID 4821.pdf"),
+  fileHit("f:inv8", "Updated Sample Invoice v3.pdf", "D:\\Data\\Samples\\Billing\\Updated Sample Invoice v3.pdf"),
+];
+
+const APP_NAMES = [
+  "7-Zip File Manager", "Access", "Adobe Acrobat", "Autodesk Inventor Professional 2027", "Beyond Compare",
+  "Calculator", "Calendar", "Chrome", "Command Prompt", "Control Panel",
+  "Docker Desktop", "Edge", "Everything", "Excel", "Explorer",
+  "Figma", "Firefox", "Git Bash", "GitHub Desktop", "Google Drive",
+  "Illustrator", "Inkscape", "IntelliJ IDEA", "Kestrel", "Krita",
+  "Logitech G HUB", "Notepad3", "Notepad++", "Obsidian", "OneNote",
+  "Paint", "Photoshop", "PowerPoint", "PowerShell", "PuTTY",
+  "qBittorrent", "Recorder", "Registry Editor", "RustRover", "Snipaste",
+  "Teams", "Terminal", "Total Commander", "Visual Studio Code", "VLC media player",
+  "WinRAR", "Word", "Xmind", "Zoom",
+];
+const APPS = APP_NAMES.map((n, i) => ({
+  id: `app:${i}`,
+  name: n,
+  lnk: `C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\${n}.lnk`,
+  target: `C:\\Program Files\\${n}\\${n}.exe`,
+  source: "start-menu",
+  initial: /^[0-9]/.test(n) ? "#" : n[0].toUpperCase(),
+  icon: null,
+}));
+
+// The bridge the launcher talks to at start-up. Only what the screens under
+// test read; anything else answers null, the same way probe-footer.mjs does.
+const mockSource = `
+(() => {
+  const callbacks = new Map();
+  const handlers = new Map();
+  let id = 1;
+  const settings = ${JSON.stringify(settings)};
+  const emptyHits = ${JSON.stringify(EMPTY_HITS)};
+  const searchHits = ${JSON.stringify(SEARCH_HITS)};
+  const apps = ${JSON.stringify(APPS)};
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "launcher" }, currentWebview: { label: "launcher", windowLabel: "launcher" } },
+    transformCallback(cb, once) {
+      const n = id++;
+      callbacks.set(n, once ? (x) => { callbacks.delete(n); cb(x); } : cb);
+      return n;
+    },
+    async invoke(cmd, args) {
+      if (cmd === "plugin:event|listen") {
+        const fn = callbacks.get(args?.handler);
+        const arr = handlers.get(args?.event) || [];
+        if (fn) arr.push(fn);
+        handlers.set(args?.event, arr);
+        return id++;
+      }
+      if (cmd === "plugin:event|unlisten" || cmd === "plugin:event|emit") return null;
+      switch (cmd) {
+        case "get_settings": return settings;
+        case "search": {
+          const q = (args?.query || "").trim();
+          if (!q) return { hits: emptyHits, tookMs: 3, totalMatched: 0, query: "", hint: null };
+          return { hits: searchHits, tookMs: 12, totalMatched: 1234, query: q, hint: null };
+        }
+        case "list_apps": return apps;
+        case "recent_list": return [
+          { path: apps[26].lnk, title: "Notepad3", kind: "app", ts: Math.floor(Date.now() / 1000) },
+          { path: apps[0].lnk, title: "7-Zip File Manager", kind: "app", ts: Math.floor(Date.now() / 1000) },
+        ];
+        case "index_status": return { state: "idle", count: 674279, scanned: 674279 };
+        case "clipboard_list": return [];
+        case "list_windows": return [];
+        case "plugin:updater|check": return null;
+        default: return null;
+      }
+    },
+  };
+})();
+`;
+
+const MEASURE = `
+(() => {
+  const box = (el) => { const b = el.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), r: Math.round(b.right) }; };
+  const foot = document.querySelector(".foot");
+  const head = document.querySelector(".panel-head");
+  const keys = document.querySelector(".panel-head .keys");
+  const hcs = head ? getComputedStyle(head) : null;
+  return {
+    vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
+    foot: foot ? { ...box(foot), scrollOver: foot.scrollWidth - foot.clientWidth, kids: [...foot.children].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({ c: (e.className || "").toString().slice(0, 16), t: e.textContent.trim().slice(0, 22), ...box(e) })) } : null,
+    head: head ? { ...box(head), padR: hcs ? parseFloat(hcs.paddingRight) : 0 } : null,
+    headKeys: keys ? { t: keys.textContent.trim(), ...box(keys), over: Math.round(keys.getBoundingClientRect().right - (head.getBoundingClientRect().right - (hcs ? parseFloat(hcs.paddingRight) : 0))) } : null,
+  };
+})()
+`;
+
+const typeQuery = (q) => `(() => {
+  const i = document.querySelector("input");
+  if (!i) return false;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+  set.call(i, ${JSON.stringify(q)});
+  i.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+})()`;
+
+const STATES = {
+  empty: async () => {},
+  search: async () => {
+    await evaluate(typeQuery("invoice"));
+    await sleep(700);
+  },
+  apps: async () => {
+    // singleClickOpen is off in the fixture, so the row opens on double click.
+    await evaluate(`(() => {
+      const r = [...document.querySelectorAll(".list .row")].find((el) => el.textContent.includes("全部应用"));
+      r?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      return r ? 1 : 0;
+    })()`);
+    await sleep(900);
+  },
+};
+
+const args = process.argv.slice(2);
+const vpArg = args.find((a) => /^\d+x\d+$/.test(a));
+const stateArg = args.find((a) => STATES[a]);
+const ZOOM = args.includes("--zoom");
+const VIEWPORTS = vpArg ? [vpArg.split("x").map(Number)] : [[780, 540], [620, 460]];
+const STATES_TO_RUN = stateArg ? [stateArg] : Object.keys(STATES);
+
+await send("Page.enable");
+await send("Runtime.enable");
+
+const report = [];
+let bad = 0;
+
+for (const [w, h] of VIEWPORTS) {
+  const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: mockSource });
+  for (const label of STATES_TO_RUN) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 2, mobile: false });
+    await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/index.html` });
+    await sleep(900);
+    // The card is parked at opacity 0 until the backend emits "show"; without
+    // this every capture is a blank white rectangle.
+    await evaluate(`(() => { document.querySelector(".shell")?.setAttribute("data-enter", "false"); return 1; })()`);
+    await sleep(420);
+    await STATES[label]();
+    const measure = await evaluate(MEASURE);
+    const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    const buf = Buffer.from(data, "base64");
+    const file = path.join(OUT, `${label}-${w}x${h}.png`);
+    writeFileSync(file, buf);
+    const over = measure.foot ? measure.foot.scrollOver : 0;
+    const keysOver = measure.headKeys ? measure.headKeys.over : 0;
+    if (over > 0 || keysOver > 0) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver } });
+    if (ZOOM && measure.foot) {
+      // Chips and hint text are 10-12px; at the card's own scale a clipped glyph
+      // is invisible, so the footer also gets a 3x clip for close inspection.
+      const f = measure.foot;
+      const clip = { x: 0, y: f.y, width: f.r, height: f.h, scale: 3 };
+      const z = await send("Page.captureScreenshot", { format: "png", clip });
+      const zf = path.join(OUT, `${label}-${w}x${h}-foot.png`);
+      writeFileSync(zf, Buffer.from(z.data, "base64"));
+      report[report.length - 1].zoom = zf;
+    }
+  }
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+}
+
+edge.kill();
+server.close();
+
+writeFileSync(path.join(OUT, "report.json"), JSON.stringify(report, null, 2));
+for (const r of report) {
+  console.log(`\n== ${r.state} ${r.viewport.join("x")} -> ${path.basename(r.shot.file)} (${r.shot.bytes} B)`);
+  if (r.measure.foot) {
+    console.log(`   foot ${r.measure.foot.x}..${r.measure.foot.r} scrollOver=${r.overflow.foot}`);
+    for (const k of r.measure.foot.kids) console.log(`     ${k.c}[${k.t}] ${k.x}..${k.r}`);
+  }
+  if (r.measure.headKeys) console.log(`   headKeys "${r.measure.headKeys.t}" ${r.measure.headKeys.x}..${r.measure.headKeys.r} over=${r.overflow.headKeys}`);
+}
+console.log(`\nwritten ${OUT}`);
+process.exit(bad ? 1 : 0);

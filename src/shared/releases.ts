@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.9",
+    date: "2026-12-23",
+    title: {
+      zh: "底栏给出真实命中数与耗时，应用面板标出翻屏键位",
+      en: "The footer reports real match counts and timing, and the app panel names its paging keys",
+      ja: "フッターに実際の件数と所要時間が出て、アプリ一覧はページ移動キーを示します",
+      es: "El pie muestra recuentos y tiempos reales, y el panel de apps indica sus teclas de página",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "底栏显示命中的总条数与这次搜索的耗时",
+          en: "The footer shows the total matched count and how long the search took",
+          ja: "フッターに総件数と検索にかかった時間が出ます",
+          es: "El pie muestra el total de coincidencias y lo que tardó la búsqueda",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "窄窗口下底栏不再藏掉回车打开与定位的提示",
+          en: "A narrow window no longer drops the open and reveal hints from the footer",
+          ja: "狭い窓でも開く・場所を開くヒントが消えません",
+          es: "Una ventana estrecha ya no oculta las pistas de abrir y ubicar",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "全部应用面板标出翻屏与跳首尾的按键",
+          en: "The app panel names the keys that page and jump to either end",
+          ja: "アプリ一覧に、ページ移動と先頭・末尾へのキーを示します",
+          es: "El panel de apps indica las teclas de página y de salto a los extremos",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.8",
     date: "2026-12-23",
     title: {

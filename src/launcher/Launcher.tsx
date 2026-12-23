@@ -34,6 +34,24 @@ import type { AppEntry, ClipboardItem, FileInfo, RecentHit, SearchHit, Settings,
 // instead of a search.
 type Mode = "search" | "clipboard" | "windows" | "notes" | "apps";
 
+/**
+ * Footer numbers for a search response.
+ *
+ * `totalMatched` counts file/folder matches found in the index before the list
+ * was cut, so it never contains apps or commands. Everything else the backend
+ * returned is on screen (the tail is truncated as a whole), which makes the
+ * honest "all matches" figure `totalMatched + (rows - files)` — with 2 apps and
+ * 60 files out of 1,234, that is 62 of 1,236.
+ */
+function searchStat(res: { hits: SearchHit[]; totalMatched: number; tookMs: number }) {
+  const files = res.hits.filter((h) => h.kind === "file" || h.kind === "folder").length;
+  return {
+    rows: res.hits.length,
+    total: res.totalMatched + (res.hits.length - files),
+    ms: Math.max(0, Math.round(res.tookMs)),
+  };
+}
+
 const KIND_ICON: Record<string, string> = {
   file: "file",
   folder: "folder",
@@ -189,6 +207,13 @@ export default function Launcher() {
     queryRef.current = query;
   }, [query]);
   const [hits, setHits] = useState<SearchHit[]>([]);
+  // What the last search actually did, for the footer: how many rows are on
+  // screen, how many matches the index holds, and how long it took. The index
+  // size the footer used to print there is not information anyone acts on once
+  // a query is on screen — the pair "60 / 1,236" tells them the query is too
+  // broad, which is something they can do about.
+  const [resStat, setResStat] = useState<{ rows: number; total: number; ms: number } | null>(null);
+
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
   // The installed-app catalogue, loaded once per open of the browser.
@@ -418,6 +443,7 @@ export default function Launcher() {
       try {
         const res = await api.search(restore);
         setHits(res.hits);
+        setResStat(searchStat(res));
         setSelected(0);
         setHint(res.hint ?? null);
         loadIcons(res.hits);
@@ -718,6 +744,7 @@ export default function Launcher() {
         const res = await api.search(q);
         if (s !== seq.current) return;
         setHits(res.hits);
+        setResStat(searchStat(res));
         setSelected(0);
         setHint(res.hint ?? null);
         loadIcons(res.hits);
@@ -1922,6 +1949,19 @@ export default function Launcher() {
                   <span className="count">{t("{a} / {b} 个应用", { a: appHits.length, b: apps.length })}</span>
                 )}
                 <span className="spacer" />
+                {/* 1.6.8 gave this list PageUp/PageDown and Home/End and said so
+                    nowhere. The panel head is where a panel's own keys belong —
+                    it has the empty right half for them — and the footer's hint
+                    row has no room for two more pairs without pushing the count
+                    and the 返回搜索 button out of the card. Dropped entirely on
+                    narrow windows, where the head itself is short of space. */}
+                {!narrow && !query.trim() && (
+                  <span className="keys">
+                    <kbd>PgUp</kbd><kbd>PgDn</kbd>{t("翻屏")}
+                    <span className="keys-sep" />
+                    <kbd>Home</kbd><kbd>End</kbd>{t("首尾")}
+                  </span>
+                )}
               </div>
               <div className="list-wrap">
                 {/* `listRef` is shared with the results list on purpose: only one
@@ -2081,7 +2121,13 @@ export default function Launcher() {
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
               <span className="hint optional"><kbd>Tab</kbd>{t("操作")}</span>
-              <span className="hint optional"><kbd>↵</kbd>{t("打开 ·")}<kbd>Ctrl↵</kbd>{t("定位")}</span>
+              {/* Opening is the one thing this screen is for, so its hint is not
+                  "optional": at narrow widths every optional hint is dropped and
+                  the row used to keep "↑↓ 选择" while throwing away "↵ 打开".
+                  One key per chip, joined by "+": "Ctrl↵" in a single chip drew
+                  the arrow over the chip's right border, because the mixed-font
+                  text measured narrower than the glyph it painted. */}
+              <span className="hint"><kbd>↵</kbd>{t("打开 ·")}<kbd>Ctrl</kbd>+<kbd>↵</kbd>{t("定位")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("关闭")}</span>
               <span className="grow" />
               {/* The hint can be a whole sentence ("indexing, results fill in
@@ -2096,10 +2142,21 @@ export default function Launcher() {
               {/* The hint is hidden when the row is tight, so the count keeps
                   it as a tooltip: the sentence must not become unreadable
                   simply because the window is small. */}
-              <span className="stat" title={hint ?? undefined}>
-                <span className="dot" data-state={status.state} />
-                {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
-              </span>
+              {query.trim() && resStat ? (
+                // With a query on screen the index size is decoration; the
+                // count the user can act on is "how many rows did I get, out of
+                // how many matches, in how long".
+                <span className="stat" title={hint ?? undefined}>
+                  {resStat.total > resStat.rows
+                    ? t("{a} / {b} 条 · {ms} ms", { a: resStat.rows, b: resStat.total.toLocaleString(), ms: resStat.ms })
+                    : t("{n} 条结果 · {ms} ms", { n: resStat.rows, ms: resStat.ms })}
+                </span>
+              ) : (
+                <span className="stat" title={hint ?? undefined}>
+                  <span className="dot" data-state={status.state} />
+                  {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                </span>
+              )}
               <button
                 className="icon-btn"
                 data-active={!!settings?.showPreview}
@@ -2116,7 +2173,7 @@ export default function Launcher() {
             <>
               <span className="hint"><kbd>↑</kbd><kbd>↓</kbd>{t("选择")}</span>
               <span className="hint optional"><kbd>Tab</kbd>{t("操作")}</span>
-              <span className="hint optional"><kbd>↵</kbd>{t("打开")}</span>
+              <span className="hint"><kbd>↵</kbd>{t("打开")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
               {/* Filtering already says "5 / 237 个应用" in the head above; the
