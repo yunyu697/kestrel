@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.6.1",
+    date: "2026-12-23",
+    title: {
+      zh: "设置页的四笔修补：条数、色标、标记、留白",
+      en: "Four fixes across settings: counts, tags, markers, spacing",
+      ja: "設定の四修正：件数、色分け、表示、余白",
+      es: "Cuatro arreglos en ajustes: cifras, etiquetas, marcas, espacio",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "索引页刚打开时不再显示已收录 0 项，改为等真实条数",
+          en: "The index page no longer reports zero entries right after opening",
+          ja: "索引ページを開いた直後に「0 件」と出なくなりました",
+          es: "La página de índice ya no muestra cero entradas al abrirse",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "对话框兼容页的「部分」改用琥珀色，与「支持」区分开",
+          en: "Partial support in the dialog page gets its own amber tag",
+          ja: "ダイアログ対応の「一部」を琥珀色に分けました",
+          es: "La compatibilidad parcial usa ahora una etiqueta ámbar propia",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "运行状态页的「上次对账」没有记录时标出「未对账」",
+          en: "Runtime status marks the last reconcile as pending when there is no record",
+          ja: "実行状態の「前回の照合」に記録がないときは未実施と表示します",
+          es: "El estado marca la última conciliación como pendiente si no hay registro",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "侧栏分组标题的上间距大于下间距，不再读成上一项的注释",
+          en: "Sidebar group headings sit closer to their own rows than to the group above",
+          ja: "サイドバーの見出しは上の余白を広げ、前の項目の注釈に見えないようにしました",
+          es: "Los títulos del panel quedan más cerca de sus filas que del grupo anterior",
+        },
+      },
+    ],
+  },
+  {
     version: "1.6.0",
     date: "2026-12-20",
     title: {

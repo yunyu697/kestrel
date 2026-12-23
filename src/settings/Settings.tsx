@@ -1545,6 +1545,25 @@ function IndexPane({
     }
   }, [busy, scanning, refreshStatus]);
 
+  // The settings window can open before this process has read index.bin, and an
+  // idle index with an empty count looked like "已收录 0 项" while 运行状态 in the
+  // same window reported the real 667k — two pages disagreeing about one fact.
+  // Keep asking until the count is real, then stop; bounded so a machine with no
+  // index yet does not poll for the rest of the session.
+  const loadTicks = useRef(0);
+  useEffect(() => {
+    if (scanning) return;
+    if (!status || (status.state === "idle" && status.count === 0)) {
+      if (loadTicks.current >= 20) return;
+      const t = window.setInterval(() => {
+        loadTicks.current += 1;
+        refreshStatus();
+      }, 800);
+      return () => window.clearInterval(t);
+    }
+    loadTicks.current = 0;
+  }, [status, scanning, refreshStatus]);
+
   // Re-enable the button when the walk actually ends instead of guessing a
   // fixed delay: `busy` may be set before the scan has flipped to "scanning".
   const sawScanning = useRef(false);
@@ -2451,10 +2470,12 @@ const DIALOG_FAMILY: Record<string, string> = {
   painted: "应用自己画的选择器",
 };
 
-const DIALOG_STATUS: Record<string, { label: string; can: boolean }> = {
-  yes: { label: "支持", can: true },
-  partial: { label: "部分", can: true },
-  no: { label: "不支持", can: false },
+/* `can` is the pill's state, not a boolean: a family that binds only some of the
+   time has to look different from one that always binds. */
+const DIALOG_STATUS: Record<string, { label: string; can: "true" | "partial" | "false" }> = {
+  yes: { label: "支持", can: "true" },
+  partial: { label: "部分", can: "partial" },
+  no: { label: "不支持", can: "false" },
 };
 
 function DialogsPane() {
@@ -2496,7 +2517,7 @@ function DialogsPane() {
                   <div className="lr-title">{t(DIALOG_FAMILY[f.id] ?? f.id)}</div>
                   <div className="lr-sub">{f.marker}</div>
                 </div>
-                <span className="lr-tag" data-can={st.can ? "true" : "false"}>
+                <span className="lr-tag" data-can={st.can}>
                   {t(st.label)}
                 </span>
               </div>
@@ -2671,10 +2692,12 @@ function RuntimePane() {
                 </div>
               )}
             </div>
-            {rec && (
+            {rec ? (
               <span className="lr-tag" data-can={rec.clean ? "true" : "false"}>
                 {t(rec.clean ? "一致" : "有变化")}
               </span>
+            ) : (
+              <span className="lr-tag" data-can="false">{t("未对账")}</span>
             )}
           </div>
         </div>

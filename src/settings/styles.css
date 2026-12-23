@@ -25,7 +25,7 @@
 [data-style="fluent"] .nav-group-label {
   font-size: var(--fs-caption);
   letter-spacing: 0.06em;
-  padding: 12px 12px 6px;
+  padding: 14px 12px 4px;
 }
 [data-style="fluent"] .sb-nav-item {
   position: relative;
@@ -204,7 +204,7 @@
   letter-spacing: 0.02em;
   text-transform: none;
   color: var(--text-3);
-  padding: 15px 10px 5px;
+  padding: 16px 10px 4px;
 }
 [data-style="apple"] .sb-nav-item {
   height: 32px;
@@ -446,7 +446,7 @@
   font-weight: 400;
   font-size: var(--fs-sm);
   color: var(--text-3);
-  padding: 14px 12px 6px;
+  padding: 15px 12px 4px;
 }
 [data-style="ant"] .sb-nav-item {
   height: 40px;
