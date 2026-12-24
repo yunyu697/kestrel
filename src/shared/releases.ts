@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.13",
+    date: "2026-12-24",
+    title: {
+      zh: "过滤不再是死路",
+      en: "Filtering is no longer a dead end",
+      ja: "絞り込みが行き止まりになりません",
+      es: "Filtrar ya no es un callejón sin salida",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "命令、引擎、应用、收藏夹四处共用同一套过滤行，计数与 Esc 口径一致",
+          en: "Commands, engines, apps and favourites share one filter row, with the same counting and Esc behaviour",
+          ja: "コマンド・エンジン・アプリ・お気に入りの 4 か所が同じ絞り込み行を使い、件数表示と Esc の扱いも揃いました",
+          es: "Comandos, buscadores, aplicaciones y favoritos comparten una misma fila de filtro, con el mismo recuento y el mismo Esc",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "一条都没命中时，空态里直接给出「清除过滤」，不必回去删字",
+          en: "With zero hits the empty state offers a clear-filter button, so the field need not be emptied by hand",
+          ja: "一件も一致しないときは、空の表示に「絞り込みを解除」が出るので、入力欄を消して回る必要がありません",
+          es: "Sin ninguna coincidencia, el estado vacío ofrece quitar el filtro en el sitio, sin borrar el texto a mano",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "收藏夹超过八条也有过滤框，按名称与路径筛，固定项留在原处",
+          en: "Favourites past eight rows get a filter too, matching name and path, while pinned rows stay put",
+          ja: "お気に入りも 8 件を超えると絞り込み欄が出て、名前とパスで探せます（固定項目はそのまま）",
+          es: "Los favoritos con más de ocho filas también se filtran por nombre y ruta, y los fijados no se mueven",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.12",
     date: "2026-12-24",
     title: {

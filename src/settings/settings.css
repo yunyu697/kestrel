@@ -834,6 +834,13 @@ textarea.input {
   font-size: var(--fs-body);
   border: 1px dashed var(--border-strong);
   border-radius: 10px;
+  /* 0 hits used to be a dead end — the sentence said 「没有匹配」 and the field
+     had to be cleared by hand. The empty state now carries its own way out, so
+     it stacks the sentence and the button instead of running them together. */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
 }
 
 /* index status */

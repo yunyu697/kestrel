@@ -656,7 +656,21 @@ const SCROLL_PROBE = { mark: -1, fresh: -1 };
 
 // Rows left after the filter was applied, and rows left while a row was open for
 // editing under a query that matches nothing.
-const FILTER_PROBE = { before: -1, whileEditing: -1, editorWhileEditing: false, emptyWhileEditing: true };
+const FILTER_PROBE = {
+  before: -1,
+  matched: -1,
+  matchCount: "-",
+  whileEditing: -1,
+  editorWhileEditing: false,
+  emptyWhileEditing: true,
+  emptyHasButton: false,
+  clearedRows: -1,
+  clearedCount: "-",
+};
+
+// The apps grid is the same toolbar: tiles before, the empty state's own button,
+// and the tiles coming back after it is pressed.
+const APPS_PROBE = { tiles: -1, emptyHasButton: false, clearedTiles: -1 };
 
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
@@ -799,6 +813,11 @@ const SETTINGS_STATES = {
     }
     await setFilterValue("notepad");
     FILTER_PROBE.before = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+    FILTER_PROBE.matched = FILTER_PROBE.before;
+    FILTER_PROBE.matchCount = await evaluate(`(() => {
+      const el = document.querySelector(".sb-pane .list-count");
+      return el ? el.innerText.trim() : "";
+    })()`);
     // Open the editor on the first surviving row, then filter it away.
     await evaluate(`(() => {
       const row = document.querySelector(".sb-pane .list-row");
@@ -811,8 +830,64 @@ const SETTINGS_STATES = {
     FILTER_PROBE.editorWhileEditing = await evaluate(`!!document.querySelector(".sb-pane .lr-edit")`);
     FILTER_PROBE.emptyWhileEditing = await evaluate(`!!document.querySelector(".sb-pane .lr-empty")`);
     await sleep(200);
-    await setFilterValue("notepad");
+    // Close the editor, then go to a query that hits nothing: the empty state has
+    // to offer its own way out instead of leaving the field to be cleared by hand.
+    await evaluate(`(() => {
+      const b = [...document.querySelectorAll(".sb-pane .lr-edit button")].find((el) => el.textContent.trim() === "取消");
+      b?.click();
+      return b ? 1 : 0;
+    })()`);
     await sleep(300);
+    await setFilterValue("zzz-no-such-command");
+    FILTER_PROBE.emptyHasButton = await evaluate(`(() => {
+      const b = document.querySelector(".sb-pane .lr-empty button");
+      // Query selector finds hidden nodes too: a control that is not laid out is
+      // not an exit, so the probe measures it instead of trusting its presence.
+      if (!b || !/清除过滤/.test(b.innerText)) return false;
+      const r = b.getBoundingClientRect();
+      return !b.hidden && r.width > 0 && r.height > 0;
+    })()`);
+    await evaluate(`(() => {
+      const b = document.querySelector(".sb-pane .lr-empty button");
+      const r = b ? b.getBoundingClientRect() : null;
+      if (b && !b.hidden && r.width > 0 && r.height > 0) b.click();
+      return 1;
+    })()`);
+    await sleep(320);
+    FILTER_PROBE.clearedRows = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+    FILTER_PROBE.clearedCount = await evaluate(`(() => {
+      const el = document.querySelector(".sb-pane .list-count");
+      return el ? el.innerText.trim() : "";
+    })()`);
+    // Leave the shot on the empty state: that is the part this release changed.
+    await setFilterValue("zzz-no-such-command");
+    await sleep(300);
+  },
+  // Same toolbar on the apps grid: 200+ tiles, a query that hits nothing, and the
+  // button in the empty state that puts them all back.
+  "settings-apps-filter": async () => {
+    await clickNav("应用");
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      const n = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+      if (n > 0) break;
+    }
+    APPS_PROBE.tiles = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+    await setFilterValue("zzz-no-such-app");
+    APPS_PROBE.emptyHasButton = await evaluate(`(() => {
+      const b = document.querySelector(".sb-pane .apps-grid .lr-empty button");
+      if (!b || !/清除过滤/.test(b.innerText)) return false;
+      const r = b.getBoundingClientRect();
+      return !b.hidden && r.width > 0 && r.height > 0;
+    })()`);
+    await evaluate(`(() => {
+      const b = document.querySelector(".sb-pane .apps-grid .lr-empty button");
+      const r = b ? b.getBoundingClientRect() : null;
+      if (b && !b.hidden && r.width > 0 && r.height > 0) b.click();
+      return 1;
+    })()`);
+    await sleep(400);
+    APPS_PROBE.clearedTiles = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
   },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
@@ -1037,27 +1112,43 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       // The row under the editor is replaced by the editor in the DOM, so the
       // three matches read as two `.list-row` plus one `.lr-edit`.
       const rows = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
-      const count = await evaluate(`(() => {
-        const el = document.querySelector(".sb-pane .list-count");
-        return el ? el.innerText.trim() : "";
-      })()`);
+      const count = FILTER_PROBE.matchCount;
       const edited = await evaluate(`!!document.querySelector(".sb-pane .lr-edit")`);
       // Three of nine carry notepad, six carry mspaint: the filter has to cut the
       // list to the three, and the count has to agree with it. The denominator is
       // whatever the profile holds — 9 here, more if the fixture shipped rows.
+      // Measured while the editor was still shut: the shot leaves on the empty
+      // state, so reading the DOM now would only say「0 行」and prove nothing.
       const m = /(\d+)\s*\/\s*(\d+)/.exec(count);
       const filtered =
-        FILTER_PROBE.before === 3 && rows === 2 && edited && m && m[1] === "3" && Number(m[2]) >= 9;
+        FILTER_PROBE.matched === 3 && m && m[1] === "3" && Number(m[2]) >= 9;
       // A row under the editor must not vanish when the query stops matching it:
       // every other row goes, the editor stays, and the empty note stays off.
       const kept =
         FILTER_PROBE.whileEditing === 0 &&
         FILTER_PROBE.editorWhileEditing === true &&
         FILTER_PROBE.emptyWhileEditing === false;
-      undoOk = filtered && kept ? 1 : 0;
+      // Zero hits has to hand back a way out: the button is in the empty state and
+      // pressing it restores the full list with the count gone.
+      const cleared =
+        FILTER_PROBE.emptyHasButton === true &&
+        FILTER_PROBE.clearedRows >= 9 &&
+        FILTER_PROBE.clearedCount === "";
+      undoOk = filtered && kept && cleared ? 1 : 0;
       if (!undoOk)
         console.log(
-          `   filter debug before=${FILTER_PROBE.before} rows=${rows} count="${count}" edited=${edited} whileEditing=${FILTER_PROBE.whileEditing} editor=${FILTER_PROBE.editorWhileEditing} empty=${FILTER_PROBE.emptyWhileEditing}`,
+          `   filter debug before=${FILTER_PROBE.before} rows=${rows} count="${count}" edited=${edited} whileEditing=${FILTER_PROBE.whileEditing} editor=${FILTER_PROBE.editorWhileEditing} empty=${FILTER_PROBE.emptyWhileEditing} btn=${FILTER_PROBE.emptyHasButton} clearedRows=${FILTER_PROBE.clearedRows} clearedCount="${FILTER_PROBE.clearedCount}"`,
+        );
+    }
+    if (label === "settings-apps-filter") {
+      const appsOk =
+        APPS_PROBE.tiles > 0 &&
+        APPS_PROBE.emptyHasButton === true &&
+        APPS_PROBE.clearedTiles === APPS_PROBE.tiles;
+      undoOk = appsOk ? 1 : 0;
+      if (!appsOk)
+        console.log(
+          `   apps filter debug tiles=${APPS_PROBE.tiles} btn=${APPS_PROBE.emptyHasButton} cleared=${APPS_PROBE.clearedTiles}`,
         );
     }
     if (label === "settings-undo") {
@@ -1107,7 +1198,11 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                 ? /外观/.test(s.pane ?? "")
                   ? 0
                   : 1
-                : label === "settings-scroll-kept"
+                : label === "settings-apps-filter"
+                  ? /应用/.test(s.pane ?? "")
+                    ? 0
+                    : 1
+                  : label === "settings-scroll-kept"
                   ? /外观/.test(s.pane ?? "")
                     ? 0
                     : 1

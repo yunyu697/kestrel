@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm as confirmDialog, message, open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import { Icon } from "../shared/icons";
@@ -2361,6 +2361,18 @@ function FavoritesPane({
   const fixed = s.favorites.filter((f) => f.pinned);
   const custom = s.favorites.filter((f) => !f.pinned);
 
+  // Same local filter as the command and engine lists: display only, stored
+  // order untouched. Pinned rows are left out of it on purpose — they are the
+  // permanent reference at the top of the page, not a list to search.
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const shownCustom = custom.filter((f) => {
+    if (!needle) return true;
+    const hay = `${f.name} ${f.path}`.toLowerCase();
+    return needle.split(/\s+/).every((tok) => hay.includes(tok));
+  });
+  const showFilter = custom.length >= 8;
+
   const row = (f: Favorite) => (
     <div className="list-row" key={f.id} data-disabled={!f.enabled}>
       <div className="lr-icon">
@@ -2417,15 +2429,85 @@ function FavoritesPane({
       </Section>
 
       <Section title={t("自定义收藏")}>
+        {showFilter && (
+          <div className="list-toolbar">
+            <ListFilter
+              value={query}
+              onChange={setQuery}
+              placeholder={t("筛选收藏")}
+              count={
+                needle
+                  ? t("显示 {n} / {total} 条", { n: shownCustom.length, total: custom.length })
+                  : undefined
+              }
+            />
+          </div>
+        )}
         <div className="list">
           {custom.length === 0 && <div className="lr-empty">{t("暂无收藏，点击下方添加。")}</div>}
-          {custom.map(row)}
+          {custom.length > 0 && shownCustom.length === 0 && (
+            <FilterEmpty text={t("没有匹配的收藏。")} onClear={() => setQuery("")} />
+          )}
+          {shownCustom.map(row)}
         </div>
         <button className="btn" style={{ marginTop: 12 }} onClick={add}>
           <Icon name="plus" size={15} />{t("添加收藏")}
         </button>
       </Section>
     </>
+  );
+}
+
+/**
+ * One filter field for every list on this page. Commands, engines, apps and
+ * favourites each grew one of these separately, with slightly different
+ * counting and Escape handling; the pieces are identical, so they live here
+ * once. The caller supplies the row wrapper (`list-toolbar`) because the apps
+ * page puts its rescan button in the same row.
+ */
+function ListFilter({
+  value,
+  onChange,
+  placeholder,
+  count,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  count?: ReactNode;
+}) {
+  return (
+    <>
+      <input
+        type="search"
+        className="input apps-filter"
+        value={value}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onChange("");
+        }}
+      />
+      {count && <span className="list-count">{count}</span>}
+    </>
+  );
+}
+
+/**
+ * Zero hits used to be a dead end: the list said「没有匹配…」and the only way
+ * back was to clear the field by hand. The way out belongs in the empty state,
+ * next to the sentence that explains it.
+ */
+function FilterEmpty({ text, onClear }: { text: string; onClear: () => void }) {
+  return (
+    <div className="lr-empty">
+      <span>{text}</span>
+      <button className="btn" data-size="sm" onClick={onClear}>
+        <Icon name="close" size={13} />
+        {t("清除过滤")}
+      </button>
+    </div>
   );
 }
 
@@ -2499,22 +2581,16 @@ function WebPane({
       <Section title={t("引擎列表")}>
         {showFilter && (
           <div className="list-toolbar">
-            <input
-              type="search"
-              className="input apps-filter"
+            <ListFilter
               value={query}
+              onChange={setQuery}
               placeholder={t("筛选引擎")}
-              aria-label={t("筛选引擎")}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setQuery("");
-              }}
+              count={
+                needle
+                  ? t("显示 {n} / {total} 条", { n: rows.length, total: s.webEngines.length })
+                  : undefined
+              }
             />
-            {needle && (
-              <span className="list-count">
-                {t("显示 {n} / {total} 条", { n: rows.length, total: s.webEngines.length })}
-              </span>
-            )}
           </div>
         )}
         <div className="list">
@@ -2564,7 +2640,7 @@ function WebPane({
             </div>
           ))}
           {s.webEngines.length > 0 && rows.length === 0 && !edit?.isNew && (
-            <div className="lr-empty">{t("没有匹配的引擎。")}</div>
+            <FilterEmpty text={t("没有匹配的引擎。")} onClear={() => setQuery("")} />
           )}
         </div>
         {edit?.isNew && (
@@ -2758,22 +2834,19 @@ function CommandsPane({
       <Section title={t("命令列表")}>
         {showFilter && (
           <div className="list-toolbar">
-            <input
-              type="search"
-              className="input apps-filter"
+            <ListFilter
               value={query}
+              onChange={setQuery}
               placeholder={t("筛选命令")}
-              aria-label={t("筛选命令")}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setQuery("");
-              }}
+              count={
+                needle
+                  ? t("显示 {n} / {total} 条", {
+                      n: rows.length,
+                      total: s.customCommands.length,
+                    })
+                  : undefined
+              }
             />
-            {needle && (
-              <span className="list-count">
-                {t("显示 {n} / {total} 条", { n: rows.length, total: s.customCommands.length })}
-              </span>
-            )}
           </div>
         )}
         <div className="list">
@@ -2841,7 +2914,7 @@ function CommandsPane({
             <div className="lr-empty">{t("暂无自定义命令。")}</div>
           )}
           {s.customCommands.length > 0 && rows.length === 0 && !edit?.isNew && (
-            <div className="lr-empty">{t("没有匹配的命令。")}</div>
+            <FilterEmpty text={t("没有匹配的命令。")} onClear={() => setQuery("")} />
           )}
           {edit?.isNew && (
             <CommandEditor
@@ -3100,7 +3173,10 @@ function AppsPane({
       <h1>{t("应用")}</h1>
       <p className="pane-sub">{t("Kestrel 索引到的可搜索程序（来自开始菜单与桌面）。")}</p>
       <Section title={t("已索引应用")}>
-        <div style={{ display: "flex", gap: 8, marginBottom: 12, alignItems: "center" }}>
+        {/* 237 tiles is a wall; without a filter the only way to find one was
+            to scroll the whole grid. Type=search also gives the native clear
+            button, so the field needs no extra control of its own. */}
+        <div className="list-toolbar">
           <button
             className="btn"
             data-variant="primary"
@@ -3113,24 +3189,16 @@ function AppsPane({
             }}
           >
             <Icon name="refresh" size={15} className={loading ? "spin" : ""} />{t("重新扫描")}</button>
-          {/* 237 tiles is a wall; without a filter the only way to find one was
-              to scroll the whole grid. Type=search also gives the native clear
-              button, so the field needs no extra control of its own. */}
-          <input
-            type="search"
-            className="input apps-filter"
+          <ListFilter
             value={appQuery}
+            onChange={setAppQuery}
             placeholder={t("筛选应用")}
-            onChange={(e) => setAppQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setAppQuery("");
-            }}
+            count={
+              appQuery.trim()
+                ? t("{a} / {b} 个应用", { a: shown.length, b: apps.length })
+                : t("{n} 个应用", { n: apps.length })
+            }
           />
-          <span style={{ color: "var(--text-3)", fontSize: 13, alignSelf: "center" }}>
-            {appQuery.trim()
-              ? t("{a} / {b} 个应用", { a: shown.length, b: apps.length })
-              : t("{n} 个应用", { n: apps.length })}
-          </span>
         </div>
         <div className="apps-grid">
           {shown.map((a) => {
@@ -3154,7 +3222,7 @@ function AppsPane({
             );
           })}
           {shown.length === 0 && apps.length > 0 && (
-            <div className="lr-empty">{t("没有匹配的应用。")}</div>
+            <FilterEmpty text={t("没有匹配的应用。")} onClear={() => setAppQuery("")} />
           )}
           {apps.length === 0 && <div className="lr-empty">{t("尚未扫描到应用。")}</div>}
         </div>
