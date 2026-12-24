@@ -659,6 +659,10 @@ const clickEditorSave = async () => {
 };
 
 const NEW_CMD_TARGET = "C:\\Windows\\System32\\notepad.exe";
+// Long enough to want two lines inside a 352px pane's text column (~264px): the
+// subtitle reading needs a subject that cannot fit, or it passes on nothing.
+const LONG_CMD_TARGET =
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe --incognito --profile-directory=Default";
 
 // Read from the page inside a state, asserted after the shot: how far 外观 was
 // scrolled away, and where 索引 (never scrolled by anyone) opened.
@@ -1624,6 +1628,16 @@ const SETTINGS_STATES = {
       await clickEditorSave();
       await sleep(320);
     }
+    // A fourth row built the way a real one is: a deep install path with its own
+    // switches. The three above end in `C:\Windows\System32\notepad.exe`, which
+    // fits even a 352px pane, so the subtitle reading had nothing to fail on and
+    // stayed green with the fix removed (the same false green the title column
+    // had before 1.7.26).
+    await clickAddCommand();
+    await fillEditorValue("名称", "浏览器无痕");
+    await fillEditorValue("目标", LONG_CMD_TARGET);
+    await clickEditorSave();
+    await sleep(320);
     const names = JSON.parse(
       await evaluate(`JSON.stringify([...document.querySelectorAll(".sb-nav-item")].map((el) => el.textContent.trim()))`),
     );
@@ -1675,6 +1689,7 @@ const SETTINGS_STATES = {
           let lrMinBody = null;
           let lrMinBodyAct = null;
           let lrTitleClip = 0;
+          let lrSubClip = 0;
           let lrActionsBelow = 0;
           for (const row of lrRows) {
             const body = row.querySelector(".lr-body");
@@ -1686,6 +1701,14 @@ const SETTINGS_STATES = {
             }
             for (const t of row.querySelectorAll(".lr-title")) {
               if (t.scrollWidth > t.clientWidth + 1) lrTitleClip++;
+            }
+            // The subtitle is where the row says which one it is — a path, a URL,
+            // a command target. A single ellipsised line at a narrow pane cut all
+            // three mid-path, so the reading is whether the box still scrolls
+            // sideways (content lost off the right edge) rather than how tall it
+            // grew: two wrapped lines are the fix, a horizontal cut is the defect.
+            for (const s2 of row.querySelectorAll(".lr-sub")) {
+              if (s2.scrollWidth > s2.clientWidth + 1) lrSubClip++;
             }
             if (body && act) {
               const bb = body.getBoundingClientRect();
@@ -1719,7 +1742,7 @@ const SETTINGS_STATES = {
             if ((compactWide || (compactNarrow && w >= 400)) && !same && !compactOff) compactOff = label.trim().slice(0, 14);
             if (cluster && same && !clusterInline) clusterInline = label.trim().slice(0, 14);
           }
-          const lr = { lrRows: lrRows.length, lrMinBody, lrMinBodyAct, lrTitleClip, lrActionsBelow };
+          const lr = { lrRows: lrRows.length, lrMinBody, lrMinBodyAct, lrTitleClip, lrSubClip, lrActionsBelow };
           out.push({
             w,
             paneW: Math.round(pr.width),
@@ -1748,6 +1771,7 @@ const SETTINGS_STATES = {
         // same reading has to keep from drifting.
         const lrBad =
           s.lrTitleClip > 0 ||
+          (s.w <= 390 && s.lrSubClip > 0) ||
           (s.lrMinBodyAct !== null && s.lrMinBodyAct < (s.w <= 390 ? 240 : 150)) ||
           (s.lrMinBody !== null && s.lrMinBody < 150) ||
           (s.w > 390 && s.lrActionsBelow === 1);
@@ -1860,8 +1884,14 @@ for (const [w, h] of VIEWPORTS) {
             : 1;
     const clipBroken =
       label !== "clipboard" && label !== "windows" ? 0 : clipGeom && clipFade && clipHints ? 0 : 1;
-    if (over > 0 || keysOver > 0 || squeezed > 0 || updBroken > 0 || clipBroken > 0) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed, update: updBroken, clip: clipBroken } });
+    // The installed-app panel owns PageUp/PageDown and Home/End, and 1.6.8 said
+    // so only in the panel head. A narrow window dropped the cluster whole, so
+    // the keys a 200-row list most needs were advertised exactly where the list
+    // is longest and the head shortest. Present at every width, and never past
+    // the head's own right edge.
+    const appsKeys = label !== "apps" ? 0 : !measure.headKeys || measure.headKeys.over > 0 ? 1 : 0;
+    if (over > 0 || keysOver > 0 || squeezed > 0 || updBroken > 0 || clipBroken > 0 || appsKeys > 0) bad++;
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { foot: over, headKeys: keysOver, endClear: squeezed, update: updBroken, clip: clipBroken, appsKeys } });
     if (ZOOM && measure.foot) {
       // Chips and hint text are 10-12px; at the card's own scale a clipped glyph
       // is invisible, so the footer also gets a 3x clip for close inspection.
@@ -2374,6 +2404,7 @@ for (const r of report) {
   }
   if (r.measure.clip) console.log(`   clip items=${r.measure.clip.count} sel=${r.measure.clip.sel} scrollTop=${r.measure.clip.scrollTop} fullyVisible=${r.measure.clip.fully} broken=${r.overflow.clip}`);
   if (r.measure.headKeys) console.log(`   headKeys "${r.measure.headKeys.t}" ${r.measure.headKeys.x}..${r.measure.headKeys.r} over=${r.overflow.headKeys}`);
+  if (r.overflow.appsKeys) console.log(`   apps head keys broken=${r.overflow.appsKeys} (absent or past the head edge)`);
   if (r.measure.update?.panel) {
     const u = r.measure.update;
     console.log(

@@ -2077,13 +2077,20 @@ export default function Launcher() {
                     nowhere. The panel head is where a panel's own keys belong —
                     it has the empty right half for them — and the footer's hint
                     row has no room for two more pairs without pushing the count
-                    and the 返回搜索 button out of the card. Dropped entirely on
-                    narrow windows, where the head itself is short of space. */}
-                {!narrow && !query.trim() && (
+                    and the 返回搜索 button out of the card. Narrow windows used
+                    to drop the whole cluster, which hid the paging keys exactly
+                    where the list is longest: they now keep the two chips that
+                    page a 200-row list and lose only the words. */}
+                {!query.trim() && (
                   <span className="keys">
-                    <kbd>PgUp</kbd><kbd>PgDn</kbd>{t("翻屏")}
-                    <span className="keys-sep" />
-                    <kbd>Home</kbd><kbd>End</kbd>{t("首尾")}
+                    <kbd>PgUp</kbd><kbd>PgDn</kbd>
+                    {!narrow && (
+                      <>
+                        {t("翻屏")}
+                        <span className="keys-sep" />
+                        <kbd>Home</kbd><kbd>End</kbd>{t("首尾")}
+                      </>
+                    )}
                   </span>
                 )}
               </div>

@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.28",
+    date: "2026-12-24",
+    title: {
+      zh: "窄窗口里路径与翻页键位都不再消失",
+      en: "In a narrow window the path and the paging keys both stay",
+      ja: "狭いウィンドウでもパスとページ送りキーが消えません",
+      es: "En una ventana estrecha la ruta y las teclas de página se quedan",
+      "zh-TW": "窄視窗裡路徑與翻頁鍵位都不再消失",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "列表行副标题在窄分栏折成两行，收藏夹路径与引擎地址保留结尾",
+          en: "A row's subtitle wraps to two lines in a narrow lane, so a favorite's path and an engine's address keep their tail",
+          ja: "狭い欄では行の副題が二行に折り返し、お気に入りのパスや検索エンジンのアドレスの末尾が残ります",
+          es: "En una columna estrecha el subtítulo de la fila pasa a dos líneas, y la ruta del favorito y la dirección del motor conservan su final",
+          "zh-TW": "列表列副標題在窄分欄折成兩行，收藏夾路徑與引擎網址保留結尾",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "全部应用面板头在窄窗口保留翻页键位提示，不再整块消失",
+          en: "The installed-app panel head keeps its paging keys in a narrow window instead of dropping the whole cluster",
+          ja: "狭いウィンドウでも「すべてのアプリ」の見出しにページ送りキーの表示が残ります",
+          es: "La cabecera del panel de todas las aplicaciones conserva las teclas de página en una ventana estrecha",
+          "zh-TW": "「全部應用」面板標題在窄視窗保留翻頁鍵位提示，不再整塊消失",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.27",
     date: "2026-12-24",
     title: {

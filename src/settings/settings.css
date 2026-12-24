@@ -934,6 +934,18 @@ textarea.input {
     flex: 1 1 100%;
     justify-content: flex-end;
   }
+  /* The subtitle carries the thing that identifies the row — a favorite's path,
+     an engine's URL, a command's target. One ellipsised line at a 352px pane cut
+     every one of them in the middle of the path and kept the part that tells two
+     rows apart (the file name, the host) on the wrong side of the cut. Two
+     wrapped lines, any break allowed, and the tail survives. */
+  .list-row .lr-sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }
 .lr-empty {
   padding: 22px;
