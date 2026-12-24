@@ -546,6 +546,49 @@ textarea.input {
   letter-spacing: -0.01em;
 }
 
+/* A row is label left / control right for as long as the pane can pay for both.
+   Below that it could not: `.row-main` carried `min-width: 0`, so the flex row
+   answered by squeezing the label to a 14px column — one CJK character per line,
+   a 200px tall row — while the control still ran past the card's right edge
+   (measured at the language row: 5px over on a 398px row, 43 at 358, 83 at 318).
+   The label keeps a floor and the control drops to the next line when the two no
+   longer fit, which is what wrapping is for; nothing moves at widths where both
+   already fit. */
+.row {
+  flex-wrap: wrap;
+}
+.row .row-main {
+  min-width: 168px;
+}
+
+/* Under a 470px pane a cluster control cannot share a line at all: the label
+   takes the first line whole and the control the second, spreading there instead
+   of overflowing — five languages become two even rows of chips across the card,
+   the preset cluster stops at the card edge rather than its own 460px cap. */
+@container pane (max-width: 470px) {
+  .row {
+    align-items: flex-start;
+  }
+  .row .row-main {
+    flex: 1 1 100%;
+  }
+  .row .row-ctl {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+  .row .row-ctl > .seg {
+    width: 100%;
+  }
+  .row .row-ctl > .seg button {
+    flex: 1 1 auto;
+  }
+  .row .row-ctl > .hk-presets {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+}
+
 /* exclusion groups: one card per category, collapsed until opened.
    Values here are the Apple HIG set; every other skin restates its own
    numbers in styles.css — never inherit this block into another skin. */

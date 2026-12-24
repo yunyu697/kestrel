@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.25",
+    date: "2026-12-24",
+    title: {
+      zh: "窄分栏里标签不再被压成一字一列",
+      en: "A label never collapses into a one-character column",
+      ja: "狭い欄でもラベルが一字ずつ縦積みになりません",
+      es: "La etiqueta no se convierte en una columna de un carácter",
+      "zh-TW": "窄分欄裡標籤不再被壓成一字一列",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "分栏变窄时标签保留可读宽度，控件换到下一行，不再越出卡片",
+          en: "When the lane narrows the label keeps a readable width, and the control takes the next line instead of crossing the card",
+          ja: "欄が狭くなるとラベルは読める幅を保ち、操作子は次の行に回ってカードからはみ出しません",
+          es: "Al estrecharse la columna la etiqueta conserva un ancho legible, y el control pasa a la línea siguiente en vez de salir de la tarjeta",
+          "zh-TW": "分欄變窄時標籤保留可讀寬度，控制項換到下一行，不再越出卡片",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.24",
     date: "2026-12-24",
     title: {

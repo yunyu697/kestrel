@@ -772,6 +772,14 @@ const APPS_WALL_PROBE = {
   n340: { paneW: 0, over: 999, label: "", count: "", jumpIn: false },
 };
 
+// Rows are label left / control right. The panes this walks are the ones the real
+// windows hand out: 458 (a 660-wide window), 400 and 352 (the smallest window).
+// What went wrong at all three: `.row-main` carried `min-width: 0`, so a flex row
+// that ran out of lane answered by squeezing the label into a 14px column — one
+// CJK character per line, a 200px tall row — while the control still crossed the
+// card's right edge (5px at a 398px row, 43 at 358, 83 at 318).
+const ROWS_PROBE = { panes: 0, worst: [] };
+
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
   await evaluate(`(() => {
@@ -1599,6 +1607,84 @@ const SETTINGS_STATES = {
     await evaluate(`(() => { const sc = document.querySelector(".sb-content"); if (sc) sc.scrollTop = 0; return 1; })()`);
     await sleep(260);
   },
+  // Every page, every row, at the three pane widths the real windows hand out.
+  // A shot per page cannot catch this family: the label collapse is a width
+  // coincidence (it starts where the lane stops paying for label + control), so
+  // the lanes are asked for directly and the geometry is read at each.
+  "settings-rows-narrow": async () => {
+    const names = JSON.parse(
+      await evaluate(`JSON.stringify([...document.querySelectorAll(".sb-nav-item")].map((el) => el.textContent.trim()))`),
+    );
+    const worst = [];
+    for (const name of names) {
+      await clickNav(name);
+      await sleep(240);
+      const res = await evaluate(`(() => {
+        const pane = document.querySelector(".sb-pane");
+        if (!pane) return "{}";
+        const prev = pane.style.width;
+        const out = [];
+        for (const w of [458, 400, 352]) {
+          pane.style.width = w + "px";
+          const pr = pane.getBoundingClientRect();
+          const rows = [...pane.querySelectorAll(".row")];
+          let minLabel = null;
+          let over = 0;
+          let overPane = 0;
+          let worstRow = "";
+          for (const row of rows) {
+            const main = row.querySelector(".row-main");
+            const ctl = row.querySelector(".row-ctl");
+            const rr = row.getBoundingClientRect();
+            if (main) {
+              const m = Math.round(main.getBoundingClientRect().width);
+              if (minLabel === null || m < minLabel) minLabel = m;
+            }
+            if (ctl) {
+              const o = Math.round(ctl.getBoundingClientRect().right - rr.right);
+              if (o > over) {
+                over = o;
+                worstRow = (ctl.textContent || "").trim().slice(0, 18);
+              }
+            }
+            // The card's own edge, which is the one a person sees: a control can
+            // sit inside its row and still be painted past the pane.
+            for (const el of row.querySelectorAll(".row-ctl *")) {
+              const o = Math.round(el.getBoundingClientRect().right - pr.right);
+              if (o > overPane) {
+                overPane = o;
+                worstRow = (el.textContent || "").trim().slice(0, 18);
+              }
+            }
+          }
+          out.push({
+            w,
+            paneW: Math.round(pr.width),
+            rows: rows.length,
+            minLabel,
+            over,
+            overPane,
+            worstRow,
+            scrollOver: pane.scrollWidth - pane.clientWidth,
+          });
+        }
+        pane.style.width = prev;
+        return JSON.stringify(out);
+      })()`);
+      for (const s of JSON.parse(res || "[]")) {
+        // 96 is not the floor the stylesheet keeps (it keeps 168); this is the
+        // reading below which a label is no longer a label, so the gate fires on
+        // the family rather than on our own number.
+        if ((s.minLabel !== null && s.minLabel < 96) || s.over > 1 || s.overPane > 1 || s.scrollOver > 1) {
+          worst.push({ pane: name, ...s });
+        }
+      }
+    }
+    await clickNav("常规");
+    await sleep(240);
+    ROWS_PROBE.panes = names.length;
+    ROWS_PROBE.worst = worst;
+  },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
   // gone with the strip naming it — the sonner-style toast that used to say
@@ -1727,6 +1813,18 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
     const r = measure.rail;
     const footText = (measure.foot?.kids ?? []).map((k) => k.t).join(" ");
     let undoOk = 1;
+    let rowsOk = 1;
+    if (label === "settings-rows-narrow") {
+      const worst = ROWS_PROBE.worst ?? [];
+      rowsOk = ROWS_PROBE.panes === 14 && worst.length === 0 ? 1 : 0;
+      if (!rowsOk) {
+        console.log(`   rows debug panes=${ROWS_PROBE.panes} bad=${worst.length}`);
+        for (const x of worst.slice(0, 8))
+          console.log(
+            `     ${x.pane} paneW=${x.paneW} minLabel=${x.minLabel} over=${x.over} overPane=${x.overPane} scrollOver=${x.scrollOver} "${x.worstRow}"`,
+          );
+      }
+    }
     if (label === "settings-command-new") {
       // The editor has to be the only thing that appeared: no row joined the
       // list, 保存 is shut, and the reason stands beside it.
@@ -2138,7 +2236,12 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                   ? /应用/.test(s.pane ?? "")
                     ? 0
                     : 1
-                  : label === "settings-scroll-kept"
+                  : label === "settings-rows-narrow"
+                    // The walk ends back on 常规, the page the shot shows.
+                    ? /常规/.test(s.pane ?? "")
+                      ? 0
+                      : 1
+                    : label === "settings-scroll-kept"
                   ? /外观/.test(s.pane ?? "")
                     ? 0
                     : 1
@@ -2160,9 +2263,9 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             ? 1
             : 0
           : 1;
-    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) || (undoOk ? 0 : 1) ? 1 : 0;
+    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) || (undoOk ? 0 : 1) || (rowsOk ? 0 : 1) ? 1 : 0;
     if (broken) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1, undo: undoOk } });
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1, undo: undoOk, rows: rowsOk } });
   }
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 }
@@ -2202,7 +2305,7 @@ for (const r of report) {
         `   rail rows=${rail.items} over=${rail.over} edge=${rail.edgeTop ? "top" : ""}${rail.edgeBottom ? "+bottom" : ""} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
       );
     }
-    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo}`);
+    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo} rows=${r.overflow.rows}`);
   }
 }
 console.log(`\nwritten ${OUT}`);
