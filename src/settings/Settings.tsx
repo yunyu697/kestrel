@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm as confirmDialog, message, open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import { Icon } from "../shared/icons";
@@ -117,6 +117,11 @@ const NAV: { group: string; items: { id: string; label: string; icon: string }[]
     ],
   },
 ];
+
+/**
+ * Every page id in rail order — the scan walks these.
+ */
+const NAV_IDS: string[] = NAV.flatMap((g) => g.items.map((it) => it.id));
 
 function applyTheme(s: Settings) {
   // Language first: every label is translated while rendering.
@@ -275,6 +280,87 @@ export default function Settings() {
   // Re-render every label when the language changes.
   const lang = useLang();
   void lang;
+
+  // ---- settings search -----------------------------------------------------
+  // 14 pages, ~150 rows, no way to look for one. The index is read off the DOM
+  // page by page rather than typed out a second time: a hand-kept list drifts
+  // the moment a row is renamed, and a hit that points at a row that no longer
+  // has that name is worse than no search at all. The walk costs ~40 ms a page
+  // and happens once per window, behind a "searching" line, then it is cached.
+  const [sq, setSq] = useState("");
+  const [rowIndex, setRowIndex] = useState<Record<string, string[]>>({});
+  const [scan, setScan] = useState<{ page: string; done: number; total: number } | null>(null);
+  const idxRef = useRef<Record<string, string[]>>({});
+  const scanning = useRef(false);
+  const scanAll = useCallback(async () => {
+    if (scanning.current) return;
+    const todo = NAV_IDS.filter((id) => !idxRef.current[id]);
+    if (!todo.length) {
+      setRowIndex({ ...idxRef.current });
+      return;
+    }
+    scanning.current = true;
+    const back = active;
+    for (let i = 0; i < todo.length; i++) {
+      const id = todo[i];
+      setScan({ page: id, done: i, total: todo.length });
+      setActive(id);
+      // Two frames: the pane has to be mounted *and* laid out before its rows
+      // exist to be read.
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      const labels = Array.from(contentRef.current?.querySelectorAll<HTMLElement>(".row-label") ?? [])
+        .map((el) => (el.textContent ?? "").trim())
+        .filter(Boolean);
+      idxRef.current[id] = labels;
+    }
+    scanning.current = false;
+    setScan(null);
+    setRowIndex({ ...idxRef.current });
+    setActive(back);
+  }, [active]);
+
+  // Start on the first keystroke, not on page load: someone who never searches
+  // this window pays nothing for it.
+  useEffect(() => {
+    if (!sq.trim() || Object.keys(rowIndex).length === NAV_IDS.length) return;
+    const id = window.setTimeout(() => void scanAll(), 180);
+    return () => window.clearTimeout(id);
+  }, [sq, rowIndex, scanAll]);
+
+  // Before the walk has finished the index knows nothing, and the popup used to
+  // say 没有匹配的设置 during the debounce and the first pages — a false answer
+  // to a question it had not asked yet.
+  const warming = !scan && Object.keys(rowIndex).length < NAV_IDS.length;
+  const hits = useMemo(() => {    const q = sq.trim().toLowerCase();
+    if (!q) return [] as { id: string; page: string; label?: string }[];
+    const out: { id: string; page: string; label?: string }[] = [];
+    for (const g of NAV) {
+      for (const it of g.items) {
+        const page = t(it.label);
+        if (page.toLowerCase().includes(q)) out.push({ id: it.id, page });
+        for (const label of rowIndex[it.id] ?? []) {
+          if (label.toLowerCase().includes(q)) out.push({ id: it.id, page, label });
+        }
+      }
+    }
+    return out.slice(0, 24);
+  }, [sq, rowIndex, lang]);
+
+  // Land on the row, not just the page: the page has a dozen of them and the
+  // one that matched is the reason the search was run.
+  const jumpTo = useCallback((h: { id: string; label?: string }) => {
+    setSq("");
+    setActive(h.id);
+    if (!h.label) return;
+    window.setTimeout(() => {
+      const rows = Array.from(contentRef.current?.querySelectorAll<HTMLElement>(".row") ?? []);
+      const el = rows.find((r) => (r.querySelector(".row-label")?.textContent ?? "").trim() === h.label);
+      if (!el) return;
+      el.scrollIntoView({ block: "center" });
+      el.setAttribute("data-flash", "true");
+      window.setTimeout(() => el.removeAttribute("data-flash"), 1600);
+    }, 90);
+  }, []);
 
   const load = useCallback(async () => {
     const s = await api.getSettings();
@@ -483,13 +569,65 @@ export default function Settings() {
           <span>{t("Kestrel 隼")}</span>
         </div>
         <div className="spacer" />
+        {/* Search sits in the title bar because it is the only strip that is on
+            screen in every skin and every scroll position: the rail is already
+            14 rows tall and the crumb does not exist in Apple or Material. */}
+        <div className="tb-search" data-open={sq.trim() ? "true" : undefined}>
+          <Icon name="search" size={13} />
+          <input
+            className="tb-q"
+            value={sq}
+            placeholder={t("搜索设置")}
+            aria-label={t("搜索设置")}
+            spellCheck={false}
+            onChange={(e) => setSq(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setSq("");
+              } else if (e.key === "Enter" && hits[0]) {
+                e.preventDefault();
+                jumpTo(hits[0]);
+              }
+            }}
+          />
+          {sq && (
+            <button type="button" className="tb-x" aria-label={t("清除")} onClick={() => setSq("")}>
+              <Icon name="close" size={11} />
+            </button>
+          )}
+          {sq.trim() && (
+            <div className="tb-pop" role="listbox" aria-label={t("搜索结果")}>
+              {(scan || warming) && (
+                <div className="ss-note">
+                  {t("正在搜索全部设置…")}
+                  {scan && <span className="ss-prog">{Math.round((scan.done / scan.total) * 100)}%</span>}
+                </div>
+              )}
+              {!scan && !warming && !hits.length && <div className="ss-note">{t("没有匹配的设置")}</div>}
+              {hits.map((h) => (
+                <button
+                  key={`${h.id}:${h.label ?? ""}`}
+                  type="button"
+                  className="ss-hit"
+                  role="option"
+                  aria-selected={false}
+                  onClick={() => jumpTo(h)}
+                >
+                  <span className="ss-page">{h.page}</span>
+                  {h.label ? <span className="ss-label">{h.label}</span> : <span className="ss-label ss-all">{t("整页")}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="title-name">{t("设置")}</div>
         <button className="win-ctl" title={t("关闭")} tabIndex={-1} data-close onClick={() => getCurrentWindow().hide()}>
           <Icon name="close" size={16} />
         </button>
       </div>
 
-      <div className="sb-body">
+      <div className="sb-body" data-scanning={scan ? "true" : undefined}>
         <nav
           className="sb-side"
           role="tablist"
@@ -691,6 +829,15 @@ const WINDOW_DEFAULTS = {
  * A switch. `disabled` keeps the stored value visible while the master switch
  * that owns it is off — the control must not look operable then (K-08).
  */
+/**
+ * The label id of the row a control sits in, so a switch can borrow its name.
+ *
+ * The switch itself is an empty 44×24 pill: read aloud it was "button" and
+ * nothing more — `aria-pressed` says what state it is in, never which setting
+ * it belongs to. The row knows the label, so it hands the id down.
+ */
+const RowLabelId = createContext<string | null>(null);
+
 function Toggle({
   on,
   onChange,
@@ -700,12 +847,16 @@ function Toggle({
   onChange: (v: boolean) => void;
   disabled?: boolean;
 }) {
+  const labelId = useContext(RowLabelId);
   return (
     <button
       className="switch"
       data-on={on}
       disabled={disabled}
-      aria-pressed={on}
+      role="switch"
+      aria-checked={on}
+      aria-labelledby={labelId ?? undefined}
+      aria-label={labelId ? undefined : t("开关")}
       title={disabled ? t("上级开关已关闭") : undefined}
       onClick={() => {
         if (disabled) return;
@@ -732,18 +883,35 @@ function Row({
   tone?: "warn";
   children?: React.ReactNode;
 }) {
+  const labelId = useId();
+  // The label column is the biggest target in the row and clicking it did
+  // nothing: only the 44 px switch answered. A row whose control is a single
+  // switch now toggles from its text too. Rows with a narrower, multi-part
+  // control are left alone — clicking a label beside a segmented row has no one
+  // obvious meaning. Double-click still resets, so the two clicks it spends
+  // cancel out.
+  const onMainClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const tgt = e.target as HTMLElement;
+    if (tgt.closest("button, a, input, select, textarea, label")) return;
+    const ctl = (e.currentTarget.parentElement?.querySelector(".row-ctl") ?? null) as HTMLElement | null;
+    const only = ctl && ctl.children.length === 1 ? (ctl.firstElementChild as HTMLElement) : null;
+    if (only && only.classList.contains("switch") && !only.hasAttribute("disabled")) only.click();
+  };
   return (
     <div className="row" data-tone={tone}>
       <div
         className="row-main"
         data-resettable={onReset ? "true" : undefined}
         data-hint={onReset ? t("双击恢复默认") : undefined}
+        onClick={onMainClick}
         onDoubleClick={onReset}
       >
-        <div className="row-label">{label}</div>
+        <div className="row-label" id={labelId}>{label}</div>
         {desc && <div className="row-desc">{desc}</div>}
       </div>
-      <div className="row-ctl">{children}</div>
+      <div className="row-ctl">
+        <RowLabelId.Provider value={labelId}>{children}</RowLabelId.Provider>
+      </div>
     </div>
   );
 }
@@ -1652,6 +1820,13 @@ const LAUNCHER_KEYS: { keys: string; desc: string; scope: string }[] = [
   { keys: "Ctrl + ,", desc: "打开设置", scope: "全局" },
   { keys: "Tab / M", desc: "窗口操作菜单 / 最小化选中窗口", scope: "窗口切换" },
   { keys: "→ / ←", desc: "进入子目录 / 返回上级", scope: "快速切换" },
+  // Three keys that worked and were printed nowhere: the clipboard panel's own
+  // foot names them, but the reference table is where a person looks when they
+  // want the whole set. Same for the app browser's paging keys.
+  { keys: "Enter", desc: "复制选中条目", scope: "剪贴板" },
+  { keys: "Del / P", desc: "删除选中条目 / 固定或取消固定", scope: "剪贴板" },
+  { keys: "PgUp / PgDn", desc: "整屏翻页", scope: "全部应用" },
+  { keys: "Home / End", desc: "跳到列表首尾", scope: "全部应用" },
   { keys: "Esc", desc: "清空查询，再次按下隐藏启动器", scope: "全局" },
 ];
 

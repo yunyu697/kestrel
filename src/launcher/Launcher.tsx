@@ -1907,10 +1907,16 @@ export default function Launcher() {
                         <div className="big">{t("没有匹配的结果")}</div>
                         <div className="small">
                           {t("试试更简短的关键词，或使用筛选语法：")}
+                          {/* `type:` / `size:` / `path:` have been in the parser
+                              all along (search.rs) and appeared in no hint at
+                              all, so the only way to find them was the parser. */}
                           <span className="examples">
                             <kbd>ext:pdf</kbd>
+                            <kbd>type:image</kbd>
+                            <kbd>size:&gt;10mb</kbd>
                             <kbd>dm:today</kbd>
                             <kbd>in:Documents</kbd>
+                            <kbd>path:src</kbd>
                           </span>
                         </div>
                       </>

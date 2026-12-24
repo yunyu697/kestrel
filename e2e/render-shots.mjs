@@ -806,6 +806,29 @@ const SETTINGS_STATES = {
   // to be on the rail already, otherwise ↑↓ do nothing and the rail is a tab
   // stop nobody reaches.
   "settings-open": async () => {},
+  // The search in the title bar: 14 pages, ~150 rows, and no way to look for
+  // one. A query has to walk the pages, come back with the row that carries the
+  // words, and land on it — the whole point is the row, not the page.
+  "settings-search": async () => {
+    await evaluate(`(() => {
+      const el = document.querySelector(".tb-q");
+      if (!el) return 0;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      setter.call(el, "双击");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      return 1;
+    })()`);
+    // The walk mounts all 14 pages on the first query, so poll rather than
+    // guess a delay.
+    for (let i = 0; i < 80; i++) {
+      const n = await evaluate(`document.querySelectorAll(".tb-pop .ss-hit").length`);
+      if (n > 0) break;
+      await sleep(120);
+    }
+    await sleep(260);
+    await evaluate(`(() => { document.querySelector(".tb-pop .ss-hit")?.click(); return 1; })()`);
+    await sleep(420);
+  },
   // Two presses of ↓ from the row the window opens on: 常规 → 外观 → 快捷键.
   // Before this release the same two presses did nothing at all, because focus
   // was still on <body>.
@@ -1928,6 +1951,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
     const footText = (measure.foot?.kids ?? []).map((k) => k.t).join(" ");
     let undoOk = 1;
     let rowsOk = 1;
+    let searchOk = 1;
     if (label === "settings-rows-narrow") {
       const worst = ROWS_PROBE.worst ?? [];
       rowsOk = ROWS_PROBE.panes === 14 && worst.length === 0 ? 1 : 0;
@@ -2317,11 +2341,31 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
           `   undo debug strip="${stripText}" rowsLeft=${rowsLeft} rowsBack=${rowsBack} stripGone=${stripGone}`,
         );
     }
+    if (label === "settings-search") {
+      // The row, not the page: the query named a row label on 快捷键, so the
+      // page has to open there, the row has to be marked, and the field has to
+      // be empty again (the query has done its job).
+      const landed = JSON.parse(
+        await evaluate(`JSON.stringify({
+          page: (document.querySelector(".sb-nav-item[data-active='true']")?.textContent ?? "").trim(),
+          flash: document.querySelectorAll('.row[data-flash="true"]').length,
+          q: document.querySelector(".tb-q")?.value ?? "x",
+          pop: document.querySelectorAll(".tb-pop").length,
+          hitLabel: (document.querySelector(".sb-pane .row[data-flash='true'] .row-label")?.textContent ?? "").trim()
+        })`),
+      );
+      searchOk = landed.page === "快捷键" && landed.flash === 1 && landed.hitLabel === "双击 Ctrl" && landed.q === "" && landed.pop === 0 ? 1 : 0;
+      if (!searchOk) console.log(`   search debug ${JSON.stringify(landed)}`);
+    }
     const pane =
       label === "settings-open" || label === "settings-keyboard"
         ? /常规|快捷键/.test(s.pane ?? "")
           ? 0
           : 1
+        : label === "settings-search"
+          ? /快捷键/.test(s.pane ?? "")
+            ? 0
+            : 1
         : label === "settings-index"
           ? /索引就绪/.test(s.text ?? "") && /674,279/.test(s.text ?? "")
             ? 0
@@ -2377,9 +2421,9 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             ? 1
             : 0
           : 1;
-    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) || (undoOk ? 0 : 1) || (rowsOk ? 0 : 1) ? 1 : 0;
+    const broken = pane || (railOk ? 0 : 1) || (fadeOk ? 0 : 1) || (focusOk ? 0 : 1) || (undoOk ? 0 : 1) || (rowsOk ? 0 : 1) || (searchOk ? 0 : 1) ? 1 : 0;
     if (broken) bad++;
-    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1, undo: undoOk, rows: rowsOk } });
+    report.push({ state: label, viewport: [w, h], measure, shot: { file, bytes: buf.length }, overflow: { settings: broken, pane, rail: railOk ? 0 : 1, fade: fadeOk ? 0 : 1, focus: focusOk ? 0 : 1, undo: undoOk, rows: rowsOk, search: searchOk } });
   }
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 }
@@ -2420,7 +2464,7 @@ for (const r of report) {
         `   rail rows=${rail.items} over=${rail.over} edge=${rail.edgeTop ? "top" : ""}${rail.edgeBottom ? "+bottom" : ""} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
       );
     }
-    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo} rows=${r.overflow.rows}`);
+    console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo} rows=${r.overflow.rows} search=${r.overflow.search}`);
   }
 }
 console.log(`\nwritten ${OUT}`);

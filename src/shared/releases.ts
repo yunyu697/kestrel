@@ -27,6 +27,68 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.29",
+    date: "2026-12-24",
+    title: {
+      zh: "设置页有了搜索，14 页里那一行一步就到",
+      en: "Settings has a search: the one row among 14 pages is one step away",
+      ja: "設定に検索が付き、14 ページのうちの一行へ一歩で届きます",
+      es: "Ajustes ya tiene búsqueda: la fila entre 14 páginas queda a un paso",
+      "zh-TW": "設定頁有了搜尋，14 頁裡那一行一步就到",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "标题栏新增设置搜索：输入关键词扫描全部 14 页，点结果直达并标出那一行",
+          en: "The title bar searches every setting: 14 pages are walked, and a hit opens its page with the row marked",
+          ja: "タイトルバーから全設定を検索：14 ページを走査し、結果を選ぶとその行を強調して開きます",
+          es: "La barra de título busca en todos los ajustes: recorre 14 páginas y abre la fila señalada",
+          "zh-TW": "標題列新增設定搜尋：輸入關鍵詞掃描全部 14 頁，點結果直達並標出那一行",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "开关改为标准 switch 语义，读屏能念出所属设置，点标签文字也能切换",
+          en: "Switches now carry switch semantics: screen readers name the setting, and the label toggles too",
+          ja: "スイッチを標準の switch セマンティクスに変更：読み上げが設定名を伝え、ラベルを押しても切り替わります",
+          es: "Los interruptores usan semántica switch: el lector anuncia el ajuste y la etiqueta también cambia el valor",
+          "zh-TW": "開關改為標準 switch 語意，讀屏能念出所屬設定，點標籤文字也能切換",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "常用预设改为等宽三列，第二行不再错位，最长的组合键不再被截断",
+          en: "Preset chords sit on an even three-column grid: the second line lines up and no chord is cut",
+          ja: "プリセットは等幅 3 列に：2 行目がそろい、長い組み合わせも切れません",
+          es: "Los atajos predefinidos van en tres columnas iguales: la segunda línea queda alineada y nada se corta",
+          "zh-TW": "常用預設改為等寬三欄，第二行不再錯位，最長的組合鍵不再被截斷",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快捷键表补上剪贴板的回车复制、Del 与 P，以及全部应用的翻页与首尾键",
+          en: "The shortcut table lists the clipboard keys (Enter, Del, P) and the app browser's paging keys",
+          ja: "ショートカット表にクリップボードの Enter・Del・P と、アプリ一覧のページ送りキーを追加",
+          es: "La tabla de atajos incluye las teclas del portapapeles (Enter, Del, P) y las de paginación",
+          "zh-TW": "快速鍵表補上剪貼簿的 Enter 複製、Del 與 P，以及全部應用的翻頁與首尾鍵",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "无结果提示补上 type:、size:、path: 三条早就支持却没示人的写法",
+          en: "The empty-state hint now shows type:, size: and path:, three filters that were supported but never printed",
+          ja: "該当なしのヒントに type:・size:・path: を追加：以前から使えるのに示されていませんでした",
+          es: "La ayuda sin resultados muestra type:, size: y path:, filtros que ya existían sin aparecer en pantalla",
+          "zh-TW": "無結果時的語法提示補上 type:、size:、path: 三條一直在用卻從沒示人的寫法",
+        },
+      },
+    ],
+  },  {
     version: "1.7.28",
     date: "2026-12-24",
     title: {

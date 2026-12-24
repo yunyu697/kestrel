@@ -110,6 +110,149 @@ body.win-settings {
   color: #fff;
 }
 
+/* ---- settings search -------------------------------------------------------
+   A 46 px title bar holds it: 26 px field, 6 px breathing room above and
+   below. It is the only strip present in all four styles, so the search does
+   not vanish when the crumb or the rail changes. */
+.tb-search {
+  -webkit-app-region: no-drag;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 210px;
+  min-width: 118px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--surface-2);
+  color: var(--text-3);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.tb-search:focus-within,
+.tb-search[data-open="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--bg);
+}
+.tb-q {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.tb-q::placeholder {
+  color: var(--text-3);
+}
+.tb-x {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--hover);
+  color: var(--text-2);
+}
+.tb-x:hover {
+  background: var(--active);
+  color: var(--text);
+}
+/* Positioned against the field, not against the pane: the title bar is above
+   the scrolling content, so nothing clips the list. */
+.tb-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -8px;
+  z-index: 40;
+  width: 320px;
+  max-height: min(420px, 62vh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+.ss-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+.ss-prog {
+  font-variant-numeric: tabular-nums;
+}
+.ss-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+.ss-hit:hover,
+.ss-hit:focus-visible {
+  background: var(--hover);
+}
+.ss-page {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs, var(--fs-sm));
+}
+.ss-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ss-all {
+  color: var(--text-3);
+}
+/* The landing mark. A search that opens a page and leaves the eye to find the
+   row has solved half the problem; the row states itself for a moment. */
+.row[data-flash="true"] {
+  animation: rowFlash 1.5s var(--ease) 1;
+}
+@keyframes rowFlash {
+  0%,
+  62% {
+    box-shadow: inset 3px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  100% {
+    box-shadow: inset 3px 0 0 transparent;
+    background: transparent;
+  }
+}
+/* The walk mounts each page in turn; hiding the pane keeps that out of sight
+   and leaves the rail and the title bar steady while it runs. */
+.sb-body[data-scanning="true"] .sb-pane {
+  visibility: hidden;
+}
+.sb-body[data-scanning="true"] .sb-nav-item {
+  transition: none;
+}
+
 /* ---- chrome variants ----
    The traffic lights, the centred title and the breadcrumb are only drawn by
    one or two styles each. They live in the DOM for every style so a switch
@@ -1490,13 +1633,24 @@ textarea.input {
 
 /* hotkey presets */
 .hk-presets {
-  display: flex;
-  flex-wrap: wrap;
+  /* Was five intrinsically sized chips right-aligned in a wrapping flex row:
+     at a 352 px pane that gave a first row starting at 0 and a second row
+     starting at 114, with five different chip widths above it. Equal tracks
+     put every chip on a column line and make the two rows read as one grid. */
+  display: grid;
+  /* 116 px is the widest chord (Ctrl+Alt+Space) plus its padding: five tracks
+     inside 460 px would have clipped it to "Ctrl+Alt+…", which is the same cut
+     the row was fixed for. Three aligned tracks per line instead. */
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
   gap: 6px;
-  justify-content: flex-end;
   max-width: 460px;
+  width: 100%;
 }
 .hk-preset {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-ctl);
