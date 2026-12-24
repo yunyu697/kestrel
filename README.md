@@ -121,6 +121,9 @@ npm run app:dev
 | `npm run build` | 仅构建前端（含类型检查） |
 | `node scripts/check-i18n.mjs` | 校验四语字典键完整性（含预设名称与对比度标签） |
 | `npm run test:palettes` | 断言所有配色预设在浅色 / 深色下的文字与按钮对比度达标 |
+| `npm run test:rust` | Rust 侧单元测试（`--lib`，当前 236 条全绿） |
+| `npm run lint:rust` | clippy 覆盖 lib 与全部测试目标，警告按错误处理 |
+| `npm run check:rust` | 上面两条一起跑，发版前过一次 |
 | `node scripts/make-icon.mjs` | 从 SVG 源重新生成全套程序图标与 README 预览图 |
 | `python scripts/make-portable.py --out dist-release` | 生成便携版 zip（版本号取自 `tauri.conf.json`） |
 
