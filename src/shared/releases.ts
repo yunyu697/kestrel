@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.21",
+    date: "2026-12-24",
+    title: {
+      zh: "筛选行问分栏宽度，不再问窗口宽度",
+      en: "The filter row asks its own lane, not the window",
+      ja: "絞り込み行は窓ではなく自分の列幅を見ます",
+      es: "La fila de filtros mira su columna, no la ventana",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "760 宽窗口侧栏展开后分栏只剩 440，筛选行按窗口算，溢出 15px",
+          en: "With the sidebar out a 760 window leaves a 440 lane, but the row sized itself by the window and ran 15px over",
+          ja: "サイドバー展開時の幅 760 では列が 440 しかなく、行は窓幅で判断して 15px あふれていました",
+          es: "Con la barra abierta, una ventana de 760 deja 440 de columna, pero la fila medía la ventana y sobraba 15px",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "520 宽窗口里「跳到字母」整块画到面板外，右侧被切掉 51px",
+          en: "At 520 wide the jump control was painted outside the board, 51px of it cut off",
+          ja: "幅 520 ではジャンプ操作が板の外へ描かれ、右側 51px が切れていました",
+          es: "A 520 de ancho el salto se dibujaba fuera del panel y perdía 51px por la derecha",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "断点改为量分栏：360 收起文案与计数，340 让输入框再收窄，仍不折行",
+          en: "Breakpoints now measure the lane: at 360 the label and count go, at 340 the field narrows, and the row stays one line",
+          ja: "分岐点は列幅を測ります。360 でラベルと件数を畳み、340 で入力欄が縮み、1 行のままです",
+          es: "Los cortes miden la columna: a 360 se van la etiqueta y el recuento, a 340 el campo se estrecha y la fila sigue en una línea",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁加两条：把分栏就地压到 360 与 340 必须仍放得下，撤掉容器上下文即红",
+          en: "Two gate checks squeeze the lane to 360 and 340 in place and require the row to still fit",
+          ja: "検査を 2 項追加し、列を 360 と 340 に絞っても収まることを確かめます",
+          es: "Dos controles nuevos estrechan la columna a 360 y 340 y exigen que la fila siga cabiendo",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.20",
     date: "2026-12-24",
     title: {

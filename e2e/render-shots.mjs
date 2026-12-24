@@ -758,6 +758,10 @@ const APPS_WALL_PROBE = {
   jumpTo: "",
   landTop: -99,
   landGap: -99,
+  // The row against a pane narrowed in place, not against the window.
+  n440: { paneW: 0, over: 999, label: "", count: "", jumpIn: false },
+  n360: { paneW: 0, over: 999, label: "", count: "", jumpIn: false },
+  n340: { paneW: 0, over: 999, label: "", count: "", jumpIn: false },
 };
 
 // Same native-setter trick as the editor field, aimed at the list filter.
@@ -1395,6 +1399,38 @@ const SETTINGS_STATES = {
       });
     })()`);
     Object.assign(APPS_WALL_PROBE, JSON.parse(landed || "{}"));
+    // The lane the row has to fit into is the pane's, and the pane narrows when the
+    // rail expands — a 760-wide window leaves it 440 while a 660-wide one leaves it
+    // 492. Asking the window gets that backwards, so the row is measured against a
+    // pane narrowed in place: 440 (the count goes, the label stays — the label is the
+    // name of the control), 360 (the label goes too) and 340, just under the 352 the
+    // smallest window leaves, where only the field has room left to give.
+    const narrow = await evaluate(`(() => {
+      const pane = document.querySelector(".sb-pane");
+      const tb = pane.querySelector(".apps-toolbar");
+      const label = tb.querySelector(".apps-jump-label");
+      const count = tb.querySelector(".list-count");
+      const sel = tb.querySelector(".apps-jump-select");
+      const prev = pane.style.width;
+      const at = (w) => {
+        pane.style.width = w + "px";
+        const pr = pane.getBoundingClientRect();
+        const sr = sel ? sel.getBoundingClientRect() : null;
+        return {
+          paneW: Math.round(pr.width),
+          over: Math.round(tb.scrollWidth - tb.clientWidth),
+          label: label ? getComputedStyle(label).display : "none",
+          count: count ? getComputedStyle(count).display : "none",
+          jumpIn: sr ? sr.right <= pr.right + 1 && sr.left >= pr.left - 1 : false,
+        };
+      };
+      const n440 = at(440);
+      const n360 = at(360);
+      const n340 = at(340);
+      pane.style.width = prev;
+      return JSON.stringify({ n440, n360, n340 });
+    })()`);
+    Object.assign(APPS_WALL_PROBE, JSON.parse(narrow || "{}"));
     // Back to the top, so the shot shows the page the way it opens.
     await evaluate(`(() => { const sc = document.querySelector(".sb-content"); if (sc) sc.scrollTop = 0; return 1; })()`);
     await sleep(260);
@@ -1822,7 +1858,21 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         APPS_WALL_PROBE.bandGap >= 0 &&
         APPS_WALL_PROBE.bandGap <= 6 &&
         APPS_WALL_PROBE.landGap >= -2 &&
-        APPS_WALL_PROBE.landGap <= 6;
+        APPS_WALL_PROBE.landGap <= 6 &&
+        // Asking the pane, not the window: a 440 lane keeps the label and drops the
+        // count (a bare letter in a box stops reading as a jump), a 360 lane drops
+        // the label too, and at 340 — just under the 352 the smallest window leaves —
+        // only the field has room left to give, and the row still fits.
+        APPS_WALL_PROBE.n440.over <= 0 &&
+        APPS_WALL_PROBE.n440.count === "none" &&
+        APPS_WALL_PROBE.n440.label !== "none" &&
+        APPS_WALL_PROBE.n440.jumpIn === true &&
+        APPS_WALL_PROBE.n360.over <= 0 &&
+        APPS_WALL_PROBE.n360.label === "none" &&
+        APPS_WALL_PROBE.n360.count === "none" &&
+        APPS_WALL_PROBE.n360.jumpIn === true &&
+        APPS_WALL_PROBE.n340.over <= 0 &&
+        APPS_WALL_PROBE.n340.jumpIn === true;
       undoOk = wallOk ? 1 : 0;
       // Printed every run: these are the numbers the ledger quotes.
       console.log(

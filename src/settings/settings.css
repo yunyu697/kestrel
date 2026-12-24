@@ -269,6 +269,14 @@ body.win-settings {
 .sb-pane {
   max-width: 720px;
   margin: 0 auto;
+  /* What this pane's rows can afford is a question about the pane, not about the
+     window: at 760 wide the rail is expanded and leaves the pane 440, while at 660
+     the rail has folded to icons and the same pane gets 492. Breakpoints written
+     against the window answered the wrong question there — the tight pane kept a
+     label it could not fit and spilled 15px past the board, while the roomy one hid
+     it. Every rule below that trades text for space asks this container. */
+  container-type: inline-size;
+  container-name: pane;
 }
 .sb-pane h1 {
   font-size: var(--fs-display);
@@ -934,10 +942,14 @@ textarea.input {
    narrow width so the toolbar stays one row. */
 .apps-filter {
   flex: 0 1 240px;
-  min-width: 120px;
+  /* 120 was a floor the lane could not always pay: with `nowrap` the row simply
+     spilled instead of wrapping, and at 480 wide the jump select sat 91px outside
+     the board. The field gives down to 96 first, then the count and the label go
+     (below), and only then does anything leave the row. */
+  min-width: 96px;
   width: 240px;
 }
-@media (max-width: 900px) {
+@container pane (max-width: 620px) {
   .apps-filter {
     width: 160px;
     flex-basis: 160px;
@@ -977,7 +989,17 @@ textarea.input {
 .apps-toolbar .apps-jump {
   flex: none;
 }
-@media (max-width: 630px) {
+/* Three tiers, each asked of the pane rather than the window. The count goes first
+   and the label second, not the other way round: the label names the select, and a
+   bare letter in a box reads as anything but a jump — at 440 the row fits with the
+   label and without the count, so that is what it keeps. The select itself holds its
+   68px to the end; it is the way out of a bucket, so it is the last to lose room. */
+@container pane (max-width: 470px) {
+  .apps-toolbar .list-count {
+    display: none;
+  }
+}
+@container pane (max-width: 380px) {
   .apps-toolbar .apps-jump-label {
     display: none;
   }
