@@ -1162,11 +1162,14 @@ const SETTINGS_STATES = {
     }
     let pin2 = null;
     if (pin) {
-      // Sixteen pixels, not twenty-four: between two runs the outgoing head is pushed
-      // away by its own run's end and the incoming one has not arrived yet, so there
-      // is a band-height-plus-gap window (14 + 10 here) in which no letter is pinned.
-      // A step that lands in it would read "the head let go" for a head that is doing
-      // exactly what it should.
+      // Sixteen pixels, not twenty-four: between two runs the outgoing head used to be
+      // pushed away by its own run's end while the incoming one had not arrived yet,
+      // a band-height-plus-gap window in which no letter was pinned — a step landing
+      // there read "the head let go" for a head doing exactly what it should. The
+      // bucket spacing now rides in the outgoing run's tail instead of in a gap, so
+      // the two heads meet; sixteen is kept because it is still less than the 22px
+      // a head plus its padding can span, and the continuity scan in
+      // `settings-apps-jump` is what guards the meeting itself.
       await evaluate(`(() => { const c = document.querySelector(".sb-content"); c.scrollTop += 16; return 1; })()`);
       await sleep(240);
       pin2 = JSON.parse(await pinProbe());
@@ -1208,19 +1211,78 @@ const SETTINGS_STATES = {
       const rest = tb ? tb.getBoundingClientRect().bottom - cr.top : 0;
       const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
         const b = run.querySelector(".apps-seg").getBoundingClientRect();
-        return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 8;
+        return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 1;
       });
       // At the very top the first head has not crossed the edge yet, and the
       // control already names it; read the same rule the page uses.
       return hit ? hit.dataset.head || "" : c.scrollTop <= 1 ? document.querySelector(".sb-pane .apps-run")?.dataset.head || "" : "";
     })()`);
+    // The wall has to carry a letter at every scroll position once it is moving.
+    // It used to drop one for the ten pixels between two runs: the outgoing head is
+    // pushed out by the end of its own run, and the incoming one could not reach the
+    // edge until its run — a run gap lower — arrived. So walk the whole wall two
+    // pixels at a time and record the first place where the edge under the filter row
+    // belongs to no head at all. Geometry only: the page's own idea of that edge is
+    // what is under test, so it is not asked where the holes are.
+    const gapScan = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      if (!c || !tb) return JSON.stringify({ gapAt: -1, gapNeed: "", gapSt: -1, gapMax: 0 });
+      const stick = Math.round(tb.getBoundingClientRect().height);
+      const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      const firstHead = runs[0]?.querySelector(".apps-seg");
+      const max = c.scrollHeight - c.clientHeight;
+      let gapAt = -1;
+      let gapNeed = "";
+      let gapSt = -1;
+      for (let st = 0; st < max; st += 2) {
+        c.scrollTop = st;
+        const cr = c.getBoundingClientRect();
+        // Before the first head has reached the edge the wall has not started
+        // scrolling past it, and an empty edge is the truth there.
+        const fh = firstHead ? firstHead.getBoundingClientRect() : null;
+        if (fh && fh.top - cr.top > stick + 1) continue;
+        let cover = "";
+        let passed = "";
+        for (const run of runs) {
+          const s = run.querySelector(".apps-seg");
+          if (!s) continue;
+          const b = s.getBoundingClientRect();
+          if (b.bottom - cr.top <= stick + 1) {
+            passed = run.dataset.head || "";
+            continue;
+          }
+          if (b.top - cr.top <= stick + 1) cover = run.dataset.head || "";
+          break;
+        }
+        // A hole is only a hole where something has already been scrolled past:
+        // the top of the wall legitimately has air above the first head.
+        if (!cover && passed) {
+          gapAt = st;
+          gapNeed = passed;
+          break;
+        }
+        if (!cover && !passed) {
+          gapSt = st;
+          break;
+        }
+      }
+      c.scrollTop = 0;
+      return JSON.stringify({ gapAt, gapNeed, gapSt, gapMax: max });
+    })()`).then((v) => JSON.parse(v));
+    APPS_JUMP_PROBE.gapAt = gapScan.gapAt;
+    APPS_JUMP_PROBE.gapNeed = gapScan.gapNeed;
+    APPS_JUMP_PROBE.gapSt = gapScan.gapSt;
     // Land on a seam first. Between two runs there is a stretch of scroll where
     // nothing is pinned at all: the outgoing band leaves when its own run ends and
     // the incoming one is still a run gap below that line. The readout used to fall
     // through to the first bucket there, so halfway down the wall it named "A" while
     // the reader stood between C and D. Walking the wall two pixels at a time finds
     // that stretch from geometry alone — the page's own idea of the line is what is
-    // under test, so it must not be asked where the seam is.
+    // under test, so it must not be asked where the seam is. With the run tail
+    // carrying the bucket spacing there is no such stretch left; the scan above is
+    // what now fails if one comes back, and this only stays as the readout's guard
+    // for a seam that somehow reappears.
     const seam = await evaluate(`(() => {
       const c = document.querySelector(".sb-content");
       const tb = document.querySelector(".sb-pane .apps-toolbar");
@@ -1451,9 +1513,17 @@ const SETTINGS_STATES = {
       // The band that has come to rest under the row — not the first one in the DOM,
       // which is wherever the wall happens to start.
       const bands = [...document.querySelectorAll(".sb-pane .apps-seg")]
-        .map((el) => el.getBoundingClientRect())
-        .filter((r) => r.top - cr.top >= tr.bottom - cr.top - 3 && r.top - cr.top <= tr.bottom - cr.top + 20);
-      const band = bands[0] ?? null;
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter((x) => x.r.top - cr.top >= tr.bottom - cr.top - 3 && x.r.top - cr.top <= tr.bottom - cr.top + 20);
+      const hit = bands[0] || null;
+      const band = hit ? hit.r : null;
+      // What the head is painted with, against what the card under it is painted
+      // with. The two have to be the same colour: a head filled with the page colour
+      // instead of the card's reads as a stripe of another colour laid across the
+      // wall, and in the dark themes the page is a step darker than every card, so
+      // this only ever showed up there.
+      let card = hit ? hit.el.parentElement : null;
+      while (card && getComputedStyle(card).backgroundColor === "rgba(0, 0, 0, 0)") card = card.parentElement;
       return JSON.stringify({
         stickTop: Math.round(tr.top - cr.top),
         stickH: Math.round(tr.height),
@@ -1463,6 +1533,8 @@ const SETTINGS_STATES = {
         bandTop: band ? Math.round(band.top - cr.top) : -999,
         bandGap: band ? Math.round(band.top - tr.bottom) : -999,
         bandH: band ? Math.round(band.height) : -999,
+        bandBg: hit ? getComputedStyle(hit.el).backgroundColor : "",
+        cardBg: card ? getComputedStyle(card).backgroundColor : "",
       });
     })()`);
     Object.assign(APPS_WALL_PROBE, JSON.parse(pinned || "{}"));
@@ -1897,18 +1969,30 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       );
       // A seam has to be reachable, nothing may be pinned there, and the readout
       // still has to name the bucket that has just gone over the edge — not the
-      // first bucket, which is what the fallback used to say.
+      // first bucket, which is what the fallback used to say. The seam is gone now
+      // (the run tail carries the bucket spacing, so the incoming head is already
+      // at the edge when the outgoing one lets go), so the pass condition is that no
+      // seam is left to land on: `gapAt` walking the whole wall is what fails if one
+      // comes back, and the readout guard below only fires for a seam that reappears.
       const seamOk =
-        APPS_JUMP_PROBE.seamAt >= 0 &&
-        APPS_JUMP_PROBE.seamPinned === "" &&
-        APPS_JUMP_PROBE.seamNeed !== "" &&
-        APPS_JUMP_PROBE.seamValue === APPS_JUMP_PROBE.seamNeed;
+        APPS_JUMP_PROBE.seamAt < 0 ||
+        (APPS_JUMP_PROBE.seamPinned === "" &&
+          APPS_JUMP_PROBE.seamNeed !== "" &&
+          APPS_JUMP_PROBE.seamValue === APPS_JUMP_PROBE.seamNeed);
       if (!seamOk)
         console.log(
           `   apps seam debug at=${APPS_JUMP_PROBE.seamAt} need="${APPS_JUMP_PROBE.seamNeed}" value="${APPS_JUMP_PROBE.seamValue}" pinned="${APPS_JUMP_PROBE.seamPinned}"`,
         );
+      // No letter-less stretch anywhere on the wall: every two pixels past the first
+      // head, the edge under the pinned row has to belong to some head.
+      const gapOk = APPS_JUMP_PROBE.gapAt < 0;
+      if (!gapOk)
+        console.log(
+          `   apps gap debug at=${APPS_JUMP_PROBE.gapAt} passed="${APPS_JUMP_PROBE.gapNeed}" firstEmpty=${APPS_JUMP_PROBE.gapSt}`,
+        );
       const jumpOk =
         seamOk &&
+        gapOk &&
         APPS_JUMP_PROBE.options >= 5 &&
         APPS_JUMP_PROBE.count === APPS_JUMP_PROBE.options &&
         APPS_JUMP_PROBE.letters === APPS_JUMP_PROBE.heads &&
@@ -1932,7 +2016,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = jumpOk ? 1 : 0;
       if (!jumpOk)
         console.log(
-          `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" seam=${APPS_JUMP_PROBE.seamAt}/${APPS_JUMP_PROBE.seamNeed}->"${APPS_JUMP_PROBE.seamValue}" pinned="${APPS_JUMP_PROBE.seamPinned}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
+          `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" gap=${APPS_JUMP_PROBE.gapAt}/${APPS_JUMP_PROBE.gapNeed} seam=${APPS_JUMP_PROBE.seamAt}/${APPS_JUMP_PROBE.seamNeed}->"${APPS_JUMP_PROBE.seamValue}" pinned="${APPS_JUMP_PROBE.seamPinned}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
         );
     }
     if (label === "settings-apps-wall") {
@@ -1950,8 +2034,11 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         APPS_WALL_PROBE.clipped <= 3 &&
         APPS_WALL_PROBE.over === 0 &&
         // The row is one line at every width, and the wall's first row sits inside
-        // the work area instead of starting below its bottom edge.
-        APPS_WALL_PROBE.tbH <= 40 &&
+        // the work area instead of starting below its bottom edge. The height bound
+        // is "one row of controls", not one skin's padding: Material sizes the row at
+        // 26 + 2x10 = 46 and was failing a 40 borrowed from the other three, while a
+        // wrapped row would show up as horizontal overflow (`tbOver`) first.
+        APPS_WALL_PROBE.tbH <= 52 &&
         APPS_WALL_PROBE.tbOver <= 0 &&
         APPS_WALL_PROBE.firstFit === 1 &&
         // What a reader gets after one screen of scrolling: the filter row still at
@@ -1967,6 +2054,12 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         // leaves the row beneath it as a strip of icon bottoms.
         APPS_WALL_PROBE.bandH >= 10 &&
         APPS_WALL_PROBE.bandH <= 22 &&
+        // Filled with the card's own surface, not the page behind it: the page is a
+        // step darker than every card in the dark themes, so a head on `--bg` drew a
+        // stripe of another colour across the wall and only ever looked right in the
+        // light ones, where the two happen to be the same white.
+        APPS_WALL_PROBE.bandBg !== "" &&
+        APPS_WALL_PROBE.bandBg === APPS_WALL_PROBE.cardBg &&
         APPS_WALL_PROBE.landGap >= -2 &&
         APPS_WALL_PROBE.landGap <= 6 &&
         // Asking the pane, not the window: a 440 lane keeps the label and drops the
@@ -1986,7 +2079,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = wallOk ? 1 : 0;
       // Printed every run: these are the numbers the ledger quotes.
       console.log(
-        `   apps wall tb=${APPS_WALL_PROBE.tbH} over=${APPS_WALL_PROBE.tbOver} fit=${APPS_WALL_PROBE.firstFit} stick=${APPS_WALL_PROBE.stickTop}/${APPS_WALL_PROBE.stickH} band=${APPS_WALL_PROBE.bandGap}/${APPS_WALL_PROBE.bandH} sc=${APPS_WALL_PROBE.scrollTop}/${APPS_WALL_PROBE.scrollMax} jump=${APPS_WALL_PROBE.jumpTo} land=${APPS_WALL_PROBE.landGap}`,
+        `   apps wall tb=${APPS_WALL_PROBE.tbH} over=${APPS_WALL_PROBE.tbOver} fit=${APPS_WALL_PROBE.firstFit} stick=${APPS_WALL_PROBE.stickTop}/${APPS_WALL_PROBE.stickH} band=${APPS_WALL_PROBE.bandGap}/${APPS_WALL_PROBE.bandH} fill=${APPS_WALL_PROBE.bandBg}=${APPS_WALL_PROBE.cardBg} sc=${APPS_WALL_PROBE.scrollTop}/${APPS_WALL_PROBE.scrollMax} jump=${APPS_WALL_PROBE.jumpTo} land=${APPS_WALL_PROBE.landGap}`,
       );
       if (!wallOk) console.log(`   apps wall debug ${JSON.stringify(APPS_WALL_PROBE)}`);
     }

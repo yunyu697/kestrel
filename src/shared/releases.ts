@@ -27,6 +27,38 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.24",
+    date: "2026-12-24",
+    title: {
+      zh: "字母条不再断档，底色也不再是另一条带子",
+      en: "The letter band never breaks off, and its fill is the card's own",
+      ja: "見出しの帯が途切れず、色もカードのものになりました",
+      es: "La franja de letras no se corta y su color es el de la tarjeta",
+      "zh-TW": "字母條不再斷檔，底色也不再是另一條帶子",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "两组之间原本空出十像素没有字母；现在下一条接住上一条，顶边始终有字母",
+          en: "Ten pixels between two groups carried no letter at all. The next band now meets the outgoing one, so the edge always shows the group being read",
+          ja: "2 つの区切りの間に見出しのない 10 ピクセルがありました。次の帯が前の帯に続くようになり、常に読んでいる区切りが出ます",
+          es: "Entre dos grupos había diez píxeles sin ninguna letra. Ahora la franja siguiente alcanza a la anterior y el borde siempre muestra el grupo en lectura",
+          "zh-TW": "兩組之間原本空出十像素沒有字母；現在下一條接住上一條，頂邊始終有字母",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "字母条底色改成所在卡片的颜色，深色主题下不再出现深色横带",
+          en: "The band is filled with the card it sits on instead of the page, so dark themes no longer draw a darker stripe across the wall",
+          ja: "帯の塗りをページ色ではなく載っているカードの色にしたため、暗いテーマでも濃い横縞が出ません",
+          es: "La franja se pinta con la tarjeta que la contiene y no con la página, así que los temas oscuros ya no dibujan una banda más oscura",
+          "zh-TW": "字母條底色改成所在卡片的顏色，深色主題下不再出現深色橫帶",
+        },
+      },
+    ],
+  },  {
     version: "1.7.23",
     date: "2026-12-24",
     title: {

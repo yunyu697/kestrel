@@ -1058,14 +1058,32 @@ textarea.input {
   flex-direction: column;
   /* The air above each letter lives here now: the head no longer pads its own top,
      because that padding pinned with it and turned into a dead band. Six pixels
-     under the row for the first letter, and the run gap for the rest. */
+     under the row for the first letter, and each run's own tail for the rest. */
   padding-top: 6px;
-  gap: 10px;
+  /* No gap between runs, and the space between two buckets rides on the last grid
+     of the run above instead. A gap sits outside both runs, so the outgoing head
+     was pushed out by its run ending ten pixels before the incoming head could
+     arrive: for 10px of scroll the top edge of the wall carried no letter at all,
+     halfway down the wall the reader passed a strip that belonged to no bucket. The
+     run's own padding does not help either — a sticky box may only travel inside
+     its containing block, which is the run's *content* box, and padding is outside
+     that. A child's bottom margin is not: it is content height, so the head stays
+     reachable until the incoming head is already at the edge, and the two bands
+     meet. */
+  gap: 0;
 }
 .apps-run {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+/* The bucket spacing, inside the sticky container. The last run needs none:
+   nothing follows it. */
+.apps-run > .apps-grid {
+  margin-bottom: 10px;
+}
+.apps-run:last-child > .apps-grid {
+  margin-bottom: 0;
 }
 .apps-seg {
   /* `top` already cancels the scroller's top padding, so the box pins exactly at the
@@ -1081,7 +1099,15 @@ textarea.input {
   top: calc(var(--apps-stick-h, 0px) - var(--sb-pad-top, 0px));
   z-index: 1;
   padding: 0 2px 0;
-  background: var(--bg);
+  /* The exact colour behind the wall, which is what a pinned band has to be: rows
+     slide under it, so any other fill reads as a stripe of another colour laid
+     across the card. `--arch-band` is the skin's answer to that question — the
+     archive's sticky band already asks it — because the wall does not sit on the
+     same layer in all four skins (surface in Ant and Fluent, the page in Apple and
+     Material). `--bg` was the page colour everywhere, which is a step darker than
+     the card in every dark theme and a step lighter than Fluent's sunken card even
+     in the light one. */
+  background: var(--arch-band, var(--surface));
   color: var(--text-3);
   font-size: var(--fs-caption);
   font-weight: 600;
