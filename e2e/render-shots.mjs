@@ -755,6 +755,7 @@ const APPS_WALL_PROBE = {
   stickBottom: 0,
   bandTop: -99,
   bandGap: -99,
+  bandH: -99,
   jumpTo: "",
   landTop: -99,
   landGap: -99,
@@ -1108,7 +1109,7 @@ const SETTINGS_STATES = {
     // Scroll into the wall and find the run whose head fills the line under the
     // pinned filter row. The head has to keep its letter inside that reachable
     // strip — otherwise the rows already scrolled past show through it. Then scroll
-    // on by 24px: a pinned head holds its place, a head that merely sits in the flow
+    // on by 16px: a pinned head holds its place, a head that merely sits in the flow
     // walks up with the row it belongs to.
     const pinProbe = () =>
       evaluate(`(() => {
@@ -1120,7 +1121,10 @@ const SETTINGS_STATES = {
         const rest = tb ? tb.getBoundingClientRect().bottom - cr.top : 0;
         const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
           const b = run.querySelector(".apps-seg").getBoundingClientRect();
-          return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 8;
+          // Within a pixel of the rest line, not within eight: a head three pixels
+          // short of its own sticky line is still in flow, and scrolling on moves it
+          // up — which reads as "the head let go" when it never took hold.
+          return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 1;
         });
         if (!hit) return JSON.stringify({ head: "", top: 0, h: 0, letter: 0, band: false, left: 0 });
         const seg = hit.querySelector(".apps-seg");
@@ -1151,11 +1155,17 @@ const SETTINGS_STATES = {
     }
     let pin2 = null;
     if (pin) {
-      await evaluate(`(() => { const c = document.querySelector(".sb-content"); c.scrollTop += 24; return 1; })()`);
+      // Sixteen pixels, not twenty-four: between two runs the outgoing head is pushed
+      // away by its own run's end and the incoming one has not arrived yet, so there
+      // is a band-height-plus-gap window (14 + 10 here) in which no letter is pinned.
+      // A step that lands in it would read "the head let go" for a head that is doing
+      // exactly what it should.
+      await evaluate(`(() => { const c = document.querySelector(".sb-content"); c.scrollTop += 16; return 1; })()`);
       await sleep(240);
       pin2 = JSON.parse(await pinProbe());
     }
     APPS_GROUPS_PROBE.pin = JSON.stringify(pin);
+    APPS_GROUPS_PROBE.pin2 = JSON.stringify(pin2);
     APPS_GROUPS_PROBE.stable = pin && pin2 && pin.head === pin2.head && Math.abs(pin.top - pin2.top) <= 1 ? 1 : 0;
   },
   // The pinned head says which bucket you are in; it can never take you to
@@ -1347,9 +1357,19 @@ const SETTINGS_STATES = {
     // area's edge, the letter band has to come to rest under that row instead of
     // behind it, and a jump has to land with its band in the same place. Measured
     // by scrolling the real scroller, not by reading the rules that asked for it.
+    // The sample is taken 60px inside the tallest run rather than at a fixed offset:
+    // between two runs the outgoing head has been pushed away and the incoming one
+    // has not arrived, so a scroll that happens to land in that gap measures the gap,
+    // not the pin.
     await evaluate(`(() => {
       const sc = document.querySelector(".sb-content");
-      if (sc) sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight - 4, 880);
+      if (!sc) return 1;
+      const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      if (!runs.length) return 1;
+      const tallest = runs.reduce((a, b) => (b.children.length > a.children.length ? b : a), runs[0]);
+      const cr = sc.getBoundingClientRect();
+      const top = tallest.getBoundingClientRect().top - cr.top + sc.scrollTop;
+      sc.scrollTop = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, Math.round(top + 60)));
       return 1;
     })()`);
     await sleep(220);
@@ -1369,8 +1389,11 @@ const SETTINGS_STATES = {
         stickTop: Math.round(tr.top - cr.top),
         stickH: Math.round(tr.height),
         stickBottom: Math.round(tr.bottom - cr.top),
+        scrollTop: Math.round(sc.scrollTop),
+        scrollMax: Math.round(sc.scrollHeight - sc.clientHeight),
         bandTop: band ? Math.round(band.top - cr.top) : -999,
         bandGap: band ? Math.round(band.top - tr.bottom) : -999,
+        bandH: band ? Math.round(band.height) : -999,
       });
     })()`);
     Object.assign(APPS_WALL_PROBE, JSON.parse(pinned || "{}"));
@@ -1781,7 +1804,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = groupsOk ? 1 : 0;
       if (!groupsOk)
         console.log(
-          `   apps groups debug segs=${APPS_GROUPS_PROBE.segs} letters="${APPS_GROUPS_PROBE.letters}" heads="${heads}" ordered=${ordered} nonEmpty=${nonEmpty} filtered=${APPS_GROUPS_PROBE.afterFilterSegs} pin=${APPS_GROUPS_PROBE.pin} stable=${APPS_GROUPS_PROBE.stable}`,
+          `   apps groups debug segs=${APPS_GROUPS_PROBE.segs} letters="${APPS_GROUPS_PROBE.letters}" heads="${heads}" ordered=${ordered} nonEmpty=${nonEmpty} filtered=${APPS_GROUPS_PROBE.afterFilterSegs} pin=${APPS_GROUPS_PROBE.pin} pin2=${APPS_GROUPS_PROBE.pin2} stable=${APPS_GROUPS_PROBE.stable}`,
         );
     }
     if (label === "settings-apps-jump") {
@@ -1857,6 +1880,11 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         APPS_WALL_PROBE.stickBottom <= APPS_WALL_PROBE.bandTop + 1 &&
         APPS_WALL_PROBE.bandGap >= 0 &&
         APPS_WALL_PROBE.bandGap <= 6 &&
+        // The pinned band is its letter, not the scroller's padding carried along:
+        // a head that pads its own top pins 25px of opaque white under the row and
+        // leaves the row beneath it as a strip of icon bottoms.
+        APPS_WALL_PROBE.bandH >= 10 &&
+        APPS_WALL_PROBE.bandH <= 22 &&
         APPS_WALL_PROBE.landGap >= -2 &&
         APPS_WALL_PROBE.landGap <= 6 &&
         // Asking the pane, not the window: a 440 lane keeps the label and drops the
@@ -1876,7 +1904,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = wallOk ? 1 : 0;
       // Printed every run: these are the numbers the ledger quotes.
       console.log(
-        `   apps wall tb=${APPS_WALL_PROBE.tbH} over=${APPS_WALL_PROBE.tbOver} fit=${APPS_WALL_PROBE.firstFit} stick=${APPS_WALL_PROBE.stickTop}/${APPS_WALL_PROBE.stickH} band=${APPS_WALL_PROBE.bandGap} jump=${APPS_WALL_PROBE.jumpTo} land=${APPS_WALL_PROBE.landGap}`,
+        `   apps wall tb=${APPS_WALL_PROBE.tbH} over=${APPS_WALL_PROBE.tbOver} fit=${APPS_WALL_PROBE.firstFit} stick=${APPS_WALL_PROBE.stickTop}/${APPS_WALL_PROBE.stickH} band=${APPS_WALL_PROBE.bandGap}/${APPS_WALL_PROBE.bandH} sc=${APPS_WALL_PROBE.scrollTop}/${APPS_WALL_PROBE.scrollMax} jump=${APPS_WALL_PROBE.jumpTo} land=${APPS_WALL_PROBE.landGap}`,
       );
       if (!wallOk) console.log(`   apps wall debug ${JSON.stringify(APPS_WALL_PROBE)}`);
     }

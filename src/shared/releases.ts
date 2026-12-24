@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.22",
+    date: "2026-12-24",
+    title: {
+      zh: "滚过去的字母头不再压着一排图标底",
+      en: "The pinned letter no longer sits on a strip of icon bottoms",
+      ja: "固定された見出しがアイコンの下端を押さえなくなりました",
+      es: "La letra fijada ya no se apoya sobre un borde de iconos",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "字母头带着上内距吸顶，钉住后多 25px 白带，底下那排只剩 17px 图标底",
+          en: "The pinned letter carried the scroller's top padding with it: 25px of blank under the row, and the tiles beneath cut to a 17px strip",
+          ja: "見出しが余白ごと固定され、行の下に 25px の空白と、17px だけ残るアイコン列が生まれていました",
+          es: "La letra fijada arrastraba el relleno superior: 25px en blanco y las fichas de abajo cortadas a 17px",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "空白改由条目组承担，字母头只 14px、贴住筛选行，滚过去的是整行瓦片",
+          en: "The air now belongs to the run: the band is 14px, flush under the row, and whole tiles scroll past it",
+          ja: "余白はまとまり側に移し、見出しは 14px で行の下に密着、通過するのは行まるごとのタイルです",
+          es: "El aire pasa al grupo: la banda mide 14px, pegada bajo la fila, y pasan fichas enteras",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁加一条：钉住的字母头不得超过 22px；撤掉改动立刻红在 43px",
+          en: "Gate check: a pinned band may not exceed 22px — undo the change and it reads 43px",
+          ja: "検査を追加し、固定見出しは 22px 以下に。変更を戻すと 43px で赤になります",
+          es: "Control nuevo: la banda fijada no pasa de 22px; al revertir marca 43px",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.21",
     date: "2026-12-24",
     title: {

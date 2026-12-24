@@ -1056,10 +1056,11 @@ textarea.input {
 .apps-runs {
   display: flex;
   flex-direction: column;
-  /* The head already carries the scroller's top padding above its letter, so the
-     gap between runs adds almost nothing on top of it — that padding is what gives
-     each letter room, and stacking more air on it made every run look detached. */
-  gap: 4px;
+  /* The air above each letter lives here now: the head no longer pads its own top,
+     because that padding pinned with it and turned into a dead band. Six pixels
+     under the row for the first letter, and the run gap for the rest. */
+  padding-top: 6px;
+  gap: 10px;
 }
 .apps-run {
   display: flex;
@@ -1067,18 +1068,19 @@ textarea.input {
   gap: 10px;
 }
 .apps-seg {
-  /* Pinning flush means cancelling the scroller's top padding: the head sits
-     inside `.sb-content`, so `top: 0` pins it at the content edge and leaves that
-     much of the previous run showing above the letter. `top` pulls the box up by
-     the padding and `padding-top` puts the letter back, so the pinned head starts
-     at the very top of the work area with an opaque fill over the whole band. */
+  /* `top` already cancels the scroller's top padding, so the box pins exactly at the
+     row's lower edge. The head used to carry that padding back as `padding-top`, and
+     while the head was in flow that read as air above the letter — but the padding
+     travels with the box, so once pinned it became a 25px dead band under the row
+     with an opaque fill, and the row scrolling beneath it was left as a 17px strip of
+     icon bottoms. The air belongs to the run, not to the thing that pins. */
   position: sticky;
   /* Below the filter row, which pins at the same edge: its measured height is
      `--apps-stick-h`, written by the pane, so the letter band comes to rest under
      the row instead of disappearing behind it. */
   top: calc(var(--apps-stick-h, 0px) - var(--sb-pad-top, 0px));
   z-index: 1;
-  padding: calc(5px + var(--sb-pad-top, 0px)) 2px 4px;
+  padding: 0 2px 0;
   background: var(--bg);
   color: var(--text-3);
   font-size: var(--fs-caption);
