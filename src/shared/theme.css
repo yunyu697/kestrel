@@ -346,6 +346,26 @@ kbd {
   transform: translateX(14px);
 }
 
+/* The one structural transition: a layer that replaces another layer (a
+   launcher panel taking over from the previous mode, a settings page replacing
+   the one before it). Only the incoming layer is animated — both surfaces are
+   transparent onto the same window canvas, so keeping the outgoing layer on
+   stage for a true cross-fade would show two sets of text sliding through each
+   other for 120 ms. It arrives, the old one is simply gone.
+   Opacity plus a 4 px rise, nothing else: no per-row stagger (a 60-row list
+   would still be arriving half a second in) and no scale (text would shimmer
+   while it resizes). */
+@keyframes layer-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

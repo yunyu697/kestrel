@@ -97,6 +97,13 @@
   color: var(--accent-text);
   transform: scale(1.05);
 }
+/* Press acknowledgement. The bar's icons are 20 px glyphs, not 32 px buttons:
+   0.97 on a box this small is invisible, so they take a deeper squeeze. While
+   the pointer is down this also outranks the 1.05 of an active icon — the same
+   rule order a `.btn` has, where pressing beats the resting state. */
+.bar-icon:active {
+  transform: scale(0.9);
+}
 
 .bar input {
   flex: 1;
@@ -1242,6 +1249,12 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* Ctrl+1/2/3 swap one panel for another by mounting a different one, so the
+     mount itself is the moment to acknowledge: the new panel arrives in 120 ms
+     instead of the whole block of rows appearing between two frames. No fill
+     mode — once the animation is over the panel must not keep a composited
+     layer, or a long clipboard list pays for it on every scroll. */
+  animation: layer-in var(--dur-fast) var(--ease);
 }
 
 .panel-head {

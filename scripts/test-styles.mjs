@@ -342,8 +342,55 @@ for (const [p, label] of [
   );
 }
 
+// ---- structural transitions: one keyframe, two composite-only properties ----
+// The panel swap and the settings page swap were the last two hard cuts: one
+// block of rows vanished between two frames and the next was simply there.
+// Both name `layer-in`; if either drifts to its own keyframes the two windows
+// start switching in different rhythms.
+const layerBlock = themeCss.match(/@keyframes\s+layer-in\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+assert.ok(layerBlock, "theme.css 缺 @keyframes layer-in：面板与设置页的切换会各自写一套");
+const layerProps = [...layerBlock.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+assert.ok(
+  layerProps.every((p) => p === "opacity" || p === "transform"),
+  `layer-in 动了合成器搬不动的属性（${[...new Set(layerProps)].join(" / ")}）：120ms 的进场会掉帧`,
+);
+for (const [p, sel] of [
+  ["../src/launcher/launcher.css", ".panel"],
+  ["../src/settings/settings.css", ".sb-pane"],
+]) {
+  const esc = sel.replace(".", "\\.");
+  assert.ok(
+    new RegExp(
+      `${esc}\\s*\\{[^}]*animation:\\s*layer-in\\s+var\\(--dur-fast\\)\\s+var\\(--ease\\)`,
+    ).test(read(p)),
+    `${p} 的 ${sel} 没挂 layer-in var(--dur-fast) var(--ease)：切换退回硬切`,
+  );
+}
+assert.ok(
+  /className="sb-pane"\s+key=\{active\}/.test(read("../src/settings/Settings.tsx")),
+  "Settings.tsx 的 .sb-pane 少了 key={active}：React 复用同一个盒子，进场动画永远不触发",
+);
+
+// Press acknowledgement, family by family. A control that only changes colour
+// under the pointer reads as unresponsive when its mark is a 20 px glyph.
+for (const [p, sel] of [
+  ["../src/shared/theme.css", ".btn"],
+  ["../src/launcher/launcher.css", ".bar-icon"],
+  ["../src/settings/settings.css", ".sb-nav-item"],
+]) {
+  const css = stripMotionOverride(read(p));
+  const esc = sel.replace(".", "\\.");
+  const base = css.match(new RegExp(`(?:^|\\n)\\s*${esc}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+  assert.ok(base.includes("transform"), `${p} 的 ${sel} 没把 transform 放进 transition，按压会瞬跳`);
+  assert.ok(
+    new RegExp(`${esc}:active\\s*\\{[^}]*transform:\\s*scale\\(`).test(css),
+    `${p} 的 ${sel} 没有 :active 缩放，按下去只有颜色在动`,
+  );
+}
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
-    `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环`,
+    `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环；` +
+    `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈`,
 );

@@ -722,7 +722,7 @@ export default function Settings() {
               )}
             </button>
           )}
-          <div className="sb-pane">
+          <div className="sb-pane" key={active}>
             {active === "general" && (
               <GeneralPane s={settings} update={update} updateMany={updateMany} flash={flashToast} />
             )}

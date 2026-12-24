@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.31",
+    date: "2026-12-24",
+    title: {
+      zh: "面板与设置页换页不再硬切：新的一层淡入到位",
+      en: "Panels and settings pages stop cutting: the new layer fades in",
+      ja: "パネルと設定ページの切り替えを硬切からフェードへ",
+      es: "Paneles y páginas de ajustes dejan de cortar: la capa nueva entra con fundido",
+      "zh-TW": "面板與設定頁換頁不再硬切：新的一層淡入到位",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "切换面板时新面板淡入到位，不再整块硬切",
+          en: "A panel fades in when it takes over instead of appearing between two frames",
+          ja: "パネル切り替え時に新しいパネルがフェードインし、瞬間的な差し替えをやめました",
+          es: "El panel nuevo entra con un fundido en vez de aparecer de golpe",
+          "zh-TW": "切換面板時新面板淡入到位，不再整塊硬切",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页换页共用同一个进场，两个窗口节奏一致",
+          en: "Settings pages use the same entrance, so both windows switch in one rhythm",
+          ja: "設定ページも同じ登場を使い、両ウィンドウの切替が同じリズムになりました",
+          es: "Las páginas de ajustes usan la misma entrada: ambas ventanas cambian al mismo ritmo",
+          "zh-TW": "設定頁換頁共用同一個進場，兩個視窗節奏一致",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "搜索条图标与侧栏行按下去有回弹",
+          en: "Icons in the search bar and rows in the settings rail answer a press",
+          ja: "検索バーのアイコンと設定の行が押下に反応するようになりました",
+          es: "Los iconos de la barra y las filas de ajustes responden al pulsarlos",
+          "zh-TW": "搜尋列圖示與側欄列按下去有回彈",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "换页只让新层入场，不会出现两套文字重影",
+          en: "Only the incoming layer is animated: no ghost of the old page underneath",
+          ja: "登場する層だけを動かし、旧ページの残像が出ないようにしました",
+          es: "Solo entra la capa nueva: sin la sombra de la página anterior",
+          "zh-TW": "換頁只讓新層入場，不會出現兩套文字重影",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.30",
     date: "2026-12-24",
     title: {

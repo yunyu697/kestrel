@@ -352,7 +352,13 @@ body.win-settings {
   width: 100%;
   font-family: inherit;
   text-align: left;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+/* A 38 px row is too big for a button's 0.97 to read; 0.985 keeps the rail from
+   looking like it is being shaken while still answering the press. */
+.sb-nav-item:active {
+  transform: scale(0.985);
 }
 .sb-nav-item:focus-visible {
   outline: 2px solid var(--accent);
@@ -420,6 +426,12 @@ body.win-settings {
      it. Every rule below that trades text for space asks this container. */
   container-type: inline-size;
   container-name: pane;
+  /* One page hands over to the next; the page that arrives says so. Same
+     `layer-in` the launcher panels use, so the two windows feel like one app
+     rather than two implementations. The pane is keyed on the page id in
+     Settings.tsx — without the key React would reuse this box and there would
+     be nothing to animate. */
+  animation: layer-in var(--dur-fast) var(--ease);
 }
 .sb-pane h1 {
   font-size: var(--fs-display);
