@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.33",
+    date: "2026-12-25",
+    title: {
+      zh: "打字更跟手：搜索结果只留前几屏，不再把五十万条全部排一遍",
+      en: "Typing keeps up: the search keeps the top screenful instead of sorting half a million hits",
+      ja: "入力に追従します：50 万件を並べ替えず、上位だけを保持します",
+      es: "Escribir va al día: la búsqueda guarda solo lo mejor en vez de ordenar medio millón",
+      "zh-TW": "打字更跟手：搜尋結果只留前幾屏，不再把五十萬條全部排一遍",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "按键延迟从 150–390 毫秒降到 100–130 毫秒",
+          en: "Keystroke latency: 150–390 ms down to 100–130 ms",
+          ja: "1 打鍵の遅延が 150〜390ms から 100〜130ms に",
+          es: "Latencia por pulsación: de 150–390 ms a 100–130 ms",
+          "zh-TW": "按鍵延遲從 150–390 毫秒降到 100–130 毫秒",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "同分的两条结果不再因为一次重新查询而互换位置",
+          en: "Two equally scored rows no longer swap places when the same query runs again",
+          ja: "同点の 2 件が再検索で入れ替わらなくなりました",
+          es: "Dos filas con la misma puntuación ya no se intercambian al repetir la consulta",
+          "zh-TW": "同分的兩條結果不再因為一次重新查詢而互換位置",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页搜索的索引改成读完就查，不再为十四次换页各等两帧",
+          en: "The settings search index is read as it turns pages instead of waiting two frames for each",
+          ja: "設定検索の索引はページを送りながら読み、各ページで 2 フレーム待ちません",
+          es: "El índice de ajustes se lee al pasar las páginas, sin esperar dos fotogramas por cada una",
+          "zh-TW": "設定頁搜尋的索引改成讀完就查，不再為十四次換頁各等兩幀",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引已在核对时，底部不再说结果会逐步完整，改为显示核对中",
+          en: "While the index is being checked the footer says so instead of claiming results are incomplete",
+          ja: "索引の確認中は「結果が不完全」ではなく確認中と表示します",
+          es: "Mientras se comprueba el índice, el pie lo dice en vez de avisar de resultados incompletos",
+          "zh-TW": "索引已在核對時，底部不再說結果會逐步完整，改為顯示核對中",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "索引建好那一刻自动重跑当前查询，结果与提示一起更新",
+          en: "The query on screen re-runs the moment the index finishes, results and note together",
+          ja: "索引が完成した瞬間に表示中のクエリを再実行し、結果と注記を更新します",
+          es: "La consulta en pantalla se repite al terminar el índice, con resultados y aviso",
+          "zh-TW": "索引建好那一刻自動重跑目前查詢，結果與提示一起更新",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.32",
     date: "2026-12-25",
     title: {

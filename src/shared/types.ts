@@ -188,7 +188,10 @@ export interface BuildInfo {
 }
 
 export interface IndexStatus {
-  state: "idle" | "scanning" | "ready";
+  /// `verifying` is a reconcile: the index is complete and answers every query,
+  /// it is only being checked against the disks. Only `scanning` means what is
+  /// in the index is a part of the disks.
+  state: "idle" | "scanning" | "verifying" | "ready";
   count: number;
   roots: string[];
   scanned: number;

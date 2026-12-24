@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm as confirmDialog, message, open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import { Icon } from "../shared/icons";
@@ -309,22 +310,35 @@ export default function Settings() {
     }
     scanning.current = true;
     const back = active;
+    // Two pages per turn, then hand the frame back. `flushSync` commits the page
+    // before the next line runs, so the rows are in the DOM the moment it
+    // returns — the old code waited two frames (32 ms) for the same guarantee,
+    // and 14 × 32 ms was most of the 678 ms measured on the first keystroke.
+    // But not waiting at all is worse in a different way: the whole walk then
+    // runs inside one task (283 ms measured on 1.7.33) and the "searching,
+    // 40 %" line never paints. Yielding between pairs keeps the window alive
+    // and lets the progress be read while it walks.
+    const BATCH = 2;
     for (let i = 0; i < todo.length; i++) {
       const id = todo[i];
       setScan({ page: id, done: i, total: todo.length });
-      setActive(id);
-      // Two frames: the pane has to be mounted *and* laid out before its rows
-      // exist to be read.
-      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      flushSync(() => setActive(id));
       const labels = Array.from(contentRef.current?.querySelectorAll<HTMLElement>(".row-label") ?? [])
         .map((el) => (el.textContent ?? "").trim())
         .filter(Boolean);
       idxRef.current[id] = labels;
+      if ((i + 1) % BATCH === 0 && i + 1 < todo.length) {
+        await new Promise((r) => window.setTimeout(r, 0));
+      }
     }
     scanning.current = false;
-    setScan(null);
-    setRowIndex({ ...idxRef.current });
-    setActive(back);
+    // Restore in the same commit as the last read: going back through React's
+    // scheduler here left the window on the thirteenth page for a frame.
+    flushSync(() => {
+      setScan(null);
+      setRowIndex({ ...idxRef.current });
+      setActive(back);
+    });
   }, [active]);
 
   // Start on the first keystroke, not on page load: someone who never searches
@@ -2076,7 +2090,7 @@ function IndexPane({
   // Sixty-odd AI folders on one screen would bury the two sections people
   // actually edit; each section folds on its own.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const scanning = status?.state === "scanning";
+  const scanning = status?.state === "scanning" || status?.state === "verifying";
 
   const refreshStatus = useCallback(() => {
     api.indexStatus().then(setStatus).catch(() => {});

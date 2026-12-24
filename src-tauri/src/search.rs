@@ -551,27 +551,137 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
     }
 }
 
+/// One scored entry, ordered so that "better" is `Greater`.
+///
+/// The index is the tie-break on purpose: scores collide constantly (two files
+/// with the same name in equally deep folders score identically), and an
+/// unstable sort over a 500k-element vector used to shuffle those ties between
+/// two identical queries — the list visibly reordered while only the arrow keys
+/// had been pressed.
+#[derive(Clone, Copy, PartialEq)]
+struct Cand {
+    score: f64,
+    idx: u32,
+}
+
+impl Cand {
+    #[inline]
+    fn better_than(&self, other: &Cand) -> bool {
+        match self.score.partial_cmp(&other.score) {
+            Some(std::cmp::Ordering::Greater) => true,
+            Some(std::cmp::Ordering::Equal) => self.idx < other.idx,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Cand {}
+
+impl PartialOrd for Cand {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Cand {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        if self.better_than(other) {
+            std::cmp::Ordering::Greater
+        } else if other.better_than(self) {
+            std::cmp::Ordering::Less
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    }
+}
+
+/// The best `keep` candidates seen so far, as a min-heap over `Cand`.
+///
+/// A query like `d` matches half a million paths, so collecting every hit and
+/// sorting them cost two 500k-element allocations plus two sorts per keystroke —
+/// 120–390 ms measured on the 574k-entry index. The list only ever shows the
+/// first screenful, so the pass now keeps a heap of `limit * 4` and every entry
+/// that cannot beat the current worst is rejected by one comparison.
+struct TopK {
+    keep: usize,
+    heap: std::collections::BinaryHeap<std::cmp::Reverse<Cand>>,
+}
+
+impl TopK {
+    fn new(keep: usize) -> Self {
+        TopK {
+            keep: keep.max(1),
+            heap: std::collections::BinaryHeap::with_capacity(keep.max(1) + 1),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, c: Cand) {
+        if self.heap.len() < self.keep {
+            self.heap.push(std::cmp::Reverse(c));
+            return;
+        }
+        // `peek` on the reversed heap is the worst candidate kept so far.
+        if let Some(std::cmp::Reverse(worst)) = self.heap.peek() {
+            if !c.better_than(worst) {
+                return;
+            }
+        }
+        self.heap.pop();
+        self.heap.push(std::cmp::Reverse(c));
+    }
+
+    /// Merge another thread's heap into this one.
+    fn merge(&mut self, other: TopK) {
+        for std::cmp::Reverse(c) in other.heap.into_vec() {
+            self.push(c);
+        }
+    }
+
+    /// Best first.
+    fn into_sorted(self) -> Vec<Cand> {
+        let mut v: Vec<Cand> = self
+            .heap
+            .into_vec()
+            .into_iter()
+            .map(|std::cmp::Reverse(c)| c)
+            .collect();
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v
+    }
+}
+
 pub fn search_entries(entries: &[Entry], scorer: &Scorer, limit: usize) -> (Vec<SearchHit>, usize) {
-    let matched: Vec<(usize, f64)> = entries
+    let keep = limit.max(1).saturating_mul(4);
+    let (top, total) = entries
         .par_iter()
         .enumerate()
-        .filter_map(|(i, e)| scorer.score(e).map(|s| (i, s)))
-        .collect();
-    let total = matched.len();
+        .fold(
+            || (TopK::new(keep), 0usize),
+            |(mut top, n), (i, e)| match scorer.score(e) {
+                Some(score) => {
+                    top.push(Cand {
+                        score,
+                        idx: i as u32,
+                    });
+                    (top, n + 1)
+                }
+                None => (top, n),
+            },
+        )
+        .reduce(
+            || (TopK::new(keep), 0usize),
+            |(mut a, na), (b, nb)| {
+                a.merge(b);
+                (a, na + nb)
+            },
+        );
 
-    let mut best: Vec<(usize, f64)> = matched;
-    if best.len() > limit * 4 {
-        best.par_sort_unstable_by(|a, b| {
-            b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        best.truncate(limit * 4);
-    }
-    best.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
-    let hits = best
+    let hits = top
+        .into_sorted()
         .into_iter()
         .take(limit)
-        .map(|(i, s)| entry_to_hit(&entries[i], s))
+        .map(|c| entry_to_hit(&entries[c.idx as usize], c.score))
         .collect();
     (hits, total)
 }
@@ -978,6 +1088,130 @@ mod tests {
                 Some("folder"),
                 "{word}"
             );
+        }
+    }
+
+    /// A synthetic corpus: `n` files whose names and depths collide on purpose,
+    /// because ties are exactly where a bounded top-K can differ from a full
+    /// sort if the tie-break is not written down.
+    fn corpus(n: usize) -> Vec<Entry> {
+        (0..n)
+            .map(|i| {
+                let depth = i % 7;
+                let dir = (0..depth)
+                    .map(|d| format!("d{}", d))
+                    .collect::<Vec<_>>()
+                    .join(r"\");
+                let prefix = if dir.is_empty() {
+                    r"C:".to_string()
+                } else {
+                    format!(r"C:\{dir}")
+                };
+                let name = format!("report{}.txt", i % 40);
+                let path: std::sync::Arc<str> = std::sync::Arc::from(format!(r"{prefix}\{name}"));
+                Entry {
+                    path,
+                    name: name.clone().into_boxed_str(),
+                    lower: None,
+                    ext: "txt".into(),
+                    is_dir: false,
+                    size: (i as u64) * 7,
+                    mtime: 0,
+                    py: "".into(),
+                    pyf: "".into(),
+                    mask: 0,
+                }
+            })
+            .collect()
+    }
+
+    fn brute_force(entries: &[Entry], raw: &str, limit: usize) -> Vec<String> {
+        let q = parse(raw);
+        let usage = HashMap::new();
+        let scorer = Scorer {
+            query: &q,
+            usage: &usage,
+            match_path: true,
+            pinyin: true,
+            fuzzy: true,
+            wildcard: false,
+        };
+        let mut all: Vec<(f64, usize)> = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| scorer.score(e).map(|s| (s, i)))
+            .collect();
+        // Same order the heap is supposed to produce: score first, index as the
+        // tie-break so two identical queries can never swap rows.
+        all.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+        });
+        all.into_iter()
+            .take(limit)
+            .map(|(_, i)| entries[i].path.to_string())
+            .collect()
+    }
+
+    /// The bounded heap must return exactly what the old collect-and-sort did,
+    /// for a query with far more matches than the heap keeps.
+    #[test]
+    fn the_bounded_heap_agrees_with_a_full_sort() {
+        let entries = corpus(4000);
+        for raw in ["report", "report3", "txt", "d3"] {
+            for limit in [1usize, 5, 20, 60] {
+                let q = parse(raw);
+                let usage = HashMap::new();
+                let scorer = Scorer {
+                    query: &q,
+                    usage: &usage,
+                    match_path: true,
+                    pinyin: true,
+                    fuzzy: true,
+                    wildcard: false,
+                };
+                let got: Vec<String> = search_entries(&entries, &scorer, limit)
+                    .0
+                    .into_iter()
+                    .map(|h| h.id)
+                    .collect();
+                assert_eq!(
+                    got,
+                    brute_force(&entries, raw, limit),
+                    "{raw} limit={limit}"
+                );
+            }
+        }
+    }
+
+    /// Two identical queries have to produce the same list, in the same order —
+    /// an unstable sort over ties used to reshuffle the panel between runs.
+    #[test]
+    fn repeated_queries_keep_their_order() {
+        let entries = corpus(2000);
+        let q = parse("report1");
+        let usage = HashMap::new();
+        let scorer = Scorer {
+            query: &q,
+            usage: &usage,
+            match_path: true,
+            pinyin: true,
+            fuzzy: true,
+            wildcard: false,
+        };
+        let first: Vec<String> = search_entries(&entries, &scorer, 40)
+            .0
+            .into_iter()
+            .map(|h| h.id)
+            .collect();
+        for _ in 0..5 {
+            let again: Vec<String> = search_entries(&entries, &scorer, 40)
+                .0
+                .into_iter()
+                .map(|h| h.id)
+                .collect();
+            assert_eq!(first, again);
         }
     }
 }

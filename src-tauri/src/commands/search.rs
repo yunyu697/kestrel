@@ -468,7 +468,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             });
         }
 
-        if !st.index.ready.load(std::sync::atomic::Ordering::Relaxed) {
+        if st.index.partial.load(std::sync::atomic::Ordering::Relaxed) {
             hint = Some(crate::i18n::tr(&settings.language, "hint.indexing").into());
         }
         let took = started.elapsed().as_secs_f64() * 1000.0;
@@ -583,7 +583,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
         drop(store);
         drop(usage);
         hits.extend(file_hits);
-        if !st.index.ready.load(std::sync::atomic::Ordering::Relaxed) {
+        if st.index.partial.load(std::sync::atomic::Ordering::Relaxed) {
             hint = Some(crate::i18n::tr(&settings.language, "hint.indexing_partial").into());
         }
     }

@@ -24,9 +24,15 @@ const OVERFLOW_COOLDOWN_MS: u64 = 30 * 60 * 1000;
 
 pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
     let scanning = state.index.scanning.load(Ordering::Relaxed);
+    let partial = state.index.partial.load(Ordering::Relaxed);
     IndexStatus {
-        state: if scanning {
+        state: if scanning && partial {
             "scanning".into()
+        } else if scanning {
+            // A reconcile: the index is whole and searchable, it is only being
+            // checked against the disks. Reporting this as "scanning" made the
+            // footer claim results were incomplete and the count look live.
+            "verifying".into()
         } else if state.index.ready.load(Ordering::Relaxed) {
             "ready".into()
         } else {
@@ -174,6 +180,13 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
     if state.index.scanning.swap(true, Ordering::SeqCst) {
         return;
     }
+    // A walk over an index that already holds entries is a *replacement*, not a
+    // partial view: until it finishes the old index is still whole and answers
+    // every query. Only a walk that starts from nothing has to say so.
+    state
+        .index
+        .partial
+        .store(state.index.count() == 0, Ordering::Relaxed);
     state.index.cancel.store(false, Ordering::Relaxed);
     state.index.scanned.store(0, Ordering::Relaxed);
     if let Some(w) = state.watcher.lock().as_ref() {

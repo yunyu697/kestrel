@@ -300,6 +300,10 @@ export default function Launcher() {
   >(null);
   // Live snapshot for event listeners that must read current state.
   const qsRef = useRef({ quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" });
+  // `runSearch` is defined below the listeners that need it, and re-registering
+  // them per render lost events; the ref lets `index://done` re-ask the question
+  // that is on screen without joining the dependency list.
+  const runSearchRef = useRef<((q: string) => void) | null>(null);
   // Same idea for settings: the event listeners are registered once, so they
   // must read the current settings through a ref. Depending on `settings`
   // re-registered all twelve listeners on every settings change — events
@@ -557,9 +561,15 @@ export default function Launcher() {
       if (queryRef.current) return;
       api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned }));
     });
-    const u4 = await win.listen("index://done", () =>
-      api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned })),
-    );
+    const u4 = await win.listen("index://done", () => {
+      api.indexStatus().then((s) => setStatus({ state: s.state, count: s.count, scanned: s.scanned }));
+      // The answer changes when the walk ends: what is on screen was ranked
+      // against a partial index and may still carry the "results fill in as the
+      // index grows" sentence, which stayed there for as long as nobody typed
+      // again. Ask the same question once more.
+      const q = queryRef.current;
+      if (q) void runSearchRef.current?.(q);
+    });
     const u5 = await win.listen("clipboard://changed", () => api.clipboardList().then(setClipboard));
     const u6 = await win.listen("settings://changed", (e: any) => {
       const s: Settings = e.payload;
@@ -838,6 +848,7 @@ export default function Launcher() {
     },
     [loadIcons],
   );
+  runSearchRef.current = runSearch;
 
   useEffect(() => {
     // A typed path resolves locally, so skip the search round trip entirely.
@@ -2282,7 +2293,11 @@ export default function Launcher() {
               ) : (
                 <span className="stat">
                   <span className="dot" data-state={status.state} />
-                  {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  {status.state === "scanning"
+                    ? t("索引中 {n}", { n: shownCount.toLocaleString() })
+                    : status.state === "verifying"
+                      ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                      : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
             </>
@@ -2330,7 +2345,11 @@ export default function Launcher() {
               ) : (
                 <span className="stat" title={hint ?? undefined}>
                   <span className="dot" data-state={status.state} />
-                  {status.state === "scanning" ? t("索引中 {n}", { n: shownCount.toLocaleString() }) : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  {status.state === "scanning"
+                    ? t("索引中 {n}", { n: shownCount.toLocaleString() })
+                    : status.state === "verifying"
+                      ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                      : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
               <button

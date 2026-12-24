@@ -177,6 +177,16 @@ pub struct Index {
     pub roots: RwLock<Vec<String>>,
     pub last_built: RwLock<i64>,
     pub scanning: AtomicBool,
+    /// The walk running right now started from nothing, so what the index holds
+    /// is a *part* of the disks rather than all of it.
+    ///
+    /// `scanning` alone cannot answer that: a reconcile also walks (directory
+    /// metadata, not every file) while the index it is checking is complete and
+    /// fully searchable. Both used to report as "indexing", so a query issued
+    /// during a startup reconcile came back with "results may be incomplete" —
+    /// a caveat about an index that was in fact whole — and the sentence stayed
+    /// on screen after the reconcile had finished.
+    pub partial: AtomicBool,
     pub cancel: AtomicBool,
     pub scanned: AtomicUsize,
     pub current: RwLock<String>,
@@ -190,6 +200,7 @@ impl Index {
             roots: RwLock::new(Vec::new()),
             last_built: RwLock::new(0),
             scanning: AtomicBool::new(false),
+            partial: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             scanned: AtomicUsize::new(0),
             current: RwLock::new(String::new()),
@@ -227,6 +238,9 @@ impl Index {
         *self.roots.write() = roots;
         *self.last_built.write() = chrono::Local::now().timestamp();
         self.ready.store(true, Ordering::Relaxed);
+        // A completed walk describes the disks again, so nothing about the
+        // index is missing any more.
+        self.partial.store(false, Ordering::Relaxed);
     }
 
     pub fn upsert(&self, entry: Entry) {
@@ -335,6 +349,8 @@ impl Index {
         store.entries.clear();
         store.by_path.clear();
         self.ready.store(false, Ordering::Relaxed);
+        // Nothing is left to be a part of: the next walk defines itself.
+        self.partial.store(false, Ordering::Relaxed);
     }
 }
 
