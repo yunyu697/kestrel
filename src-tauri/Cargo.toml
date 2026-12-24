@@ -1,6 +1,6 @@
 [package]
 name = "kestrel"
-version = "1.7.16"
+version = "1.7.17"
 description = "Kestrel - instant file search and launcher"
 authors = ["Tyler Zhang"]
 edition = "2021"

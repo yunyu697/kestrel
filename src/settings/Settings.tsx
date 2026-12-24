@@ -3261,6 +3261,60 @@ function AppsPane({
     const rows = Math.max(1, Math.floor(scroller.clientHeight / pitch) - 1);
     return Math.max(cols, cols * rows);
   };
+  // 27 buckets are a landmark now, but only where you already are: the head is
+  // pinned above the run you are reading, so it can never be the control that
+  // takes you to another one. The jump strip under the toolbar is that control —
+  // one chip per bucket present, the pinned one filled in, so the reader can see
+  // where they are and leave from anywhere.
+  const [atHead, setAtHead] = useState("");
+  useEffect(() => {
+    const scroller = gridRef.current?.closest<HTMLElement>(".sb-content") ?? null;
+    if (!scroller) return;
+    const sync = () => {
+      const cr = scroller.getBoundingClientRect();
+      const runs = gridRef.current?.querySelectorAll<HTMLElement>(".apps-run") ?? [];
+      let head = "";
+      for (const run of runs) {
+        const h = run.querySelector(".apps-seg")?.getBoundingClientRect();
+        if (h && h.top - cr.top <= 1 && h.bottom - cr.top > 1) {
+          head = run.dataset.head || "";
+          break;
+        }
+      }
+      // At the very top the first head has not crossed the edge yet, so nothing
+      // is pinned and the strip would read as empty.
+      setAtHead(head || (scroller.scrollTop <= 1 ? runs[0]?.dataset.head || "" : ""));
+    };
+    sync();
+    scroller.addEventListener("scroll", sync, { passive: true });
+    window.addEventListener("resize", sync);
+    return () => {
+      scroller.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+    };
+  }, [segs]);
+  const jumpTo = (head: string, grab: boolean) => {
+    const scroller = gridRef.current?.closest<HTMLElement>(".sb-content") ?? null;
+    const run = [...(gridRef.current?.querySelectorAll<HTMLElement>(".apps-run") ?? [])].find(
+      (r) => r.dataset.head === head,
+    );
+    if (!scroller || !run) return;
+    // Measure and move against the live boxes: a bucket whose height this page
+    // cannot assume (icons still arriving, names wrapping in a narrow window).
+    const land = () =>
+      (scroller.scrollTop += run.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+    land();
+    // Marking a new chip as current re-renders the strip above the wall, and the
+    // rows below it can settle a couple of pixels off the edge they were aimed at
+    // — where the head is neither pinned nor lined up. One correction from the
+    // laid-out box closes that gap; a second pass would only chase rounding.
+    requestAnimationFrame(land);
+    const idx = segs.find((s) => s.head === head)?.items[0]?.i ?? 0;
+    setCursor(idx);
+    // A chip reached by keyboard hands the wall over at once; a click leaves the
+    // pointer where it is and only parks the arrow keys' cursor on that bucket.
+    if (grab) gridRef.current?.querySelectorAll<HTMLButtonElement>(".app-tile")[idx]?.focus();
+  };
   const onTileKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
     const last = shown.length - 1;
     const step = columns();
@@ -3310,6 +3364,28 @@ function AppsPane({
                 : t("{n} 个应用", { n: apps.length })
             }
           />
+          {segs.length > 1 && (
+            <div className="apps-jump">
+              <span className="apps-jump-label">{t("跳到字母")}</span>
+              <select
+                className="select apps-jump-select"
+                aria-label={t("按首字母跳转")}
+                data-count={segs.length}
+                value={segs.some((s) => s.head === atHead) ? atHead : segs[0].head}
+                // One control instead of a chip per letter: 27 chips wrap into a
+                // second row with a single orphan letter in a wide window, and in a
+                // narrow one they wrap into three — while the pinned head already
+                // says which bucket is being read. Closed, this shows that same
+                // letter, so it reads as a position and works as a way out; holding
+                // focus on it and walking the list steps through the buckets.
+                onChange={(e) => jumpTo(e.target.value, false)}
+              >
+                {segs.map((s) => (
+                  <option key={s.head} value={s.head}>{s.head}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         {/* One grid per bucket, each wrapped, so the letter can stick inside its
             own run and gets pushed out by the next one. A single grid carrying
@@ -3319,7 +3395,7 @@ function AppsPane({
             grid, so columns still line up from one run to the next. */}
         <div className="apps-runs" ref={gridRef}>
           {segs.map((s) => (
-            <div className="apps-run" key={s.head}>
+            <div className="apps-run" key={s.head} data-head={s.head}>
               <div className="apps-seg" aria-hidden="true">{s.head}</div>
               <div className="apps-grid">
                 {s.items.map(({ a, i }) => {

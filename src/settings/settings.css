@@ -713,6 +713,7 @@ textarea.input {
 .list-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
 }
@@ -947,6 +948,28 @@ textarea.input {
    the run being read stays in sight, and the next run's head pushes it out
    instead of both sharing the top edge (inside one grid the containing block is
    the grid, which pinned all 22 letters at once). */
+/* The jump control: the pinned head answers "which bucket am I in" and can never
+   take you to another one; this select shows that same letter and opens the way
+   out. A chip per letter was tried first and wrapped — one orphan letter on a
+   second row in a wide window, three rows in a narrow one — because 27 letters
+   times a touch target is wider than the pane at any comfortable size. It sits on
+   the filter row so the page grows no new band of chrome. */
+.apps-jump {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.apps-jump-label {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+}
+.apps-jump-select {
+  min-width: 68px;
+  height: 26px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-caption);
+}
 .apps-runs {
   display: flex;
   flex-direction: column;

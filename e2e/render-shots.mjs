@@ -713,6 +713,21 @@ const APPS_GROUPS_PROBE = {
   stable: -1,
 };
 
+// The jump control: one select holding every bucket letter, its value tracking
+// the pinned head, and a choice that lands that bucket's head on the top edge with
+// the arrows' cursor parked on its first tile.
+const APPS_JUMP_PROBE = {
+  options: 0,
+  count: 0,
+  letters: "",
+  heads: "",
+  note: null,
+  value: "",
+  current: "",
+  jump: null,
+  keyed: "",
+};
+
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
   await evaluate(`(() => {
@@ -1103,7 +1118,120 @@ const SETTINGS_STATES = {
     APPS_GROUPS_PROBE.pin = JSON.stringify(pin);
     APPS_GROUPS_PROBE.stable = pin && pin2 && pin.head === pin2.head && Math.abs(pin.top - pin2.top) <= 1 ? 1 : 0;
   },
-  // A delete has to leave the window saying what went and how to get it back.
+  // The pinned head says which bucket you are in; it can never take you to
+  // another one. The select beside the filter is the way out, and what is checked
+  // here is the whole loop: every bucket offered once, its value following the
+  // head that owns the top edge, a choice that puts that head on the edge with the
+  // arrows' cursor on its first tile, and the same journey done by keyboard alone.
+  "settings-apps-jump": async () => {
+    await clickNav("应用");
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      const n = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+      if (n > 0) break;
+    }
+    APPS_JUMP_PROBE.options = await evaluate(`document.querySelectorAll(".sb-pane .apps-jump-select option").length`);
+    APPS_JUMP_PROBE.count = await evaluate(
+      `Number(document.querySelector(".sb-pane .apps-jump-select")?.dataset.count || 0)`,
+    );
+    APPS_JUMP_PROBE.letters = await evaluate(
+      `[...document.querySelectorAll(".sb-pane .apps-jump-select option")].map((el) => el.textContent.trim()).join("")`,
+    );
+    APPS_JUMP_PROBE.heads = await evaluate(
+      `[...document.querySelectorAll(".sb-pane .apps-run")].map((el) => el.dataset.head || "").join("")`,
+    );
+    APPS_JUMP_PROBE.note = await evaluate(
+      `document.querySelector(".sb-pane .apps-jump-select")?.getAttribute("aria-label") || ""`,
+    );
+    APPS_JUMP_PROBE.value = await evaluate(`document.querySelector(".sb-pane .apps-jump-select")?.value || ""`);
+    APPS_JUMP_PROBE.current = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const cr = c.getBoundingClientRect();
+      const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
+        const b = run.querySelector(".apps-seg").getBoundingClientRect();
+        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+      });
+      // At the very top the first head has not crossed the edge yet, and the
+      // control already names it; read the same rule the page uses.
+      return hit ? hit.dataset.head || "" : c.scrollTop <= 1 ? document.querySelector(".sb-pane .apps-run")?.dataset.head || "" : "";
+    })()`);
+    // Pick a bucket that still has most of a screen under it: the last one cannot
+    // reach the top edge (there is nothing left to scroll), and that would look
+    // like a dead control for reasons the control is not responsible for.
+    const pick = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const cr = c.getBoundingClientRect();
+      const max = c.scrollHeight - c.clientHeight;
+      const sel = document.querySelector(".sb-pane .apps-jump-select");
+      const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      const by = new Map(runs.map((r) => [r.dataset.head || "", r.getBoundingClientRect().top - cr.top + c.scrollTop]));
+      const cand = [...sel.options].filter((o) => {
+        const off = by.get(o.value);
+        return off !== undefined && off > max * 0.25 && off <= max * 0.6;
+      });
+      const target = cand[0] || sel.options[Math.floor(sel.options.length / 2)];
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+      set.call(sel, target.value);
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      return target.value;
+    })()`);
+    await sleep(520);
+    APPS_JUMP_PROBE.jump = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const cr = c.getBoundingClientRect();
+      const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      const hit = runs.find((run) => {
+        const b = run.querySelector(".apps-seg").getBoundingClientRect();
+        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+      });
+      const sel = document.querySelector(".sb-pane .apps-jump-select");
+      const cs = hit ? getComputedStyle(hit.querySelector(".apps-seg")) : null;
+      const bg = cs ? cs.backgroundColor : "";
+      const tiles = [...document.querySelectorAll(".sb-pane .app-tile")];
+      return JSON.stringify({
+        picked: ${JSON.stringify(pick)},
+        head: hit ? hit.dataset.head || "" : "",
+        headTop: hit ? Math.round(hit.querySelector(".apps-seg").getBoundingClientRect().top - cr.top) : 999,
+        band: bg.startsWith("rgba") ? Number(bg.slice(bg.lastIndexOf(",") + 1, -1)) >= 0.99 : bg !== "" && bg !== "transparent",
+        value: sel ? sel.value : "",
+        cursorAt: tiles.findIndex((t) => t.tabIndex === 0),
+        firstOfRun: hit ? tiles.indexOf(hit.querySelector(".app-tile")) : -1,
+      });
+    })()`);
+    // Then the same trip without a pointer: back to the top (so focusing the
+    // control scrolls nothing), step it once with the arrow key, and the bucket it
+    // names has to take the edge.
+    await evaluate(`(() => { document.querySelector(".sb-content").scrollTop = 0; return 1; })()`);
+    await sleep(320);
+    const before = await evaluate(`(() => {
+      const sel = document.querySelector(".sb-pane .apps-jump-select");
+      sel.focus();
+      const at = sel.selectedIndex;
+      const want = sel.options[Math.min(sel.options.length - 1, at + 1)];
+      return want ? want.value : "";
+    })()`);
+    await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 });
+    await sleep(520);
+    APPS_JUMP_PROBE.keyed = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const cr = c.getBoundingClientRect();
+      const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
+        const b = run.querySelector(".apps-seg").getBoundingClientRect();
+        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+      });
+      const sel = document.querySelector(".sb-pane .apps-jump-select");
+      const tiles = [...document.querySelectorAll(".sb-pane .app-tile")];
+      return JSON.stringify({
+        want: ${JSON.stringify(before)},
+        value: sel ? sel.value : "",
+        head: hit ? hit.dataset.head || "" : "",
+        cursorAt: tiles.findIndex((t) => t.tabIndex === 0),
+        firstOfRun: hit ? tiles.indexOf(hit.querySelector(".app-tile")) : -1,
+        focus: document.activeElement === sel ? "select" : document.activeElement?.className || "",
+      });
+    })()`);
+  },  // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
   // gone with the strip naming it — the sonner-style toast that used to say
   // "已保存" told nobody anything.
@@ -1446,7 +1574,47 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
           `   apps groups debug segs=${APPS_GROUPS_PROBE.segs} letters="${APPS_GROUPS_PROBE.letters}" heads="${heads}" ordered=${ordered} nonEmpty=${nonEmpty} filtered=${APPS_GROUPS_PROBE.afterFilterSegs} pin=${APPS_GROUPS_PROBE.pin} stable=${APPS_GROUPS_PROBE.stable}`,
         );
     }
-    if (label === "settings-undo") {
+    if (label === "settings-apps-jump") {
+      // Every bucket offered exactly once and in bucket order, the value naming the
+      // head on the top edge, a choice that lands that head on the edge with its
+      // first tile on the arrows' cursor, and one arrow step of the same control
+      // reaching the next bucket.
+      let jump = null;
+      let keyed = null;
+      try {
+        jump = JSON.parse(APPS_JUMP_PROBE.jump);
+        keyed = JSON.parse(APPS_JUMP_PROBE.keyed);
+      } catch {
+        jump = null;
+        keyed = null;
+      }
+      const jumpOk =
+        APPS_JUMP_PROBE.options >= 5 &&
+        APPS_JUMP_PROBE.count === APPS_JUMP_PROBE.options &&
+        APPS_JUMP_PROBE.letters === APPS_JUMP_PROBE.heads &&
+        (APPS_JUMP_PROBE.note || "").length > 0 &&
+        APPS_JUMP_PROBE.value === APPS_JUMP_PROBE.current &&
+        jump !== null &&
+        jump.picked.length === 1 &&
+        jump.head === jump.picked &&
+        jump.headTop <= 1 &&
+        jump.headTop > -40 &&
+        jump.band === true &&
+        jump.value === jump.picked &&
+        jump.cursorAt === jump.firstOfRun &&
+        jump.firstOfRun > 0 &&
+        keyed !== null &&
+        keyed.want !== "" &&
+        keyed.value === keyed.want &&
+        keyed.head === keyed.want &&
+        keyed.cursorAt === keyed.firstOfRun &&
+        keyed.focus === "select";
+      undoOk = jumpOk ? 1 : 0;
+      if (!jumpOk)
+        console.log(
+          `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
+        );
+    }    if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
         const el = document.querySelector(".sb-footer .undo");
@@ -1495,6 +1663,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                   : 1
                 : label === "settings-apps-filter" ||
                     label === "settings-apps-launch" ||
+                    label === "settings-apps-jump" ||
                     label === "settings-apps-groups"
                   ? /应用/.test(s.pane ?? "")
                     ? 0

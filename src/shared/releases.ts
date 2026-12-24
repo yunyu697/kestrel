@@ -27,6 +27,44 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.17",
+    date: "2026-12-24",
+    title: {
+      zh: "应用页可按字母直达",
+      en: "Jump straight to a letter",
+      ja: "頭文字から直接移動",
+      es: "Salto directo a una letra",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "应用页筛选框下面加一排字母，点哪一个就跳到哪一段，滚到哪里哪个字母点亮",
+          en: "A row of letters under the filter: one press opens that run, and the letter of the run being read stays lit",
+          ja: "絞り込み欄の下に文字の列を置き、押した区切りへ移動。読んでいる区切りの文字が点灯します",
+          es: "Una fila de letras bajo el filtro: al pulsar una se abre su tramo y la del tramo en curso queda encendida",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "字母条左右键可走，键盘按回来不必逐个 Tab",
+          en: "Left and right walk the letters, so reaching one needs no run of Tab presses",
+          ja: "左右キーで文字の列を移動でき、Tab を連打せずに済みます",
+          es: "Las flechas recorren las letras, sin una ristra de Tabs para llegar a una",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "跳过去的段头正好停在顶边，第一块瓦片就是该字母的第一项",
+          en: "The target letter stops at the top edge, with its first tile on the arrow keys' cursor",
+          ja: "移動先の見出しは上端に止まり、その文字の 1 枚目にキーのカーソルが乗ります",
+          es: "La letra de destino queda en el borde superior y su primera casilla bajo el cursor de flechas",
+        },
+      },
+    ],
+  },  {
     version: "1.7.16",
     date: "2026-12-24",
     title: {
