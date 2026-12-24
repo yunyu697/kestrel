@@ -697,6 +697,25 @@ textarea.input {
 }
 
 /* list rows (favorites, engines, commands) */
+/* A filter row sits above the list it filters and stays one line: the field is
+   fixed-lane (`.apps-filter`), the count is the only thing that may shrink, and
+   the pair is aligned to the top of the section so the list below does not shift
+   sideways when the count appears. */
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.list-toolbar + .list {
+  margin-top: 0;
+}
+.list-count {
+  font-size: 12px;
+  color: var(--text-2);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .list {
   display: flex;
   flex-direction: column;

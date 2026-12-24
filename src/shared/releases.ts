@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.12",
+    date: "2026-12-24",
+    title: {
+      zh: "长列表可以就地过滤",
+      en: "Long lists can be filtered in place",
+      ja: "長いリストは、その場で絞り込めます",
+      es: "Las listas largas se pueden filtrar en el sitio",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "命令列表超过八条时出现过滤框，按名称、关键字或目标筛选",
+          en: "A filter box appears once the command list passes eight rows, matching name, keyword or target",
+          ja: "コマンドが 8 件を超えると絞り込み欄が出て、名前・キーワード・対象で探せます",
+          es: "Con más de ocho comandos aparece un cuadro de filtro por nombre, palabra clave u objetivo",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "过滤时显示命中条数，Esc 一次清空",
+          en: "While filtering, the match count is shown and Esc clears the field",
+          ja: "絞り込み中は件数を表示し、Esc で一度に解除できます",
+          es: "Al filtrar se muestra cuántos coinciden y Esc vacía el campo",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "正在编辑的行不会被过滤掉，改到一半的命令不会消失",
+          en: "A row being edited is never filtered away, so a half-typed command stays on screen",
+          ja: "編集中の行は絞り込みで消えず、入力途中のコマンドが画面から外れません",
+          es: "La fila en edición no se filtra: un comando a medio escribir sigue a la vista",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.11",
     date: "2026-12-24",
     title: {

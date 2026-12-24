@@ -2481,13 +2481,44 @@ function WebPane({
       s.webEngines.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e))
     );
 
+  // Same local filter as the command list: display only, stored order untouched.
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const rows = s.webEngines.filter((e) => {
+    if (edit?.id === e.id) return true;
+    if (!needle) return true;
+    const hay = `${e.name} ${e.keyword} ${e.url}`.toLowerCase();
+    return needle.split(/\s+/).every((tok) => hay.includes(tok));
+  });
+  const showFilter = s.webEngines.length >= 8;
+
   return (
     <>
       <h1>{t("搜索引擎")}</h1>
       <p className="pane-sub">{t("输入「关键字 + 空格 + 词」即可直接搜索。在搜索框使用如 g 猫 触发。")}</p>
       <Section title={t("引擎列表")}>
+        {showFilter && (
+          <div className="list-toolbar">
+            <input
+              type="search"
+              className="input apps-filter"
+              value={query}
+              placeholder={t("筛选引擎")}
+              aria-label={t("筛选引擎")}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+              }}
+            />
+            {needle && (
+              <span className="list-count">
+                {t("显示 {n} / {total} 条", { n: rows.length, total: s.webEngines.length })}
+              </span>
+            )}
+          </div>
+        )}
         <div className="list">
-          {s.webEngines.map((e) => (
+          {rows.map((e) => (
             <div key={e.id}>
               {edit?.id === e.id ? (
                 <EngineEditor
@@ -2532,6 +2563,9 @@ function WebPane({
               )}
             </div>
           ))}
+          {s.webEngines.length > 0 && rows.length === 0 && !edit?.isNew && (
+            <div className="lr-empty">{t("没有匹配的引擎。")}</div>
+          )}
         </div>
         {edit?.isNew && (
           <EngineEditor
@@ -2697,13 +2731,53 @@ function CommandsPane({
     );
   };
 
+  /**
+   * The list grows one hand-typed command at a time and nothing here is
+   * sortable, so past a dozen rows the only way to find one is to read all of
+   * them. A local filter answers 「where is that command」 without touching the
+   * stored order — the array is never re-sorted, only filtered for display.
+   */
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const rows = s.customCommands.filter((c) => {
+    // A row opened for editing must never be filtered away underneath the
+    // editor: the editor lives inside the row, so hiding the row would throw
+    // the half-typed command off the screen without saving or cancelling it.
+    if (edit?.id === c.id) return true;
+    if (!needle) return true;
+    const hay = `${c.name} ${c.keyword} ${c.action} ${c.target} ${c.args} ${c.description ?? ""}`.toLowerCase();
+    return needle.split(/\s+/).every((tok) => hay.includes(tok));
+  });
+  // Below this many rows the field costs more attention than it saves.
+  const showFilter = s.customCommands.length >= 8;
+
   return (
     <>
       <h1>{t("自定义命令")}</h1>
       <p className="pane-sub">{t("添加自己的快捷指令：打开网址、运行程序或执行命令。")}</p>
       <Section title={t("命令列表")}>
+        {showFilter && (
+          <div className="list-toolbar">
+            <input
+              type="search"
+              className="input apps-filter"
+              value={query}
+              placeholder={t("筛选命令")}
+              aria-label={t("筛选命令")}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+              }}
+            />
+            {needle && (
+              <span className="list-count">
+                {t("显示 {n} / {total} 条", { n: rows.length, total: s.customCommands.length })}
+              </span>
+            )}
+          </div>
+        )}
         <div className="list">
-          {s.customCommands.map((c) => (
+          {rows.map((c) => (
             <div key={c.id}>
               {edit?.id === c.id ? (
                 <CommandEditor
@@ -2765,6 +2839,9 @@ function CommandsPane({
           ))}
           {s.customCommands.length === 0 && (
             <div className="lr-empty">{t("暂无自定义命令。")}</div>
+          )}
+          {s.customCommands.length > 0 && rows.length === 0 && !edit?.isNew && (
+            <div className="lr-empty">{t("没有匹配的命令。")}</div>
           )}
           {edit?.isNew && (
             <CommandEditor

@@ -654,6 +654,23 @@ const NEW_CMD_TARGET = "C:\\Windows\\System32\\notepad.exe";
 // scrolled away, and where 索引 (never scrolled by anyone) opened.
 const SCROLL_PROBE = { mark: -1, fresh: -1 };
 
+// Rows left after the filter was applied, and rows left while a row was open for
+// editing under a query that matches nothing.
+const FILTER_PROBE = { before: -1, whileEditing: -1, editorWhileEditing: false, emptyWhileEditing: true };
+
+// Same native-setter trick as the editor field, aimed at the list filter.
+const setFilterValue = async (value) => {
+  await evaluate(`(() => {
+    const inp = document.querySelector(".sb-pane .list-toolbar input");
+    if (!inp) return 0;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    set.call(inp, ${JSON.stringify(value)});
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+    return 1;
+  })()`);
+  await sleep(280);
+};
+
 // Three states, one per sentence this release has to keep true: a settled
 // index, a walk that this window did not start, and a shortcut the system
 // refused. Each is the state a person actually hits — none of them is a mock-up
@@ -764,6 +781,37 @@ const SETTINGS_STATES = {
     await clickNav("索引");
     SCROLL_PROBE.fresh = await evaluate(`Math.round(document.querySelector(".sb-content").scrollTop)`);
     await clickNav("外观");
+    await sleep(300);
+  },
+  // Nine hand-typed commands, then a filter typed over them. The field only
+  // exists past eight rows, so the shot shows both halves: the box with a query
+  // in it, and the count that says how many of nine survived. The last step
+  // opens the editor on a row that the current query matches, then types a query
+  // that matches nothing — the row being edited has to survive, because the
+  // editor lives inside it.
+  "settings-command-filter": async () => {
+    await clickNav("自定义命令");
+    for (let i = 0; i < 9; i++) {
+      await clickAddCommand();
+      await fillEditorValue("目标", i < 3 ? NEW_CMD_TARGET : NEW_CMD_TARGET.replace("notepad", "mspaint"));
+      await clickEditorSave();
+      await sleep(240);
+    }
+    await setFilterValue("notepad");
+    FILTER_PROBE.before = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+    // Open the editor on the first surviving row, then filter it away.
+    await evaluate(`(() => {
+      const row = document.querySelector(".sb-pane .list-row");
+      row?.querySelector('button[title="编辑"]')?.click();
+      return row ? 1 : 0;
+    })()`);
+    await sleep(300);
+    await setFilterValue("nomatchatall");
+    FILTER_PROBE.whileEditing = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+    FILTER_PROBE.editorWhileEditing = await evaluate(`!!document.querySelector(".sb-pane .lr-edit")`);
+    FILTER_PROBE.emptyWhileEditing = await evaluate(`!!document.querySelector(".sb-pane .lr-empty")`);
+    await sleep(200);
+    await setFilterValue("notepad");
     await sleep(300);
   },
   // A delete has to leave the window saying what went and how to get it back.
@@ -985,6 +1033,33 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       if (!undoOk)
         console.log(`   scroll debug mark=${mark} fresh=${SCROLL_PROBE.fresh} back=${back}`);
     }
+    if (label === "settings-command-filter") {
+      // The row under the editor is replaced by the editor in the DOM, so the
+      // three matches read as two `.list-row` plus one `.lr-edit`.
+      const rows = await evaluate(`document.querySelectorAll(".sb-pane .list-row").length`);
+      const count = await evaluate(`(() => {
+        const el = document.querySelector(".sb-pane .list-count");
+        return el ? el.innerText.trim() : "";
+      })()`);
+      const edited = await evaluate(`!!document.querySelector(".sb-pane .lr-edit")`);
+      // Three of nine carry notepad, six carry mspaint: the filter has to cut the
+      // list to the three, and the count has to agree with it. The denominator is
+      // whatever the profile holds — 9 here, more if the fixture shipped rows.
+      const m = /(\d+)\s*\/\s*(\d+)/.exec(count);
+      const filtered =
+        FILTER_PROBE.before === 3 && rows === 2 && edited && m && m[1] === "3" && Number(m[2]) >= 9;
+      // A row under the editor must not vanish when the query stops matching it:
+      // every other row goes, the editor stays, and the empty note stays off.
+      const kept =
+        FILTER_PROBE.whileEditing === 0 &&
+        FILTER_PROBE.editorWhileEditing === true &&
+        FILTER_PROBE.emptyWhileEditing === false;
+      undoOk = filtered && kept ? 1 : 0;
+      if (!undoOk)
+        console.log(
+          `   filter debug before=${FILTER_PROBE.before} rows=${rows} count="${count}" edited=${edited} whileEditing=${FILTER_PROBE.whileEditing} editor=${FILTER_PROBE.editorWhileEditing} empty=${FILTER_PROBE.emptyWhileEditing}`,
+        );
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -1023,6 +1098,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
             : label === "settings-undo" ||
                 label === "settings-command-new" ||
                 label === "settings-command-edited" ||
+                label === "settings-command-filter" ||
                 label === "settings-draft-kept"
               ? /自定义命令/.test(s.pane ?? "")
                 ? 0
