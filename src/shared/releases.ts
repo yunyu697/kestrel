@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.19",
+    date: "2026-12-24",
+    title: {
+      zh: "窄窗的筛选行与首行瓦片都留在原位",
+      en: "The filter row and the first row of tiles stay put",
+      ja: "狭い窓でも絞り込み行と 1 行目が収まります",
+      es: "La fila de filtros y la primera fila se quedan en su sitio",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "660 宽筛选行溢出 3px，「跳到字母」被整块挤到第二行、白占 33px",
+          en: "At 660 wide the row ran 3px over: the jump control dropped to a line of its own and took 33px",
+          ja: "幅 660 で 3px あふれ、ジャンプ操作が 2 行目へ落ちて 33px を空費していました",
+          es: "A 660 de ancho la fila sobraba 3px: el salto caía a una línea propia y gastaba 33px",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "筛选行不再折行：余地由输入框让出，630 以下才收起文案，选择器带悬停说明",
+          en: "The row never wraps now: the field gives up the slack, the label only goes under 630, the select keeps a tooltip",
+          ja: "絞り込み行は折り返さず、余白は入力欄が受け持ち、630 未満でのみラベルを畳みます",
+          es: "La fila ya no se parte: el campo cede el espacio y la etiqueta solo se oculta bajo 630",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "窗口高 560 以下收窄段落间距，660×468 首行瓦片完整落在可视区内",
+          en: "Under 560 high the pane's paragraph gap tightens, so a full row of tiles fits at 660×468",
+          ja: "高さ 560 未満では段落の間隔を詰め、660×468 でも 1 行目が収まります",
+          es: "Bajo 560 de alto el hueco del párrafo se ajusta y una fila completa cabe a 660×468",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁加三条：筛选行一行、不横向溢出、首行瓦片整个在视口内",
+          en: "Three more gate checks: one-line row, no sideways overflow, first row of tiles inside the viewport",
+          ja: "検査を 3 項追加し、1 行であること、横あふれなし、1 行目が画面内に収まることを見ます",
+          es: "Tres controles más: fila de una línea, sin desborde lateral y primera fila dentro de la vista",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.18",
     date: "2026-12-24",
     title: {

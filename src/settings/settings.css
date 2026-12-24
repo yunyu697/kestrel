@@ -282,6 +282,18 @@ body.win-settings {
   margin: 0 0 var(--sp-5);
 }
 
+/* Under 560px of window height the page's own air is worth less than a complete
+   row of tiles: at 468 high the first row of the app wall ended 36px below the
+   work area's edge, so the wall opened on half a tile and a person had to scroll
+   to see one whole row. The filter row giving up its wrap (`.apps-toolbar`) took
+   back 33 of those pixels; this takes the last 12 and the row lands inside, in
+   every pane, by one rule rather than a patch on the wall. */
+@media (max-height: 560px) {
+  .sb-pane .pane-sub {
+    margin-bottom: var(--sp-3);
+  }
+}
+
 /* The update job, on whatever tab this window is on.
    Sticky, because the panes scroll: a strip that scrolls away would answer
    「下载到哪了」 only until the user looks at something else — and the whole
@@ -929,6 +941,26 @@ textarea.input {
   .apps-filter {
     width: 160px;
     flex-basis: 160px;
+  }
+}
+/* One line, always. At 660 wide the row held 99 + 160 + 58 + 120 = 437 of content
+   and 24 of gaps in a 458px lane — three pixels over — and wrapping answered by
+   dropping the whole jump control onto a second row of its own: 33px of height
+   the wall could not spare at 468 high (the first row of tiles ended below the
+   work area's edge). The field is the item that can give, so the row never wraps:
+   it shrinks from 160 toward its 120 floor, and under 630 the label goes first and
+   leaves the select holding the slot alone — at 660 the field gives back the three
+   pixels and the row keeps its label; only below 630 would the label push the field
+   under its floor. */
+.apps-toolbar {
+  flex-wrap: nowrap;
+}
+.apps-toolbar .apps-jump {
+  flex: none;
+}
+@media (max-width: 630px) {
+  .apps-toolbar .apps-jump-label {
+    display: none;
   }
 }
 .apps-grid {

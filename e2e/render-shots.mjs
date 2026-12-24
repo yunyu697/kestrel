@@ -741,6 +741,13 @@ const APPS_WALL_PROBE = {
   clipped: 0,
   over: 0,
   room: 0,
+  // The filter row and the first row of tiles, which is what a wall at 468 high
+  // had no room for: at 660 wide the row overflowed by three pixels, wrapping the
+  // jump control onto a line of its own took 33px, and the first tile row ended
+  // 36px below the work area's edge — the wall opened on a half tile.
+  tbH: 0,
+  tbOver: 0,
+  firstFit: 0,
 };
 
 // Same native-setter trick as the editor field, aimed at the list filter.
@@ -1264,6 +1271,10 @@ const SETTINGS_STATES = {
       const tiles = [...document.querySelectorAll(".sb-pane .app-tile")];
       const first = tiles[0];
       if (!pane || !first) return "{}";
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      const sc = document.querySelector(".sb-content");
+      const tbr = tb ? tb.getBoundingClientRect() : null;
+      const scr = sc ? sc.getBoundingClientRect() : null;
       const fr = first.getBoundingClientRect();
       const pr = pane.getBoundingClientRect();
       const ico = first.querySelector(".at-ico");
@@ -1299,6 +1310,11 @@ const SETTINGS_STATES = {
             (parseFloat(cs.columnGap) || 0) -
             icoW,
         ),
+        // One line of filter row, and the first row of tiles inside the work area
+        // rather than hanging past its bottom edge.
+        tbH: tbr ? Math.round(tbr.height) : 0,
+        tbOver: tb ? Math.round(tb.scrollWidth - tb.clientWidth) : 0,
+        firstFit: scr && fr.bottom <= scr.bottom + 0.5 ? 1 : 0,
       });
     })()`);
     Object.assign(APPS_WALL_PROBE, JSON.parse(wall || "{}"));
@@ -1700,7 +1716,12 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         APPS_WALL_PROBE.ico >= 32 &&
         APPS_WALL_PROBE.wrapped <= 4 &&
         APPS_WALL_PROBE.clipped <= 3 &&
-        APPS_WALL_PROBE.over === 0;
+        APPS_WALL_PROBE.over === 0 &&
+        // The row is one line at every width, and the wall's first row sits inside
+        // the work area instead of starting below its bottom edge.
+        APPS_WALL_PROBE.tbH <= 40 &&
+        APPS_WALL_PROBE.tbOver <= 0 &&
+        APPS_WALL_PROBE.firstFit === 1;
       undoOk = wallOk ? 1 : 0;
       if (!wallOk) console.log(`   apps wall debug ${JSON.stringify(APPS_WALL_PROBE)}`);
     }

@@ -3341,7 +3341,7 @@ function AppsPane({
         {/* 237 tiles is a wall; without a filter the only way to find one was
             to scroll the whole grid. Type=search also gives the native clear
             button, so the field needs no extra control of its own. */}
-        <div className="list-toolbar">
+        <div className="list-toolbar apps-toolbar">
           <button
             className="btn"
             data-variant="primary"
@@ -3370,6 +3370,9 @@ function AppsPane({
               <select
                 className="select apps-jump-select"
                 aria-label={t("按首字母跳转")}
+                // The label yields first when the row gets tight, so the control
+                // itself has to carry the name it lost.
+                title={t("按首字母跳转")}
                 data-count={segs.length}
                 value={segs.some((s) => s.head === atHead) ? atHead : segs[0].head}
                 // One control instead of a chip per letter: 27 chips wrap into a
