@@ -9,6 +9,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { rustArm, rustFn } from "./lib/text-scan.mjs";
 
 const vars = new Map();
 const attrs = new Map();
@@ -152,13 +153,40 @@ assert.ok(
   !/apply_window_regions|WindowEvent::Resized/.test(libRs),
   "窗口区域裁剪没有清理干净",
 );
-// The settings window must stay a normal (non-layered) frameless window so
-// Win11 rounds its corners; a transparent one cannot be rounded.
-const settingsBlock = libRs.slice(libRs.indexOf("ensure_settings_window"));
+// The settings window is layered on purpose — the page draws the rounded card
+// and its shadow, and an opaque rect showed the webview's white canvas as a
+// wedge in each corner. Layering is only safe as a matched pair: the shape has
+// to come from somewhere, so a transparent builder without the frame strip, the
+// transparent backing colour and the card shape is the regression. Read the
+// whole body (WT-705): a character budget stopped short of the builder and this
+// check had been passing on a window it never looked at.
+const settingsBlock = rustFn(libRs, "ensure_settings_window");
+const builder = /WebviewWindowBuilder::new[\s\S]*?;/.exec(settingsBlock);
+assert.ok(builder, "设置窗口不再用 WebviewWindowBuilder 构建");
+const builderText = builder[0];
 assert.ok(
-  !/\.transparent\(true\)/.test(settingsBlock.slice(0, 1500)),
-  "设置窗口又变成透明分层窗口，圆角会失效",
+  /\.decorations\(false\)/.test(builderText),
+  "设置窗口又带上系统标题栏，自绘卡片会被 DWM 边框切开",
 );
+if (/\.transparent\(true\)/.test(builderText)) {
+  assert.ok(
+    /\.no_redirection_bitmap\(true\)/.test(builderText),
+    "设置窗口改成分层但没关重定向位图，拖动时会看到白底",
+  );
+  assert.ok(
+    /\.background_color\([^)]*Color\(0, 0, 0, 0\)\)/.test(builderText),
+    "设置窗口改成分层但毛玻璃底色不是全透明，圆角外会露出一块底",
+  );
+  assert.ok(
+    /shape_window\([^)]*WindowShape::InsetCard\)/.test(settingsBlock),
+    "设置窗口改成分层却没有把卡片形状贴上去，四角会是直角的透明缺口",
+  );
+} else {
+  assert.ok(
+    !/shape_window\([^)]*WindowShape::InsetCard\)/.test(settingsBlock),
+    "设置窗口不再分层，却还在按内嵌卡片整形",
+  );
+}
 
 // --- wake-up reliability -------------------------------------------------
 //
@@ -167,18 +195,20 @@ assert.ok(
 // grace period must take the focus back, and a later one must be confirmed
 // before hiding. The old code also decided this from `close_after_open`, which
 // means something else entirely (closing after opening a result).
-const focusArm = libRs.slice(libRs.indexOf('WindowEvent::Focused(false)'));
-const focusBlock = focusArm.slice(0, 1800);
+const focusBlock = rustArm(libRs, "WindowEvent::Focused(false)");
+// Call-shaped, not name-shaped: `includes("reclaim_focus")` also matches a
+// renamed or commented-out call, so a real regression could hide behind a
+// substring (caught by reverse proof, K-140).
 assert.ok(
-  focusBlock.includes("in_show_grace"),
+  /crate::ui::in_show_grace\(\)/.test(focusBlock),
   "失焦处理没有显示保护期，窗口会闪一下消失",
 );
 assert.ok(
-  focusBlock.includes("reclaim_focus"),
+  /crate::ui::reclaim_focus\(\s*window\.app_handle\(\)\s*\)/.test(focusBlock),
   "保护期内失焦没有抢回焦点",
 );
 assert.ok(
-  focusBlock.includes("dismiss_after_blur"),
+  /crate::ui::dismiss_after_blur\(\s*window\.app_handle\(\)\.clone\(\)\s*\)/.test(focusBlock),
   "失焦没有延迟确认，焦点抖动会直接关闭窗口",
 );
 assert.ok(

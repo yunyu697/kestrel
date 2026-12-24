@@ -12,6 +12,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { jsBlock } from "./lib/text-scan.mjs";
 import { folderMatches, folderQuery, isPathLike, matchKids, recentDirs, resolvePath } from "../src/shared/pathnav.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -117,10 +118,27 @@ assert.ok(
   "文件行没有渲染在子文件夹下面",
 );
 // The generic index list must stay out of the way while the folder list owns
-// the rows, or the same hit would appear twice.
+// the rows, or the same hit would appear twice. Assert the data flow, not the
+// name it happens to iterate today: the list used to map `navHits` directly and
+// now walks a segmented wrapper, so a literal `navHits.map` check went red on
+// correct code (WT-706). Whoever the collection is, it may only be built from
+// the index hits — never from the folder rows below.
+const genericList = /\{!plan && !qsFolderHits\.length && !\(quick && query === ""\) && ([A-Za-z_$][\w$]*)\.map\(/.exec(
+  launcher,
+);
 assert.ok(
-  /\{!plan && !qsFolderHits\.length && !\(quick && query === ""\) && navHits\.map/.test(launcher),
+  genericList,
   "子文件夹列出来时通用结果列表没有让开，同一条结果会出现两次",
+);
+const listSource = genericList[1];
+const listDeclText = jsBlock(launcher, `const ${listSource} =`);
+assert.ok(
+  !/qsFileHits|qsFolderHits/.test(listDeclText),
+  `通用结果列表的来源 ${listSource} 把子文件夹下的文件行也算进去了，会重复渲染`,
+);
+assert.ok(
+  /navHits/.test(listDeclText),
+  `通用结果列表的来源 ${listSource} 不再取自索引结果`,
 );
 // Preview follows the row actually selected: folders have no file to preview,
 // file rows below them do.
@@ -152,15 +170,15 @@ assert.ok(
 // ---- the box has to survive a Chinese/Japanese IME ----
 // Enter that commits a candidate, Backspace that edits the pinyin and the
 // arrows that walk the candidate window all arrive as keydown. Acting on them
-// would jump the dialog while the user is still typing 项目.
+// would jump the dialog while the user is still typing 项目. Both halves have to
+// be there (`isComposing` and the Windows keyCode 229), and both have to run
+// before the first key branch: an optional-chained read is still a read, so the
+// assertion looks at the guard, not at its exact spelling.
+const handler = jsBlock(launcher, "const onKeyDown");
+const imeGuard = /if \([^\n]*isComposing[^\n]*keyCode === 229[^\n]*\)\s*return;/.exec(handler);
+assert.ok(imeGuard, "键盘处理没有让开输入法：回车确认候选词会直接跳转");
 assert.ok(
-  /if \(e\.nativeEvent\.isComposing \|\| e\.keyCode === 229\) return;/.test(launcher),
-  "键盘处理没有让开输入法：回车确认候选词会直接跳转",
-);
-// The early return must sit at the top of the handler, before any key branch.
-const handler = launcher.slice(launcher.indexOf("const onKeyDown"));
-assert.ok(
-  handler.indexOf("isComposing") < handler.indexOf('e.key === "Escape"'),
+  handler.indexOf(imeGuard[0]) < handler.indexOf('e.key === "Escape"'),
   "输入法判断放在了按键分支之后，拦不住 Enter",
 );
 

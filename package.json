@@ -10,6 +10,7 @@
     "build": "npm run build:info && tsc --noEmit && vite build",
     "test:palettes": "esbuild scripts/test-palettes.mjs --bundle --platform=node --format=esm --outfile=.tmp/palettes-test.mjs && node .tmp/palettes-test.mjs",
     "test:controls": "node scripts/check-dead-controls.mjs",
+    "test:gates": "node scripts/check-gate-hygiene.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --lib",
     "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "check:rust": "npm run test:rust && npm run lint:rust",
