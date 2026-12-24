@@ -27,6 +27,45 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.16",
+    date: "2026-12-24",
+    title: {
+      zh: "应用页按行走、按屏翻",
+      en: "Row and page steps in the apps grid",
+      ja: "アプリ一覧を行・ページ単位で移動",
+      es: "Pasos por fila y por página en la cuadrícula",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "应用页的 ↓ 只往旁边挪一格：网格分成字母段后列数被读成 1，现在一步一行",
+          en: "Down moved one tile sideways: the column count read as 1 once the wall was split by letter, and now a press is a row",
+          ja: "下キーが隣の 1 枚へしか動かず、列数が 1 と読まれていました。今は 1 回で 1 行進みます",
+          es: "Abajo movía una casilla al lado porque el recuento de columnas leía 1; ahora una pulsación es una fila",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "同一片网格补上 PgUp / PgDn 翻屏，与启动器里的全部应用一致",
+          en: "PageUp and PageDown page through the same grid, as the launcher's app list already did",
+          ja: "同じ一覧に PgUp / PgDn を追加し、ランチャーの一覧と揃えました",
+          es: "PgUp y PgDn pasan de página en la misma cuadrícula, igual que en el lanzador",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "翻过去的瓦片一定落在可视范围内，不会被吸住的段头压住",
+          en: "A tile reached by key lands inside the view, clear of the pinned letter",
+          ja: "キーで移動したタイルは必ず表示範囲に入り、貼り付いた見出しに隠れません",
+          es: "La casilla alcanzada por teclado queda a la vista, libre de la cabecera fijada",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.15",
     date: "2026-12-24",
     title: {

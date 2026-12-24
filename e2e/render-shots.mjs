@@ -693,6 +693,11 @@ const APPS_LAUNCH_PROBE = {
   opened: "",
   note: "",
   afterRight: -1,
+  cols: -1,
+  afterDown: -1,
+  afterUp: -1,
+  afterPgDn: -1,
+  tileBand: "",
 };
 
 // Bucket heads on the same grid: how many runs the letters split it into, whether
@@ -970,6 +975,56 @@ const SETTINGS_STATES = {
     APPS_LAUNCH_PROBE.afterRight = await evaluate(
       `[...document.querySelectorAll(".sb-pane .app-tile")].indexOf(document.activeElement)`,
     );
+    // ↓ has to move a whole row, and a page key a whole screenful. Both were
+    // judged by nothing: the only key this state ever pressed was →, which steps
+    // one tile whether the column count is right or wrong. Since 1.7.15 the grid
+    // lives one level down (one grid per letter inside a flex column), so the
+    // column count read off the handle said 1 and ↓ crawled tile by tile.
+    const activeIndex = `[...document.querySelectorAll(".sb-pane .app-tile")].indexOf(document.activeElement)`;
+    APPS_LAUNCH_PROBE.cols = await evaluate(`(() => {
+      const g = document.querySelector(".sb-pane .apps-grid");
+      return g ? getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length : 0;
+    })()`);
+    await evaluate(`(() => {
+      document.querySelector(".sb-content").scrollTop = 0;
+      document.querySelectorAll(".sb-pane .app-tile")[0].focus();
+      return 1;
+    })()`);
+    await sleep(220);
+    const tap = async (key, code, vk) => {
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
+      await sleep(240);
+    };
+    await tap("ArrowDown", "ArrowDown", 40);
+    APPS_LAUNCH_PROBE.afterDown = await evaluate(activeIndex);
+    await tap("ArrowUp", "ArrowUp", 38);
+    APPS_LAUNCH_PROBE.afterUp = await evaluate(activeIndex);
+    await tap("PageDown", "PageDown", 34);
+    APPS_LAUNCH_PROBE.afterPgDn = await evaluate(activeIndex);
+    // Where that landing tile sits: it has to be inside the work area and clear of
+    // the pinned letter, or the walk jumps to a row nobody can see.
+    APPS_LAUNCH_PROBE.tileBand = await evaluate(`(() => {
+      const el = document.activeElement;
+      if (!el || !el.classList.contains("app-tile")) return "none";
+      const c = document.querySelector(".sb-content");
+      const cr = c.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      // The head that owns the top edge is the one a landing tile must clear; the
+      // other heads on screen still sit in the flow at their own run's start.
+      const segs = [...document.querySelectorAll(".sb-pane .apps-seg")];
+      const pinned = segs.find((s) => {
+        const r = s.getBoundingClientRect();
+        return r.top - cr.top <= 0 && r.bottom - cr.top > 0;
+      });
+      const band = pinned ? Math.round(pinned.getBoundingClientRect().bottom - cr.top) : 0;
+      return JSON.stringify({
+        top: Math.round(b.top - cr.top),
+        bottom: Math.round(b.bottom - cr.top),
+        view: Math.round(cr.height),
+        band,
+      });
+    })()`);
   },
   // The same grid walked by letter: the bucket heads the backend already tags
   // every row with, drawn once per run and pinned while the run is read.
@@ -1311,6 +1366,27 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         );
     }
     if (label === "settings-apps-launch") {
+      // The walk has to land on the tile the layout implies: ↓ one row, PageDown
+      // one screenful (and on a row boundary), and that tile has to be visible
+      // below the pinned letter. `afterRight === 1` alone passed a grid whose ↓
+      // walked a single tile per press.
+      let band = null;
+      try {
+        band = JSON.parse(APPS_LAUNCH_PROBE.tileBand);
+      } catch {
+        band = null;
+      }
+      const cols = APPS_LAUNCH_PROBE.cols;
+      const stepOk =
+        cols >= 2 &&
+        APPS_LAUNCH_PROBE.afterDown === cols &&
+        APPS_LAUNCH_PROBE.afterUp === 0 &&
+        APPS_LAUNCH_PROBE.afterPgDn >= cols * 2 &&
+        APPS_LAUNCH_PROBE.afterPgDn % cols === 0;
+      const bandOk =
+        band !== null &&
+        band.top >= band.band &&
+        band.bottom <= band.view;
       const launchOk =
         APPS_LAUNCH_PROBE.tiles > 0 &&
         APPS_LAUNCH_PROBE.allButtons === true &&
@@ -1319,11 +1395,13 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         APPS_LAUNCH_PROBE.tabStops === 1 &&
         /\.(exe|lnk)$/i.test(APPS_LAUNCH_PROBE.opened) &&
         APPS_LAUNCH_PROBE.note === "已启动" &&
-        APPS_LAUNCH_PROBE.afterRight === 1;
+        APPS_LAUNCH_PROBE.afterRight === 1 &&
+        stepOk &&
+        bandOk;
       undoOk = launchOk ? 1 : 0;
       if (!launchOk)
         console.log(
-          `   apps launch debug tiles=${APPS_LAUNCH_PROBE.tiles} buttons=${APPS_LAUNCH_PROBE.allButtons} heights="${APPS_LAUNCH_PROBE.heights}" tabStops=${APPS_LAUNCH_PROBE.tabStops} opened="${APPS_LAUNCH_PROBE.opened}" note="${APPS_LAUNCH_PROBE.note}" afterRight=${APPS_LAUNCH_PROBE.afterRight}`,
+          `   apps launch debug tiles=${APPS_LAUNCH_PROBE.tiles} buttons=${APPS_LAUNCH_PROBE.allButtons} heights="${APPS_LAUNCH_PROBE.heights}" tabStops=${APPS_LAUNCH_PROBE.tabStops} opened="${APPS_LAUNCH_PROBE.opened}" note="${APPS_LAUNCH_PROBE.note}" afterRight=${APPS_LAUNCH_PROBE.afterRight} cols=${cols} down=${APPS_LAUNCH_PROBE.afterDown} up=${APPS_LAUNCH_PROBE.afterUp} pgdn=${APPS_LAUNCH_PROBE.afterPgDn} band=${APPS_LAUNCH_PROBE.tileBand}`,
         );
     }
     if (label === "settings-apps-groups") {

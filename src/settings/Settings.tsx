@@ -3232,10 +3232,34 @@ function AppsPane({
   // Column count is read off the live grid rather than kept in step with
   // `minmax(140px, 1fr)`: the window is resizable and every skin sets its own
   // gap, so ↑↓ have to follow what the browser actually laid out.
+  //
+  // The handle sits on `.apps-runs` — the column of letter buckets — since 1.7.15
+  // split the wall into one grid per bucket. That container is a flex column, so
+  // its own `grid-template-columns` computes to `none`, and counting it said one
+  // column: on a four-wide wall ↓ moved to the tile next door and a 237-tile list
+  // needed 237 presses to reach the bottom. The laid-out grid is the bucket grid
+  // inside the handle, and every bucket shares the same auto-fill template.
+  const bucketGrid = () => gridRef.current?.querySelector<HTMLElement>(".apps-grid") ?? null;
   const columns = () => {
-    const g = gridRef.current;
+    const g = bucketGrid();
     if (!g) return 1;
     return Math.max(1, getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length);
+  };
+  // A screenful, measured the way the reader sees it: the work area's height over
+  // one row's pitch, minus the row they already read at the bottom edge. The
+  // launcher's app browser has had PgUp/PgDn since 1.6.8 and advertises them in
+  // its panel head; this grid of the same 237 programs had neither key.
+  const pageStep = () => {
+    const cols = columns();
+    const g = bucketGrid();
+    const scroller = gridRef.current?.closest<HTMLElement>(".sb-content") ?? null;
+    if (!g || !scroller) return cols;
+    const tile = g.querySelector<HTMLElement>(".app-tile");
+    const gap = parseFloat(getComputedStyle(g).rowGap) || 0;
+    const pitch = (tile?.getBoundingClientRect().height ?? 56) + gap;
+    if (pitch <= 0 || scroller.clientHeight <= 0) return cols;
+    const rows = Math.max(1, Math.floor(scroller.clientHeight / pitch) - 1);
+    return Math.max(cols, cols * rows);
   };
   const onTileKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
     const last = shown.length - 1;
@@ -3245,6 +3269,8 @@ function AppsPane({
     else if (e.key === "ArrowLeft") next = Math.max(0, i - 1);
     else if (e.key === "ArrowDown") next = Math.min(last, i + step);
     else if (e.key === "ArrowUp") next = Math.max(0, i - step);
+    else if (e.key === "PageDown") next = Math.min(last, i + pageStep());
+    else if (e.key === "PageUp") next = Math.max(0, i - pageStep());
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = last;
     if (next < 0 || next === i) return;
