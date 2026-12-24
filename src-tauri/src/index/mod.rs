@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// One indexed file or folder.
@@ -187,10 +187,25 @@ pub struct Index {
     /// a caveat about an index that was in fact whole — and the sentence stayed
     /// on screen after the reconcile had finished.
     pub partial: AtomicBool,
+    /// A walk is running that will *replace* an index which is still whole.
+    ///
+    /// The launcher told "正建立索引…" (and warned that results were filling in)
+    /// for a rebuild as well, even though the previous index answered every
+    /// query the whole time. Replacing and first-building are opposite promises,
+    /// so they cannot share one word.
+    pub rebuilding: AtomicBool,
     pub cancel: AtomicBool,
     pub scanned: AtomicUsize,
     pub current: RwLock<String>,
     pub ready: AtomicBool,
+    /// See `shape()`: bumped only when slots move or a slot changes meaning.
+    ///
+    /// A narrowed search re-uses the previous query's hit list as its candidate
+    /// set, which is only sound while those slots still point at the same
+    /// entries. Anything that moves or rewrites a slot bumps this; a plain
+    /// append does not, because appends never move an existing slot — the new
+    /// tail is scanned alongside the cached candidates instead.
+    pub shape: AtomicU64,
 }
 
 impl Index {
@@ -201,15 +216,34 @@ impl Index {
             last_built: RwLock::new(0),
             scanning: AtomicBool::new(false),
             partial: AtomicBool::new(false),
+            rebuilding: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             scanned: AtomicUsize::new(0),
             current: RwLock::new(String::new()),
             ready: AtomicBool::new(false),
+            shape: AtomicU64::new(0),
         })
     }
 
     pub fn count(&self) -> usize {
         self.store.read().entries.len()
+    }
+
+    /// The slot-shape counter: how often entry *slots* moved, or an existing
+    /// slot changed what it holds.
+    ///
+    /// A plain append is deliberately not counted. The watcher inserts all day
+    /// (a screenshot here, a build product there) and every insert would
+    /// otherwise invalidate a narrowed search — measured on this machine, four
+    /// of six keystrokes fell back to the full walk for exactly that reason.
+    /// Appends only ever make the entry list longer, so a candidate list from
+    /// before them stays valid and the new tail can simply be scanned too.
+    pub fn shape(&self) -> u64 {
+        self.shape.load(Ordering::Acquire)
+    }
+
+    fn reshaped(&self) {
+        self.shape.fetch_add(1, Ordering::Release);
     }
 
     /// Modification time the index holds for a path, if it knows the path.
@@ -234,6 +268,10 @@ impl Index {
         let mut store = self.store.write();
         store.entries = entries;
         store.by_path = map;
+        // Bumped while the write lock is held: a reader that takes the read
+        // lock must never see the new entry list paired with the old shape
+        // value, or it would trust slots that no longer mean anything.
+        self.reshaped();
         drop(store);
         *self.roots.write() = roots;
         *self.last_built.write() = chrono::Local::now().timestamp();
@@ -247,6 +285,9 @@ impl Index {
         let mut store = self.store.write();
         if let Some(&idx) = store.by_path.get(&*entry.path) {
             store.entries[idx] = entry;
+            // Same slot, different content: a name that did not match before
+            // may match now, so a cached candidate list must not be trusted.
+            self.reshaped();
         } else {
             let path = entry.path.clone();
             store.entries.push(entry);
@@ -316,7 +357,11 @@ impl Index {
                 }
             }
         }
-        drop_slots(entries, by_path, doomed)
+        let removed = drop_slots(entries, by_path, doomed);
+        if removed > 0 {
+            self.reshaped();
+        }
+        removed
     }
 
     /// Swap a directory's whole subtree for a fresh walk of it, in one write
@@ -341,6 +386,7 @@ impl Index {
             let idx = entries.len() - 1;
             by_path.insert(path, idx);
         }
+        self.reshaped();
         removed
     }
 
@@ -351,6 +397,7 @@ impl Index {
         self.ready.store(false, Ordering::Relaxed);
         // Nothing is left to be a part of: the next walk defines itself.
         self.partial.store(false, Ordering::Relaxed);
+        self.reshaped();
     }
 }
 

@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.34",
+    date: "2026-12-25",
+    title: {
+      zh: "重建索引时进度一直在动，打字也只在上次命中里继续筛",
+      en: "Rebuild progress keeps moving, and each keystroke only re-sorts the last hits",
+      ja: "再構築の進捗が止まらず、入力は前回の命中だけを絞り込みます",
+      es: "La reconstrucción avanza sin congelarse y cada tecla solo filtra los resultados anteriores",
+      "zh-TW": "重建索引時進度一直在動，打字也只在上次命中裡繼續篩",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "重建时的进度卡住半分钟再跳十万条的问题没了",
+          en: "Rebuild no longer freezes for half a minute and then jumps by 100k",
+          ja: "再構築の進捗が 30 秒止まって 10 万件跳ぶ問題を修正",
+          es: "La reconstrucción ya no se congela medio minuto y salta 100 mil",
+          "zh-TW": "重建時的進度卡住半分鐘再跳十萬條的問題沒了",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "重建索引单独算一种状态，不再说「结果会逐步出现」",
+          en: "A rebuild is its own state instead of claiming results are still filling in",
+          ja: "再構築は独立した状態になり「結果は順次表示」と言わなくなりました",
+          es: "Reconstruir es un estado propio y ya no avisa de resultados incompletos",
+          "zh-TW": "重建索引單獨算一種狀態，不再說「結果會逐步出現」",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "打的字越多越快：只在上一次的命中里继续筛",
+          en: "Longer queries get faster: only the previous hits are searched again",
+          ja: "入力が長いほど速く：前回の命中だけを再検索します",
+          es: "Cuanto más escribes, más rápido: solo se revisan los aciertos previos",
+          "zh-TW": "打的字越多越快：只在上一次的命中裡繼續篩",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "打字时索引还在背后增删文件，收窄也不会失效，新来的照样搜到",
+          en: "Files landing in the index mid-typing no longer defeat the narrowing",
+          ja: "入力中に索引へ増えたファイルでも絞り込みが無効にならず、拾えます",
+          es: "Los archivos que entran al índice al escribir ya no anulan el filtro",
+          "zh-TW": "打字時索引還在背後增刪檔案，收窄也不會失效，新來的照樣搜到",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页搜索的行索引存下来，重开窗口第一次搜不再等半秒",
+          en: "The settings row index is kept, so the first search after reopening does not wait",
+          ja: "設定検索の行索引を保存し、開き直し後の初回検索で待たなくなりました",
+          es: "El índice de filas de ajustes se guarda: la primera búsqueda ya no espera",
+          "zh-TW": "設定頁搜尋的行索引存下來，重開視窗第一次搜不再等半秒",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.33",
     date: "2026-12-25",
     title: {

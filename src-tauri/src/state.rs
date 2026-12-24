@@ -126,6 +126,26 @@ pub struct AppState {
     /// Cached device pixel ratio of the launcher window (f32 bits).
     /// `0` means "not measured yet".
     pub scale_bits: std::sync::atomic::AtomicU32,
+    /// What the last file search matched, so the next keystroke need not walk
+    /// all 592k entries again.
+    ///
+    /// Only sound while the entry set is unchanged and the new query is the old
+    /// one with more typed at the end (`search::narrows_from`); both are checked
+    /// by the caller, which takes this out and puts a fresh value back.
+    pub narrowed: Mutex<Option<Narrowed>>,
+}
+
+/// A previous query's hit slots: the candidate set for the next keystroke.
+///
+/// `shape` and `base_len` describe the entry list the slots were found in.
+/// Slots stay meaningful as long as no slot moved (see `Index::shape`); every
+/// entry appended since `base_len` is scanned alongside them, so a file the
+/// watcher added mid-word is still found.
+pub struct Narrowed {
+    pub query: String,
+    pub shape: u64,
+    pub base_len: usize,
+    pub matched: Vec<u32>,
 }
 
 impl AppState {
@@ -216,6 +236,7 @@ impl AppState {
             explorer_path: Mutex::new(None),
             launcher_visible: std::sync::atomic::AtomicBool::new(false),
             scale_bits: std::sync::atomic::AtomicU32::new(0),
+            narrowed: Mutex::new(None),
         })
     }
 

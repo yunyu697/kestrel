@@ -27,6 +27,17 @@ pub struct SearchResponse {
     pub total_matched: usize,
     pub query: String,
     pub hint: Option<String>,
+    /// Whether this query only re-scanned the previous query's hits.
+    ///
+    /// Exposed so a probe (and a bug report) can tell "the shortcut was used"
+    /// from "the shortcut exists": a slow keystroke and a slow keystroke that
+    /// also ignored the cache look identical from the outside.
+    #[serde(default)]
+    pub narrowed: bool,
+    /// The entry-list shape the scan ran against. Changes whenever a slot
+    /// moved, which is exactly what makes a cached hit list unusable.
+    #[serde(default)]
+    pub shape: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

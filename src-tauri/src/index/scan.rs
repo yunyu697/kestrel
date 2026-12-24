@@ -184,6 +184,64 @@ fn is_reparse_point(_meta: &std::fs::Metadata) -> bool {
 /// with a handful of files instead of ten thousand.
 const PROGRESS_STRIDE: usize = 8192;
 
+/// A live read on a walk, written from the walker threads themselves.
+///
+/// `counter` was only ever written from the consumer loop, which cannot run
+/// while jwalk is inside one directory: a build tree with a hundred thousand
+/// children is a single `process_read_dir` call, so the settings page sat on
+/// "已扫描 116,043 项" for thirty seconds while the disk was plainly working,
+/// then jumped by a hundred thousand. Since that callback already holds the
+/// sink lock, it can store the count and the directory it is inside for the
+/// price of one lock — and then the number moves whenever the walk moves,
+/// however lopsided the tree is.
+pub struct Progress {
+    walked: AtomicUsize,
+    here: Mutex<String>,
+    stop: AtomicBool,
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Progress {
+    pub fn new() -> Self {
+        Self {
+            walked: AtomicUsize::new(0),
+            here: Mutex::new(String::new()),
+            stop: AtomicBool::new(false),
+        }
+    }
+
+    pub fn walked(&self) -> usize {
+        self.walked.load(Ordering::Relaxed)
+    }
+
+    pub fn here(&self) -> String {
+        self.here.lock().clone()
+    }
+
+    /// Ask the walk to stop *descending*.
+    ///
+    /// `cancel` only lands on the consumer loop, and during one wide directory
+    /// the consumer has no item to look at: pressing 取消 while a build tree is
+    /// being drained did nothing at all until the whole subtree had been walked
+    /// (measured: still "rebuilding", counter still climbing, ten seconds
+    /// after the click). The walker threads are the only ones that can act, so
+    /// they get their own flag.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
+
+/// The stride-only walk, kept for the tests that read its reports.
+#[cfg(test)]
 pub fn scan<F>(
     opts: &ScanOptions,
     cancel: &AtomicBool,
@@ -193,7 +251,29 @@ pub fn scan<F>(
 where
     F: Fn(usize, &str) + Sync,
 {
-    walk(opts, cancel, counter, progress, PROGRESS_STRIDE, true)
+    walk(opts, cancel, counter, progress, PROGRESS_STRIDE, true, None)
+}
+
+/// The same walk, reporting per directory as well as per stride.
+pub fn scan_ticked<F>(
+    opts: &ScanOptions,
+    cancel: &AtomicBool,
+    counter: &AtomicUsize,
+    progress: F,
+    ticker: &Arc<Progress>,
+) -> Vec<Entry>
+where
+    F: Fn(usize, &str) + Sync,
+{
+    walk(
+        opts,
+        cancel,
+        counter,
+        progress,
+        PROGRESS_STRIDE,
+        true,
+        Some(Arc::clone(ticker)),
+    )
 }
 
 /// Entries for one directory and everything under it.
@@ -225,7 +305,7 @@ pub(crate) fn scan_subtree(
     // rayon pool per event costs more than walking a handful of entries.
     // `usize::MAX` never divides the seen-counter, so no progress is reported
     // and the 2.5M safety cap cannot fire: the budget below is the limit here.
-    let entries = walk(&opts, &cancel, &counter, |_, _| {}, usize::MAX, false);
+    let entries = walk(&opts, &cancel, &counter, |_, _| {}, usize::MAX, false, None);
     if entries.len() > budget {
         return None;
     }
@@ -239,6 +319,7 @@ fn walk<F>(
     progress: F,
     stride: usize,
     parallel: bool,
+    ticker: Option<Arc<Progress>>,
 ) -> Vec<Entry>
 where
     F: Fn(usize, &str) + Sync,
@@ -261,6 +342,8 @@ where
 
         let ex = excludes.clone();
         let sink_ref = Arc::clone(&sink);
+        // The callback owns what it touches, so it gets its own handle.
+        let tick = ticker.clone();
         let walker = WalkDir::new(root)
             .follow_links(false)
             // Honour the "index hidden files" setting. It used to be ignored
@@ -277,7 +360,15 @@ where
             // Build index entries on the parallel worker threads — metadata,
             // pinyin and string allocation are the expensive part and must
             // not run serially in the consumer loop.
-            .process_read_dir(move |_depth, _path, _state, children| {
+            .process_read_dir(move |_depth, dir, _state, children| {
+                // A cancelled walk must stop descending from here, not from the
+                // consumer loop: while this callback runs, that loop is blocked.
+                if let Some(t) = &tick {
+                    if t.stopped() {
+                        children.clear();
+                        return;
+                    }
+                }
                 let mut batch: Vec<Entry> = Vec::with_capacity(children.len());
                 children.retain_mut(|c| match c {
                     Ok(entry) => {
@@ -303,7 +394,22 @@ where
                     Err(_) => false,
                 });
                 if !batch.is_empty() {
-                    sink_ref.lock().extend(batch);
+                    let mut got = sink_ref.lock();
+                    got.extend(batch);
+                    // Report from here, not only from the consumer loop: this
+                    // callback is the only thing that runs while one wide
+                    // directory is being drained, which is exactly when the
+                    // number used to stand still for half a minute and the path
+                    // used to stay on the drive root.
+                    if let Some(t) = &tick {
+                        t.walked.store(base + got.len(), Ordering::Relaxed);
+                        let here = dir.to_string_lossy();
+                        let mut cur = t.here.lock();
+                        if cur.as_str() != here.as_ref() {
+                            cur.clear();
+                            cur.push_str(here.as_ref());
+                        }
+                    }
                 }
             });
 
@@ -402,6 +508,7 @@ mod tests {
             },
             8,
             true,
+            None,
         );
 
         let _ = std::fs::remove_dir_all(&dir);

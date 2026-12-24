@@ -280,7 +280,7 @@ export default function Launcher() {
     count: 0,
     scanned: 0,
   });
-  const shownCount = status.state === "scanning" ? status.scanned : status.count;
+  const shownCount = status.state === "scanning" || status.state === "rebuilding" ? status.scanned : status.count;
   const [toast, setToast] = useState<string | null>(null);
   const [toastOut, setToastOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -2295,9 +2295,11 @@ export default function Launcher() {
                   <span className="dot" data-state={status.state} />
                   {status.state === "scanning"
                     ? t("索引中 {n}", { n: shownCount.toLocaleString() })
-                    : status.state === "verifying"
-                      ? t("核对中 {n}", { n: shownCount.toLocaleString() })
-                      : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                    : status.state === "rebuilding"
+                      ? t("重建中 {n}", { n: shownCount.toLocaleString() })
+                      : status.state === "verifying"
+                        ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                        : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
             </>
@@ -2347,9 +2349,11 @@ export default function Launcher() {
                   <span className="dot" data-state={status.state} />
                   {status.state === "scanning"
                     ? t("索引中 {n}", { n: shownCount.toLocaleString() })
-                    : status.state === "verifying"
-                      ? t("核对中 {n}", { n: shownCount.toLocaleString() })
-                      : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                    : status.state === "rebuilding"
+                      ? t("重建中 {n}", { n: shownCount.toLocaleString() })
+                      : status.state === "verifying"
+                        ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                        : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
               <button

@@ -408,6 +408,7 @@ const en: Dict = {
   "已复制 {text}": "Copied {text}",
   "索引中 {n}": "Indexing {n}",
   "核对中 {n}": "Checking {n}",
+  "重建中 {n}": "Rebuilding {n}",
   "{n} 个文件": "{n} files",
   "{n} 条结果 · {ms} ms": "{n} results · {ms} ms",
   "{a} / {b} 条 · {ms} ms": "{a} of {b} · {ms} ms",
@@ -419,6 +420,7 @@ const en: Dict = {
   "已扫描 {n} 个文件。可先搜索应用与命令，文件结果会随索引完善逐步出现。":
     "Scanned {n} files. Apps and commands work already; file results appear as the index fills in.",
   "正在索引：{name}": "Indexing: {name}",
+  "正在重建索引：{name}": "Rebuilding index: {name}",
   "已收录 {n} 项": "{n} entries indexed",
   "已扫描 {n} 项": "{n} entries scanned",
   "重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？":
@@ -1115,6 +1117,7 @@ const ja: Dict = {
   "已复制 {text}": "{text} をコピーしました",
   "索引中 {n}": "インデックス中 {n}",
   "核对中 {n}": "確認中 {n}",
+  "重建中 {n}": "再構築中 {n}",
   "{n} 个文件": "{n} ファイル",
   "{n} 条结果 · {ms} ms": "{n} 件 · {ms} ms",
   "{a} / {b} 条 · {ms} ms": "{a} / {b} 件 · {ms} ms",
@@ -1126,6 +1129,7 @@ const ja: Dict = {
   "已扫描 {n} 个文件。可先搜索应用与命令，文件结果会随索引完善逐步出现。":
     "{n} ファイルをスキャンしました。アプリとコマンドはすぐ使えます。ファイル結果はインデックスの進行に伴って表示されます。",
   "正在索引：{name}": "インデックス中：{name}",
+  "正在重建索引：{name}": "再構築中：{name}",
   "已收录 {n} 项": "{n} 件を収録",
   "已扫描 {n} 项": "{n} 件をスキャン済み",
   "重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？":
@@ -1839,6 +1843,7 @@ const es: Dict = {
   "已复制 {text}": "{text} copiado",
   "索引中 {n}": "Indexando {n}",
   "核对中 {n}": "Verificando {n}",
+  "重建中 {n}": "Reconstruyendo {n}",
   "{n} 个文件": "{n} archivos",
   "{n} 条结果 · {ms} ms": "{n} resultados · {ms} ms",
   "{a} / {b} 条 · {ms} ms": "{a} de {b} · {ms} ms",
@@ -1850,6 +1855,7 @@ const es: Dict = {
   "已扫描 {n} 个文件。可先搜索应用与命令，文件结果会随索引完善逐步出现。":
     "{n} archivos escaneados. Las aplicaciones y comandos ya funcionan; los archivos aparecen a medida que avanza el índice.",
   "正在索引：{name}": "Indexando: {name}",
+  "正在重建索引：{name}": "Reconstruyendo el índice: {name}",
   "已收录 {n} 项": "{n} entradas indexadas",
   "已扫描 {n} 项": "{n} entradas escaneadas",
   "重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？":
@@ -2540,6 +2546,7 @@ const zhTW: Dict = {
   "已复制 {text}": "已複製 {text}",
   "索引中 {n}": "索引中 {n}",
   "核对中 {n}": "核對中 {n}",
+  "重建中 {n}": "重建中 {n}",
   "{n} 个文件": "{n} 個檔案",
   "{n} 条结果 · {ms} ms": "{n} 筆結果 · {ms} ms",
   "{a} / {b} 条 · {ms} ms": "{a} / {b} 筆 · {ms} ms",
@@ -2551,6 +2558,7 @@ const zhTW: Dict = {
   "已扫描 {n} 个文件。可先搜索应用与命令，文件结果会随索引完善逐步出现。":
     "已掃描 {n} 個檔案。可先搜尋應用程式與命令，檔案結果會隨索引完善逐步出現。",
   "正在索引：{name}": "正在索引：{name}",
+  "正在重建索引：{name}": "正在重建索引：{name}",
   "已收录 {n} 项": "已收錄 {n} 項",
   "已扫描 {n} 项": "已掃描 {n} 項",
   "重建索引会重新扫描所有索引磁盘，期间文件搜索结果可能不完整。确定继续？":

@@ -344,6 +344,10 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
     let mut hits: Vec<SearchHit> = Vec::new();
     let mut total_matched = 0usize;
     let mut hint: Option<String> = None;
+    // Reported back with the result so a probe can tell "the narrowed scan ran"
+    // from "it fell back to the whole index" — the timings look alike.
+    let mut narrowed_used = false;
+    let mut scan_shape = 0u64;
 
     if raw.is_empty() {
         // Suggestions: favorites, then most-used items, then a few commands.
@@ -478,6 +482,8 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             total_matched,
             query: raw.to_string(),
             hint,
+            narrowed: narrowed_used,
+            shape: scan_shape,
         };
     }
 
@@ -577,11 +583,41 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             fuzzy: settings.fuzzy_search,
             wildcard: settings.wildcard_search,
         };
+        // A previous query's hit slots, when the entry list has not moved and
+        // this query is that one with more typed at the end. Taken rather than
+        // borrowed so the lock is not held across a 100 ms scan; whatever this
+        // search produces goes back in at the end.
+        let prev = st.narrowed.lock().take();
         let store = st.index.store.read();
-        let (file_hits, total) = search::search_entries(&store.entries, &scorer, max);
+        // Read under the same read lock as the entries themselves: mutators
+        // bump `shape` while holding the write lock, so this pair is coherent.
+        let shape = st.index.shape();
+        let base_len = store.entries.len();
+        let only = prev.as_ref().and_then(|p| {
+            (p.shape == shape && search::narrows_from(&p.query, raw)).then_some(search::Only {
+                slots: &p.matched,
+                tail: p.base_len.min(base_len)..base_len,
+            })
+        });
+        let (file_hits, total, matched) =
+            search::search_entries_in(&store.entries, &scorer, max, only.clone());
+        narrowed_used = only.is_some();
+        scan_shape = shape;
         total_matched = total;
         drop(store);
         drop(usage);
+        // The slots are only meaningful for the entry set they were found in: a
+        // slot that moved under us means no cache at all.
+        *st.narrowed.lock() = if st.index.shape() == shape {
+            Some(crate::state::Narrowed {
+                query: raw.to_lowercase(),
+                shape,
+                base_len,
+                matched,
+            })
+        } else {
+            None
+        };
         hits.extend(file_hits);
         if st.index.partial.load(std::sync::atomic::Ordering::Relaxed) {
             hint = Some(crate::i18n::tr(&settings.language, "hint.indexing_partial").into());
@@ -617,6 +653,8 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
         total_matched,
         query: raw.to_string(),
         hint,
+        narrowed: narrowed_used,
+        shape: scan_shape,
     }
 }
 

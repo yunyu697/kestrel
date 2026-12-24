@@ -189,9 +189,11 @@ export interface BuildInfo {
 
 export interface IndexStatus {
   /// `verifying` is a reconcile: the index is complete and answers every query,
-  /// it is only being checked against the disks. Only `scanning` means what is
-  /// in the index is a part of the disks.
-  state: "idle" | "scanning" | "verifying" | "ready";
+  /// it is only being checked against the disks. `rebuilding` is a manual
+  /// rebuild: the *previous* index is complete and still answering while the
+  /// new one is walked, so neither may be reported as a first build. Only
+  /// `scanning` means what is in the index is a part of the disks.
+  state: "idle" | "scanning" | "rebuilding" | "verifying" | "ready";
   count: number;
   roots: string[];
   scanned: number;

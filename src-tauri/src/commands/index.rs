@@ -25,9 +25,15 @@ const OVERFLOW_COOLDOWN_MS: u64 = 30 * 60 * 1000;
 pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
     let scanning = state.index.scanning.load(Ordering::Relaxed);
     let partial = state.index.partial.load(Ordering::Relaxed);
+    let rebuilding = state.index.rebuilding.load(Ordering::Relaxed);
     IndexStatus {
         state: if scanning && partial {
             "scanning".into()
+        } else if scanning && rebuilding {
+            // A rebuild of an index that is still whole: every query keeps
+            // answering from it, so this must not be dressed up as a first
+            // build ("results fill in as it goes" would be a lie).
+            "rebuilding".into()
         } else if scanning {
             // A reconcile: the index is whole and searchable, it is only being
             // checked against the disks. Reporting this as "scanning" made the
@@ -187,11 +193,55 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
         .index
         .partial
         .store(state.index.count() == 0, Ordering::Relaxed);
+    state
+        .index
+        .rebuilding
+        .store(state.index.count() > 0, Ordering::Relaxed);
     state.index.cancel.store(false, Ordering::Relaxed);
     state.index.scanned.store(0, Ordering::Relaxed);
     if let Some(w) = state.watcher.lock().as_ref() {
         w.paused.store(true, Ordering::Relaxed);
     }
+
+    // The walk reports per directory; this thread is what turns that into the
+    // `scanned`/`current` the two windows read. It has to be a separate thread
+    // because those writes happen from the walker's own callbacks, which never
+    // run while the consumer loop is blocked inside one wide directory.
+    let ticker = std::sync::Arc::new(idx::scan::Progress::new());
+    let stop_tick = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tick_state = state.clone();
+    let tick_app = app.clone();
+    let tick_read = std::sync::Arc::clone(&ticker);
+    let tick_stop = std::sync::Arc::clone(&stop_tick);
+    let ticker_thread = std::thread::Builder::new()
+        .name("kestrel-scan-tick".into())
+        .spawn(move || {
+            let mut last_emit = 0u64;
+            while !tick_stop.load(Ordering::Relaxed) {
+                // Hand the cancel button to the walker threads; they are the
+                // only ones running while one wide directory is being drained.
+                if tick_state.index.cancel.load(Ordering::Relaxed) {
+                    tick_read.stop();
+                }
+                let n = tick_read.walked();
+                let here = tick_read.here();
+                if n > 0 {
+                    tick_state.index.scanned.store(n, Ordering::Relaxed);
+                }
+                if !here.is_empty() {
+                    *tick_state.index.current.write() = here.clone();
+                }
+                let now = crate::commands::now_ms() as u64;
+                if now.saturating_sub(last_emit) > 900 {
+                    last_emit = now;
+                    let _ = tick_app.emit(
+                        "index://progress",
+                        serde_json::json!({ "scanned": n, "current": here }),
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+        });
 
     std::thread::Builder::new()
         .name("kestrel-scan".into())
@@ -209,7 +259,7 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
             };
 
             let st = state.clone();
-            let entries = idx::scan::scan(
+            let entries = idx::scan::scan_ticked(
                 &opts,
                 &state.index.cancel,
                 &state.index.scanned,
@@ -229,7 +279,16 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
                         );
                     }
                 },
+                &ticker,
             );
+
+            // Stop the ticker before anything is cleared, or its next write
+            // could put a finished walk's directory back on screen.
+            stop_tick.store(true, Ordering::Relaxed);
+            if let Ok(h) = ticker_thread {
+                let _ = h.join();
+            }
+            state.index.rebuilding.store(false, Ordering::Relaxed);
 
             let count = entries.len();
             // A cancelled walk only produced a *partial* entry set. Swapping it

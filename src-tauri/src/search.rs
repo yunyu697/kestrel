@@ -651,31 +651,103 @@ impl TopK {
     }
 }
 
+/// The whole-array search. Only the tests need this shape now; the command
+/// goes through `search_entries_in`, which can also narrow.
+#[cfg(test)]
 pub fn search_entries(entries: &[Entry], scorer: &Scorer, limit: usize) -> (Vec<SearchHit>, usize) {
+    let (hits, total, _) = search_entries_in(entries, scorer, limit, None);
+    (hits, total)
+}
+
+/// Whether `next` is the same query with more typed at the end of it.
+///
+/// Every character added to a *plain* line can only remove candidates: a term
+/// matches as a substring or a subsequence, and both are monotone in the
+/// needle. So the previous query's hits are a sound candidate set for this one,
+/// which is what makes typing the sixth character of `chrome` cheaper than the
+/// first — 78k candidates instead of 592k.
+///
+/// Everything that re-reads the line as a whole is excluded: a quote, a glob, a
+/// `ext:`/`size:` filter, a comparison. Those can make one more character
+/// *widen* the set (`*.md` is narrower than `*.mdx`'s prefix but `-` after
+/// `ext:` flips intent), and a wrong narrowing is a missing result — the one
+/// failure mode a launcher cannot have.
+pub fn narrows_from(prev: &str, next: &str) -> bool {
+    let p = prev.trim().to_lowercase();
+    let n = next.trim().to_lowercase();
+    if p.is_empty() || n.len() <= p.len() || !n.starts_with(&p) {
+        return false;
+    }
+    let plain = |s: &str| {
+        !s.chars().any(|c| {
+            matches!(
+                c,
+                '"' | '\'' | '*' | '?' | ':' | '>' | '<' | '|' | '(' | ')' | '[' | ']' | '~'
+            )
+        })
+    };
+    plain(&p) && plain(&n)
+}
+
+/// The candidate set of a narrowed search: the previous query's hits plus
+/// whatever was appended to the index since.
+///
+/// Appends only ever land at the end of the entry list, so an old slot still
+/// points at the same entry; anything the watcher added while the user was
+/// typing is in `tail`. That is what keeps the shortcut honest without
+/// freezing the index for the length of one word.
+#[derive(Clone)]
+pub struct Only<'a> {
+    pub slots: &'a [u32],
+    pub tail: std::ops::Range<usize>,
+}
+
+/// The full search, optionally over a candidate subset, plus the slots that
+/// matched so the caller can narrow from them on the next keystroke.
+pub fn search_entries_in(
+    entries: &[Entry],
+    scorer: &Scorer,
+    limit: usize,
+    only: Option<Only<'_>>,
+) -> (Vec<SearchHit>, usize, Vec<u32>) {
     let keep = limit.max(1).saturating_mul(4);
-    let (top, total) = entries
-        .par_iter()
-        .enumerate()
-        .fold(
-            || (TopK::new(keep), 0usize),
-            |(mut top, n), (i, e)| match scorer.score(e) {
-                Some(score) => {
-                    top.push(Cand {
-                        score,
-                        idx: i as u32,
-                    });
-                    (top, n + 1)
-                }
-                None => (top, n),
-            },
-        )
-        .reduce(
-            || (TopK::new(keep), 0usize),
-            |(mut a, na), (b, nb)| {
-                a.merge(b);
-                (a, na + nb)
-            },
-        );
+    let init = || (TopK::new(keep), 0usize, Vec::<u32>::new());
+    let one = |(mut top, n, mut matched): (TopK, usize, Vec<u32>), i: u32| match scorer
+        .score(&entries[i as usize])
+    {
+        Some(score) => {
+            top.push(Cand { score, idx: i });
+            matched.push(i);
+            (top, n + 1, matched)
+        }
+        None => (top, n, matched),
+    };
+    let join = |mut a: (TopK, usize, Vec<u32>), b: (TopK, usize, Vec<u32>)| {
+        a.0.merge(b.0);
+        a.2.extend(b.2);
+        (a.0, a.1 + b.1, a.2)
+    };
+
+    let (top, total, matched) = match only {
+        Some(only) => {
+            let end = only.tail.end.min(entries.len()).max(only.tail.start);
+            only.slots
+                .par_iter()
+                .copied()
+                .chain(
+                    (only.tail.start..end)
+                        .map(|i| i as u32)
+                        .collect::<Vec<_>>()
+                        .into_par_iter(),
+                )
+                .fold(init, one)
+                .reduce(init, join)
+        }
+        None => (0..entries.len() as u32)
+            .into_par_iter()
+            .fold(init, one)
+            .reduce(init, join),
+    };
 
     let hits = top
         .into_sorted()
@@ -683,7 +755,7 @@ pub fn search_entries(entries: &[Entry], scorer: &Scorer, limit: usize) -> (Vec<
         .take(limit)
         .map(|c| entry_to_hit(&entries[c.idx as usize], c.score))
         .collect();
-    (hits, total)
+    (hits, total, matched)
 }
 
 #[cfg(test)]
@@ -1213,5 +1285,136 @@ mod tests {
                 .collect();
             assert_eq!(first, again);
         }
+    }
+
+    /// The whole point of narrowing: fewer candidates, the same answer.
+    #[test]
+    fn a_narrowed_search_agrees_with_a_full_one_on_every_keystroke() {
+        let dir = std::env::temp_dir().join(format!("kestrel-narrow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("chrome-profile")).expect("dir");
+        let names: Vec<String> = (0..40).map(|i| format!("ch{i:02}.txt")).collect();
+        for n in &names {
+            std::fs::write(dir.join(n), b"x").expect("file");
+        }
+        for extra in [
+            "chrome.exe",
+            "chromium.md",
+            "abc.txt",
+            "chat.log",
+            "chrome-source.rs",
+        ] {
+            std::fs::write(dir.join(extra), b"x").expect("file");
+        }
+        let entries: Vec<Entry> = std::fs::read_dir(&dir)
+            .expect("read")
+            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+            .chain([crate::index::make_entry(&dir.join("chrome-profile")).expect("entry")])
+            .collect();
+        assert!(entries.len() > 40);
+
+        let usage = HashMap::new();
+        let mut prev: Option<Vec<u32>> = None;
+        for raw in ["c", "ch", "chr", "chro", "chrom", "chrome", "chrome."] {
+            let q = parse(raw);
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: false,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let (full, full_total, full_matched) = search_entries_in(&entries, &scorer, 10, None);
+            let only = prev.as_ref().map(|p| Only {
+                slots: p,
+                tail: entries.len()..entries.len(),
+            });
+            let (near, near_total, near_matched) = search_entries_in(&entries, &scorer, 10, only);
+            assert_eq!(
+                full.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+                near.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+                "{raw} 收窄后的行必须与全量一致"
+            );
+            assert_eq!(full_total, near_total, "{raw} 命中总数必须一致");
+            assert_eq!(full_matched.len(), near_matched.len());
+            let mut a = full_matched;
+            let mut b = near_matched;
+            a.sort_unstable();
+            b.sort_unstable();
+            assert_eq!(a, b, "{raw} 候选集合必须一致");
+            prev = Some(a);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The watcher keeps inserting while you type. Appends only land at the
+    /// end, so a narrowed search must also read the tail instead of pretending
+    /// the index froze — a file that arrives mid-word has to be found.
+    #[test]
+    fn a_narrowed_search_still_sees_entries_appended_meanwhile() {
+        let dir = tree("narrow-tail");
+        let mut entries: Vec<Entry> = std::fs::read_dir(&dir)
+            .expect("read")
+            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+            .collect();
+        let usage = HashMap::new();
+        let score = |raw: &str| Scorer {
+            query: Box::leak(Box::new(parse(raw))),
+            usage: &usage,
+            match_path: false,
+            pinyin: true,
+            fuzzy: true,
+            wildcard: false,
+        };
+
+        let base_len = entries.len();
+        let (_, _, prev) = search_entries_in(&entries, &score("chr"), 10, None);
+
+        // The user holds one key down; the watcher drops a match on disk.
+        std::fs::write(dir.join("chrome-late.txt"), b"x").expect("file");
+        entries.push(crate::index::make_entry(&dir.join("chrome-late.txt")).expect("entry"));
+
+        let (hits, total, _) = search_entries_in(
+            &entries,
+            &score("chrom"),
+            50,
+            Some(Only {
+                slots: &prev,
+                tail: base_len..entries.len(),
+            }),
+        );
+        let ids: Vec<&str> = hits.iter().map(|h| h.id.as_str()).collect();
+        assert!(
+            ids.iter().any(|id| id.ends_with("chrome-late.txt")),
+            "追加的文件必须被收窄搜到：{ids:?}"
+        );
+
+        let (full, full_total) = search_entries(&entries, &score("chrom"), 50);
+        assert_eq!(full_total, total, "命中总数必须与全量一致");
+        assert_eq!(
+            full.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+            hits.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+            "行序也必须与全量一致"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One more character only ever removes candidates — but only on a line
+    /// that does not switch mode under it.
+    #[test]
+    fn a_narrowing_is_only_claimed_where_it_is_true() {
+        assert!(narrows_from("chr", "chro"));
+        assert!(narrows_from("Chrome", "chrome x"));
+        assert!(!narrows_from("chro", "chr"), "删字不是收窄");
+        assert!(narrows_from("chr", "chrx"), "多打了一个字也是收窄");
+        assert!(!narrows_from("chr", "chx"), "同长度、改字都不是收窄");
+        assert!(!narrows_from("abcdef", "abc"), "更短不是收窄");
+        assert!(!narrows_from("", "c"), "空查询给的是建议页，不是命中集");
+        assert!(!narrows_from("*.md", "*.mdx"), "通配符整行重读");
+        assert!(!narrows_from("ext:txt a", "ext:txt ab"), "过滤器整行重读");
+        assert!(!narrows_from("size:>1m", "size:>1mb"), "比较符整行重读");
+        assert!(!narrows_from("\"a b", "\"a bc"), "引号里的空格不是分隔符");
+        assert!(!narrows_from("chr", "chr "), "只加空格不改变命中集");
     }
 }

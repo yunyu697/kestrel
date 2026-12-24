@@ -128,6 +128,8 @@ const NAV: { group: string; items: { id: string; label: string; icon: string }[]
  * Every page id in rail order — the scan walks these.
  */
 const NAV_IDS: string[] = NAV.flatMap((g) => g.items.map((it) => it.id));
+/// Where the settings search keeps the row labels it read off the pages.
+const ROW_INDEX_KEY = "kestrel.settings.rowindex.v1";
 
 function applyTheme(s: Settings) {
   // Language first: every label is translated while rendering.
@@ -301,6 +303,11 @@ export default function Settings() {
   const [scan, setScan] = useState<{ page: string; done: number; total: number } | null>(null);
   const idxRef = useRef<Record<string, string[]>>({});
   const scanning = useRef(false);
+  // The walk is ~40 ms a page and only its *result* matters, so it is kept
+  // between windows. Keyed by build + language: every release can rename a row
+  // and every language renders different labels, and a hit pointing at a label
+  // that no longer exists is worse than paying for one more walk.
+  const indexKey = build ? `${build.version}+${build.build}|${lang}` : null;
   const scanAll = useCallback(async () => {
     if (scanning.current) return;
     const todo = NAV_IDS.filter((id) => !idxRef.current[id]);
@@ -332,6 +339,16 @@ export default function Settings() {
       }
     }
     scanning.current = false;
+    if (indexKey) {
+      try {
+        window.localStorage.setItem(
+          ROW_INDEX_KEY,
+          JSON.stringify({ key: indexKey, pages: idxRef.current })
+        );
+      } catch {
+        // A window that cannot store it just walks again next time.
+      }
+    }
     // Restore in the same commit as the last read: going back through React's
     // scheduler here left the window on the thirteenth page for a frame.
     flushSync(() => {
@@ -339,7 +356,31 @@ export default function Settings() {
       setRowIndex({ ...idxRef.current });
       setActive(back);
     });
-  }, [active]);
+  }, [active, indexKey]);
+
+  // Load the saved walk once the build and language are known. Without it the
+  // first search of every window pays 451 ms to read the same 14 pages it read
+  // last time; with it the popup answers on the first keystroke.
+  useEffect(() => {
+    if (!indexKey) return;
+    if (Object.keys(idxRef.current).length >= NAV_IDS.length) return;
+    let saved: { key?: string; pages?: Record<string, string[]> } | null = null;
+    try {
+      saved = JSON.parse(window.localStorage.getItem(ROW_INDEX_KEY) ?? "null");
+    } catch {
+      saved = null;
+    }
+    if (!saved || saved.key !== indexKey || !saved.pages) return;
+    let took = 0;
+    for (const id of NAV_IDS) {
+      const labels = saved.pages[id];
+      if (!Array.isArray(labels) || !labels.every((l) => typeof l === "string")) continue;
+      // Never overwrite a page read in this session.
+      if (!idxRef.current[id]) idxRef.current[id] = labels;
+      took += 1;
+    }
+    if (took) setRowIndex({ ...idxRef.current });
+  }, [indexKey]);
 
   // Start on the first keystroke, not on page load: someone who never searches
   // this window pays nothing for it.
@@ -2090,7 +2131,10 @@ function IndexPane({
   // Sixty-odd AI folders on one screen would bury the two sections people
   // actually edit; each section folds on its own.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const scanning = status?.state === "scanning" || status?.state === "verifying";
+  const scanning =
+    status?.state === "scanning" ||
+    status?.state === "rebuilding" ||
+    status?.state === "verifying";
 
   const refreshStatus = useCallback(() => {
     api.indexStatus().then(setStatus).catch(() => {});
@@ -2328,7 +2372,9 @@ function IndexPane({
           />
           <span>
             {scanning
-              ? t("正在索引：{name}", { name: status?.current || "" })
+              ? status?.state === "rebuilding"
+                ? t("正在重建索引：{name}", { name: status?.current || "" })
+                : t("正在索引：{name}", { name: status?.current || "" })
               : busy
               ? t("正在重建…")
               : status?.state === "ready"
