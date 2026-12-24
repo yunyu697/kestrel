@@ -933,7 +933,17 @@ textarea.input {
 }
 .apps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  /* A tile is one row of [icon][name]: 10px of padding on each side, one `sp-2`
+     gap and a 32px icon leave 140px for the name at this floor — about ten CJK
+     characters, or "Adobe Acrobat Distiller" on one line. 140 was the floor, and
+     `auto-fill` answers a wider window by adding another 140px column, so the
+     wall got denser exactly where there was room to be generous: at 1280 the 237
+     tiles laid out six across at 144px with a 90px name box — 123 names fell to a
+     second line and 51 of them were cut there with only the tooltip left (at 1048:
+     four across, 26 cut). At 200 the column count still follows the window (2 at
+     660, 3 at 1048, 4 at 1280, 5 at 1600) but a name keeps its 163px, so 42 names
+     wrap instead of 123 and 2 are cut instead of 51. */
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: var(--sp-3);
 }
 /* The empty note is a grid item too; left alone it sits in the first 140px
@@ -1080,8 +1090,12 @@ textarea.input {
     0 1px 4px rgba(0, 0, 0, 0.06);
 }
 .app-tile .at-ico {
-  width: 26px;
-  height: 26px;
+  /* 26px was the icon the wall was drawn at when a tile was 144px wide; at the
+     200px floor it read as a mark floating beside the name. 32 is the size the
+     shell hands other app surfaces, and the icons themselves are extracted at
+     48 so they stay sharp here. */
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   flex: none;
   background: var(--surface-2);

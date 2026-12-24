@@ -728,6 +728,21 @@ const APPS_JUMP_PROBE = {
   keyed: "",
 };
 
+// The wall's own geometry, which nothing in the DOM states: `auto-fill` answers a
+// wider window by adding a column, so the floor is what decides whether a name has
+// room, and the only place that answer exists is the width that came out of it.
+const APPS_WALL_PROBE = {
+  tileW: 0,
+  tileH: 0,
+  ico: 0,
+  cols: 0,
+  tiles: 0,
+  wrapped: 0,
+  clipped: 0,
+  over: 0,
+  room: 0,
+};
+
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
   await evaluate(`(() => {
@@ -1231,7 +1246,64 @@ const SETTINGS_STATES = {
         focus: document.activeElement === sel ? "select" : document.activeElement?.className || "",
       });
     })()`);
-  },  // A delete has to leave the window saying what went and how to get it back.
+  },
+  // The wall as a wall, not one behaviour inside it: a tile has to be wide enough
+  // for the name it carries at every size the window opens at, and a wider window
+  // may add a column but may never take room away from that name. 1.7.17 measured
+  // 144px tiles with an 88px name box at 1280 wide and 51 of 237 names wrapped.
+  "settings-apps-wall": async () => {
+    await clickNav("应用");
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      const n = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+      if (n > 0) break;
+    }
+    await sleep(240);
+    const wall = await evaluate(`(() => {
+      const pane = document.querySelector(".sb-pane");
+      const tiles = [...document.querySelectorAll(".sb-pane .app-tile")];
+      const first = tiles[0];
+      if (!pane || !first) return "{}";
+      const fr = first.getBoundingClientRect();
+      const pr = pane.getBoundingClientRect();
+      const ico = first.querySelector(".at-ico");
+      const g = first.closest(".apps-grid");
+      const cs = getComputedStyle(first);
+      const icoW = ico ? ico.getBoundingClientRect().width : 0;
+      let wrapped = 0;
+      let clipped = 0;
+      let over = 0;
+      for (const t of tiles) {
+        const n = t.querySelector(".at-name");
+        if (!n) continue;
+        const lh = parseFloat(getComputedStyle(n).lineHeight) || 0;
+        if (n.getBoundingClientRect().height > lh * 1.5) wrapped++;
+        if (n.scrollHeight > n.clientHeight + 1) clipped++;
+        if (t.getBoundingClientRect().right > pr.right + 0.5) over++;
+      }
+      return JSON.stringify({
+        tileW: Math.round(fr.width),
+        tileH: Math.round(fr.height),
+        ico: Math.round(icoW),
+        cols: g ? getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length : 0,
+        tiles: tiles.length,
+        wrapped,
+        clipped,
+        over,
+        // The room the name gets, built from what the browser laid out: the tile
+        // minus its own padding, minus the gap, minus the icon.
+        room: Math.round(
+          fr.width -
+            parseFloat(cs.paddingLeft) -
+            parseFloat(cs.paddingRight) -
+            (parseFloat(cs.columnGap) || 0) -
+            icoW,
+        ),
+      });
+    })()`);
+    Object.assign(APPS_WALL_PROBE, JSON.parse(wall || "{}"));
+  },
+  // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
   // gone with the strip naming it — the sonner-style toast that used to say
   // "已保存" told nobody anything.
@@ -1614,7 +1686,25 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         console.log(
           `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
         );
-    }    if (label === "settings-undo") {
+    }
+    if (label === "settings-apps-wall") {
+      // The floor is the only thing standing between `auto-fill` and a wall that
+      // gets denser as the window gets wider, so it is checked as a width and not
+      // as a CSS value: the tile, the name box inside it, the icon, and none of
+      // the 237 names needing a second line at any of the three sizes.
+      const wallOk =
+        APPS_WALL_PROBE.tiles >= 20 &&
+        APPS_WALL_PROBE.cols >= 2 &&
+        APPS_WALL_PROBE.tileW >= 199 &&
+        APPS_WALL_PROBE.room >= 130 &&
+        APPS_WALL_PROBE.ico >= 32 &&
+        APPS_WALL_PROBE.wrapped <= 4 &&
+        APPS_WALL_PROBE.clipped <= 3 &&
+        APPS_WALL_PROBE.over === 0;
+      undoOk = wallOk ? 1 : 0;
+      if (!wallOk) console.log(`   apps wall debug ${JSON.stringify(APPS_WALL_PROBE)}`);
+    }
+    if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
         const el = document.querySelector(".sb-footer .undo");
@@ -1664,6 +1754,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                 : label === "settings-apps-filter" ||
                     label === "settings-apps-launch" ||
                     label === "settings-apps-jump" ||
+                    label === "settings-apps-wall" ||
                     label === "settings-apps-groups"
                   ? /应用/.test(s.pane ?? "")
                     ? 0

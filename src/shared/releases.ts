@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.18",
+    date: "2026-12-24",
+    title: {
+      zh: "应用墙的瓦片不再越挤越窄",
+      en: "Tiles stop shrinking as the window widens",
+      ja: "窓を広げてもタイルが細りません",
+      es: "Las casillas dejan de estrecharse al ensanchar la ventana",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "窗口越宽、瓦片越窄：一排六格时名字只剩 90px，51 个名字被两行截断",
+          en: "A wider window meant narrower tiles: six per row left a 90px name box and cut 51 names at the second line",
+          ja: "窓を広げるほどタイルが細くなり、1 列 6 枚では名前の幅が 90px、51 件が 2 行目で切れていました",
+          es: "Una ventana más ancha daba casillas más estrechas: seis por fila dejaban 90px al nombre y cortaban 51 nombres",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "底宽 140 改 200：名字稳拿 163px，折行 123 降到 42",
+          en: "The tile floor moves from 140 to 200: the name keeps 163px, wrapped names go from 123 to 42",
+          ja: "タイルの下限を 140 から 200 へ。名前の幅は 163px を保ち、折り返しは 123 件から 42 件へ",
+          es: "El mínimo de la casilla pasa de 140 a 200: el nombre conserva 163px y los cortes bajan de 123 a 42",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "图标 26 改 32，与外壳其它应用面一致，仍取自 48px 的图标",
+          en: "Icons go from 26 to 32, matching the shell's other app surfaces and still drawn from 48px sources",
+          ja: "アイコンを 26 から 32 へ。シェルの他のアプリ面と揃い、48px の素材のまま鮮明です",
+          es: "Los iconos pasan de 26 a 32, como el resto de superficies de la carcasa y aún desde fuentes de 48px",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁新增一态：三档窗口下量瓦片宽、名字宽、图标与折行数",
+          en: "One more gate state measures tile width, name room, icon size and wrapped names at three window sizes",
+          ja: "検査を 1 項追加し、3 つの窓幅でタイル幅・名前の幅・アイコン・折り返し数を測ります",
+          es: "Un control más mide ancho de casilla, hueco del nombre, icono y cortes en tres tamaños de ventana",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.17",
     date: "2026-12-24",
     title: {
