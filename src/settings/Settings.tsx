@@ -3168,6 +3168,63 @@ function AppsPane({
     };
   }, [apps]);
 
+  // A tile used to be a <div>: the page listed 237 programs and not one of them
+  // could be started from here, while the launcher opens the same catalogue with
+  // a keystroke. Tiles are buttons now, which also means 237 tab stops unless
+  // the grid holds a single one and the arrows move inside it.
+  const [cursor, setCursor] = useState(0);
+  // null result = the press is still with the shell. A launch answered only when
+  // the backend returns leaves the tile dumb for the ~0.7s the shell takes, which
+  // reads as the click that did nothing — the exact complaint this round fixes.
+  const [note, setNote] = useState<{ id: string; ok: boolean | null } | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const noteTimer = useRef<number | null>(null);
+  useEffect(() => setCursor(0), [appQuery]);
+  useEffect(
+    () => () => {
+      if (noteTimer.current) window.clearTimeout(noteTimer.current);
+    },
+    [],
+  );
+  const targetOf = (a: AppEntry) => a.target || a.lnk || "";
+  const launchApp = (a: AppEntry) => {
+    const path = targetOf(a);
+    if (!path) return;
+    const show = (ok: boolean) => {
+      setNote({ id: a.id, ok });
+      if (noteTimer.current) window.clearTimeout(noteTimer.current);
+      noteTimer.current = window.setTimeout(() => setNote(null), 1600);
+    };
+    setNote({ id: a.id, ok: null });
+    void api
+      .openPath(path)
+      .then(show)
+      .catch(() => show(false));
+  };
+  // Column count is read off the live grid rather than kept in step with
+  // `minmax(140px, 1fr)`: the window is resizable and every skin sets its own
+  // gap, so ↑↓ have to follow what the browser actually laid out.
+  const columns = () => {
+    const g = gridRef.current;
+    if (!g) return 1;
+    return Math.max(1, getComputedStyle(g).gridTemplateColumns.split(" ").filter(Boolean).length);
+  };
+  const onTileKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const last = shown.length - 1;
+    const step = columns();
+    let next = -1;
+    if (e.key === "ArrowRight") next = Math.min(last, i + 1);
+    else if (e.key === "ArrowLeft") next = Math.max(0, i - 1);
+    else if (e.key === "ArrowDown") next = Math.min(last, i + step);
+    else if (e.key === "ArrowUp") next = Math.max(0, i - step);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = last;
+    if (next < 0 || next === i) return;
+    e.preventDefault();
+    setCursor(next);
+    gridRef.current?.querySelectorAll<HTMLButtonElement>(".app-tile")[next]?.focus();
+  };
+
   return (
     <>
       <h1>{t("应用")}</h1>
@@ -3200,25 +3257,44 @@ function AppsPane({
             }
           />
         </div>
-        <div className="apps-grid">
-          {shown.map((a) => {
-            const key = a.target || a.lnk;
+        <div className="apps-grid" ref={gridRef}>
+          {shown.map((a, i) => {
+            const key = targetOf(a);
             const ico = key ? appIcons[key] : undefined;
             // The tile used to carry `title={a.target}` only, which is empty for
             // shortcuts: 30 of 30 tiles truncated their name with no tooltip at
             // all. The name comes first now — that is the part the column cuts
             // — and the path follows when there is one.
             return (
-              <div className="app-tile" key={a.id} title={a.target ? `${a.name}\n${a.target}` : a.name}>
+              <button
+                type="button"
+                className="app-tile"
+                key={a.id}
+                title={a.target ? `${a.name}\n${a.target}` : a.name}
+                data-no-target={key ? "false" : "true"}
+                tabIndex={i === cursor ? 0 : -1}
+                onFocus={() => setCursor(i)}
+                onClick={() => launchApp(a)}
+                onKeyDown={(e) => onTileKey(e, i)}
+              >
                 {ico ? (
                   <img className="at-ico" src={ico} alt="" />
                 ) : (
-                  <div className="at-ico at-fallback">
+                  <span className="at-ico at-fallback">
                     <Icon name="app" size={22} />
-                  </div>
+                  </span>
                 )}
                 <span className="at-name">{a.name}</span>
-              </div>
+                {note?.id === a.id && (
+                  <span
+                    className="at-note"
+                    data-ok={note.ok === null ? "pending" : note.ok ? "true" : "false"}
+                    role="status"
+                  >
+                    {note.ok === null ? t("启动中") : note.ok ? t("已启动") : t("打不开")}
+                  </span>
+                )}
+              </button>
             );
           })}
           {shown.length === 0 && apps.length > 0 && (

@@ -941,6 +941,69 @@ textarea.input {
   border-radius: 10px;
   font-size: var(--fs-body);
   min-width: 0;
+  /* A tile is a button, so it has to stop looking like the UA's button and it
+     has to hold a height of its own: a 56px floor puts every row of the grid on
+     the same band, where before a row of two-line names stood 7px taller than
+     the row below it and the whole wall read as crooked. */
+  position: relative;
+  min-height: 56px;
+  font-family: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.app-tile:hover {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+.app-tile:active {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+/* An entry with neither a target nor a shortcut cannot be started; it stays in
+   the grid as information but stops promising otherwise. */
+.app-tile[data-no-target="true"] {
+  cursor: default;
+}
+.app-tile[data-no-target="true"]:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+/* The answer to the click, on the tile that was clicked: launching from this
+   page opens another program, and a page that then looks untouched reads as a
+   click that missed. It sits inside the tile's top-right corner rather than
+   floating above it — the first row has the toolbar one gap away, and a pill
+   hanging outside would land on the filter row. */
+.app-tile .at-note {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent-text);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
+    0 1px 4px rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+.app-tile .at-note[data-ok="pending"] {
+  background: var(--surface-2);
+  color: var(--text-3);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 4px rgba(0, 0, 0, 0.06);
+}
+.app-tile .at-note[data-ok="false"] {
+  background: color-mix(in srgb, var(--warn) 16%, var(--surface));
+  color: var(--warn);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent),
+    0 1px 4px rgba(0, 0, 0, 0.06);
 }
 .app-tile .at-ico {
   width: 26px;

@@ -290,6 +290,11 @@ const mockSource = `
           return { hits: searchHits, tookMs: 12, totalMatched: 1234, query: q, hint: null };
         }
         case "list_apps": return apps;
+        // Tiles launch through this path. The gate records the call rather than
+        // starting a program on whatever machine runs it.
+        case "open_path":
+          window.__openedPaths = [...(window.__openedPaths || []), args?.path];
+          return true;
         case "update_state": return updateState;
         case "update_dismiss": updateState = null; return true;
         case "recent_list": return [
@@ -672,6 +677,19 @@ const FILTER_PROBE = {
 // and the tiles coming back after it is pressed.
 const APPS_PROBE = { tiles: -1, emptyHasButton: false, clearedTiles: -1 };
 
+// Tiles as launch buttons: the element that takes the click, the height every
+// row settles on, the one tab stop the grid is allowed, and what a press and an
+// arrow key actually did.
+const APPS_LAUNCH_PROBE = {
+  tiles: -1,
+  allButtons: false,
+  heights: "",
+  tabStops: -1,
+  opened: "",
+  note: "",
+  afterRight: -1,
+};
+
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
   await evaluate(`(() => {
@@ -888,6 +906,52 @@ const SETTINGS_STATES = {
     })()`);
     await sleep(400);
     APPS_PROBE.clearedTiles = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+  },
+  // The same grid used the way a person uses it: press a tile, then walk it with
+  // the arrows. Launching goes through the stubbed bridge, so the press is
+  // recorded without a program opening on whatever machine runs the gate.
+  "settings-apps-launch": async () => {
+    await clickNav("应用");
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      const n = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+      if (n > 0) break;
+    }
+    APPS_LAUNCH_PROBE.tiles = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+    APPS_LAUNCH_PROBE.allButtons = await evaluate(
+      `[...document.querySelectorAll(".sb-pane .app-tile")].every((el) => el.tagName === "BUTTON")`,
+    );
+    // One distinct height means every row of the wall sits on the same band.
+    APPS_LAUNCH_PROBE.heights = await evaluate(
+      `[...new Set([...document.querySelectorAll(".sb-pane .app-tile")].map((el) => Math.round(el.getBoundingClientRect().height)))].join(",")`,
+    );
+    APPS_LAUNCH_PROBE.tabStops = await evaluate(
+      `document.querySelectorAll('.sb-pane .app-tile[tabindex="0"]').length`,
+    );
+    await evaluate(`(() => { document.querySelectorAll(".sb-pane .app-tile")[0].click(); return 1; })()`);
+    // The press answers twice: 「启动中」 while the shell has it, then the result.
+    // Wait for the settled one — reading a fixed 260ms later caught the pending
+    // pill on the real machine, where the shell takes about 700ms.
+    for (let i = 0; i < 25; i++) {
+      await sleep(100);
+      const text = await evaluate(
+        `document.querySelector(".sb-pane .app-tile .at-note")?.textContent.trim() ?? ""`,
+      );
+      APPS_LAUNCH_PROBE.note = text;
+      if (text && text !== "启动中") break;
+    }
+    APPS_LAUNCH_PROBE.opened = await evaluate(`window.__openedPaths?.[0] ?? ""`);
+    // Arrows move the cursor inside the grid: one tab stop, every tile reachable.
+    await evaluate(`(() => {
+      const t = document.querySelectorAll(".sb-pane .app-tile")[0];
+      t.focus();
+      t.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      return 1;
+    })()`);
+    await sleep(220);
+    APPS_LAUNCH_PROBE.afterRight = await evaluate(
+      `[...document.querySelectorAll(".sb-pane .app-tile")].indexOf(document.activeElement)`,
+    );
   },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
@@ -1151,6 +1215,22 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
           `   apps filter debug tiles=${APPS_PROBE.tiles} btn=${APPS_PROBE.emptyHasButton} cleared=${APPS_PROBE.clearedTiles}`,
         );
     }
+    if (label === "settings-apps-launch") {
+      const launchOk =
+        APPS_LAUNCH_PROBE.tiles > 0 &&
+        APPS_LAUNCH_PROBE.allButtons === true &&
+        // A single distinct height: no row stands taller than its neighbour.
+        /^\d+$/.test(APPS_LAUNCH_PROBE.heights) &&
+        APPS_LAUNCH_PROBE.tabStops === 1 &&
+        /\.(exe|lnk)$/i.test(APPS_LAUNCH_PROBE.opened) &&
+        APPS_LAUNCH_PROBE.note === "已启动" &&
+        APPS_LAUNCH_PROBE.afterRight === 1;
+      undoOk = launchOk ? 1 : 0;
+      if (!launchOk)
+        console.log(
+          `   apps launch debug tiles=${APPS_LAUNCH_PROBE.tiles} buttons=${APPS_LAUNCH_PROBE.allButtons} heights="${APPS_LAUNCH_PROBE.heights}" tabStops=${APPS_LAUNCH_PROBE.tabStops} opened="${APPS_LAUNCH_PROBE.opened}" note="${APPS_LAUNCH_PROBE.note}" afterRight=${APPS_LAUNCH_PROBE.afterRight}`,
+        );
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -1198,7 +1278,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                 ? /外观/.test(s.pane ?? "")
                   ? 0
                   : 1
-                : label === "settings-apps-filter"
+                : label === "settings-apps-filter" || label === "settings-apps-launch"
                   ? /应用/.test(s.pane ?? "")
                     ? 0
                     : 1

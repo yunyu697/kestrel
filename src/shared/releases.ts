@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.14",
+    date: "2026-12-24",
+    title: {
+      zh: "应用可以直接启动",
+      en: "Apps launch from the grid",
+      ja: "一覧からアプリを起動できます",
+      es: "Las aplicaciones se lanzan desde la cuadrícula",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "应用页的瓦片重新变成可点的入口，点下去就打开那个程序",
+          en: "Tiles on the apps page are clickable entries again: a press opens that program",
+          ja: "アプリのページのタイルが押せる入口に戻り、押すとそのプログラムが開きます",
+          es: "Las tarjetas de la página de aplicaciones vuelven a ser entradas: pulsar abre ese programa",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "点过之后瓦片自己回一句「已启动」，打不开时改说「打不开」",
+          en: "The tile answers with a short pill — launched, or could not open",
+          ja: "押したタイルは「起動しました」と短く返し、開けないときは「開けません」と伝えます",
+          es: "La tarjeta responde con una etiqueta breve: iniciada o no se puede abrir",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "整片网格的瓦片高度统一，行与行不再高低参差",
+          en: "Every tile in the grid holds one height, so no row stands taller than its neighbour",
+          ja: "一覧のタイルは高さが揃い、行ごとの高低差がなくなりました",
+          es: "Todas las tarjetas comparten una altura y ninguna fila queda más alta que la de al lado",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "网格只占一个 Tab 停靠点，方向键在瓦片间走动，Home 与 End 跳两端",
+          en: "The whole grid is one tab stop; the arrows walk the tiles and Home and End jump to the ends",
+          ja: "一覧全体でタブの停止位置は 1 つだけ。矢印キーでタイルを移動し、Home と End で端へ飛びます",
+          es: "La cuadrícula ocupa un solo punto de tabulación; las flechas recorren las tarjetas y Home y End van a los extremos",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.13",
     date: "2026-12-24",
     title: {
