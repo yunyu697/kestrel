@@ -900,6 +900,27 @@ textarea.input {
   grid-template-columns: 1fr 1fr;
   gap: var(--sp-2);
 }
+
+/* A list row is icon + text + actions on one line for as long as the text column
+   can hold a title. The action cluster is a fixed 120px and icon plus gutters
+   another 112, so the title column is `pane - 232`: 224px at a 458 pane, 166 at
+   400, and 118 at the 352 the smallest window leaves — where three of the
+   thirteen command names lost their tail (「磁盘清理 cleanmgr」wants 127). Under a
+   390px pane the actions take a line of their own, right-aligned under the text,
+   and the title column becomes `pane - 100`; above it nothing moves.
+   It sits after the .list-row base rules on purpose: `.list-row .lr-actions`
+   is the same specificity as the base `flex: none`, so order decides, and the
+   first cut of this block (up with the row rules) lost that tie and did nothing. */
+@container pane (max-width: 390px) {
+  .list-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .list-row .lr-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+}
 .lr-empty {
   padding: 22px;
   text-align: center;

@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.26",
+    date: "2026-12-24",
+    title: {
+      zh: "列表行的按钮在窄分栏换到下一行，名字保住完整",
+      en: "List-row buttons drop to their own line, so the name survives",
+      ja: "狭い欄では行のボタンが次の行へ回り、名前が欠けません",
+      es: "Los botones de la fila bajan a su propia línea y el nombre se conserva",
+      "zh-TW": "列表列的按鈕在窄分欄換到下一行，名字保住完整",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "分栏窄于 390 像素时动作按钮独占一行靠右，标题列从 118 像素回到 252",
+          en: "Under a 390px lane the actions take a line of their own on the right, and the title column goes from 118px back to 252",
+          ja: "欄が 390 ピクセル未満では操作ボタンが右寄せで一行を占め、題名の欄は 118 から 252 ピクセルに戻ります",
+          es: "Con una columna menor de 390 px los botones ocupan su propia línea a la derecha, y la columna del título pasa de 118 a 252 px",
+          "zh-TW": "分欄窄於 390 像素時動作按鈕獨佔一行靠右，標題欄從 118 像素回到 252",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.25",
     date: "2026-12-24",
     title: {

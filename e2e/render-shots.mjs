@@ -1612,6 +1612,18 @@ const SETTINGS_STATES = {
   // coincidence (it starts where the lane stops paying for label + control), so
   // the lanes are asked for directly and the geometry is read at each.
   "settings-rows-narrow": async () => {
+    // The fixture carries no commands, so this page would have no row to read.
+    // Three are written through the editor — the same path a person takes — with
+    // the names that were cut in the field, so the title column has something
+    // that wants 127px in it.
+    await clickNav("自定义命令");
+    for (const name of ["磁盘清理 cleanmgr", "字符映射表 charmap", "远程桌面连接 mstsc"]) {
+      await clickAddCommand();
+      await fillEditorValue("名称", name);
+      await fillEditorValue("目标", NEW_CMD_TARGET);
+      await clickEditorSave();
+      await sleep(320);
+    }
     const names = JSON.parse(
       await evaluate(`JSON.stringify([...document.querySelectorAll(".sb-nav-item")].map((el) => el.textContent.trim()))`),
     );
@@ -1657,6 +1669,31 @@ const SETTINGS_STATES = {
               }
             }
           }
+          // List rows: how wide the text column stayed and whether a title still
+          // fits in it, plus whether the action cluster has dropped to its own line.
+          const lrRows = [...pane.querySelectorAll(".list-row")];
+          let lrMinBody = null;
+          let lrMinBodyAct = null;
+          let lrTitleClip = 0;
+          let lrActionsBelow = 0;
+          for (const row of lrRows) {
+            const body = row.querySelector(".lr-body");
+            const act = row.querySelector(".lr-actions");
+            if (body) {
+              const bw = Math.round(body.getBoundingClientRect().width);
+              if (lrMinBody === null || bw < lrMinBody) lrMinBody = bw;
+              if (act && (lrMinBodyAct === null || bw < lrMinBodyAct)) lrMinBodyAct = bw;
+            }
+            for (const t of row.querySelectorAll(".lr-title")) {
+              if (t.scrollWidth > t.clientWidth + 1) lrTitleClip++;
+            }
+            if (body && act) {
+              const bb = body.getBoundingClientRect();
+              const ab = act.getBoundingClientRect();
+              if (ab.top > bb.top + bb.height - 4) lrActionsBelow = 1;
+            }
+          }
+          const lr = { lrRows: lrRows.length, lrMinBody, lrMinBodyAct, lrTitleClip, lrActionsBelow };
           out.push({
             w,
             paneW: Math.round(pr.width),
@@ -1666,16 +1703,27 @@ const SETTINGS_STATES = {
             overPane,
             worstRow,
             scrollOver: pane.scrollWidth - pane.clientWidth,
+            ...lr,
           });
         }
         pane.style.width = prev;
         return JSON.stringify(out);
       })()`);
-      for (const s of JSON.parse(res || "[]")) {
+      for (const s of JSON.parse(res || '[]')) {
         // 96 is not the floor the stylesheet keeps (it keeps 168); this is the
         // reading below which a label is no longer a label, so the gate fires on
         // the family rather than on our own number.
-        if ((s.minLabel !== null && s.minLabel < 96) || s.over > 1 || s.overPane > 1 || s.scrollOver > 1) {
+        // List rows answer a narrow pane differently: the title keeps ellipsis, so
+        // the reading that matters is whether the text column was still paid for.
+        // Under a 390px pane the action cluster drops below the text and the column
+        // is `pane - 100` (252 at 352); above it the cluster stays inline, which the
+        // same reading has to keep from drifting.
+        const lrBad =
+          s.lrTitleClip > 0 ||
+          (s.lrMinBodyAct !== null && s.lrMinBodyAct < (s.w <= 390 ? 240 : 150)) ||
+          (s.lrMinBody !== null && s.lrMinBody < 150) ||
+          (s.w > 390 && s.lrActionsBelow === 1);
+        if ((s.minLabel !== null && s.minLabel < 96) || s.over > 1 || s.overPane > 1 || s.scrollOver > 1 || lrBad) {
           worst.push({ pane: name, ...s });
         }
       }
@@ -1821,7 +1869,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         console.log(`   rows debug panes=${ROWS_PROBE.panes} bad=${worst.length}`);
         for (const x of worst.slice(0, 8))
           console.log(
-            `     ${x.pane} paneW=${x.paneW} minLabel=${x.minLabel} over=${x.over} overPane=${x.overPane} scrollOver=${x.scrollOver} "${x.worstRow}"`,
+            `     ${x.pane} paneW=${x.paneW} minLabel=${x.minLabel} over=${x.over} overPane=${x.overPane} scrollOver=${x.scrollOver} lrBody=${x.lrMinBody} lrBodyAct=${x.lrMinBodyAct} lrClip=${x.lrTitleClip} lrBelow=${x.lrActionsBelow} lrRows=${x.lrRows} "${x.worstRow}"`,
           );
       }
     }
