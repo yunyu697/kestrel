@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.15",
+    date: "2026-12-24",
+    title: {
+      zh: "应用按首字母分段",
+      en: "Apps grouped by letter",
+      ja: "アプリを頭文字で区切る",
+      es: "Aplicaciones por letra inicial",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "应用页按首字母分段，每段开头给一个字母，滚到哪一段就停在哪一段",
+          en: "The apps page is split by initial, with a letter at the head of each run",
+          ja: "アプリのページを頭文字で区切り、各区切りの先頭に文字を置きました",
+          es: "La página de aplicaciones se divide por inicial, con una letra al frente de cada tramo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "段头贴着页面上沿，翻过一整段之前它一直在，不用回头找自己在哪",
+          en: "The head stays on the top edge for as long as that run is being read",
+          ja: "区切りの見出しは上端に貼り付き、その区切りを読み終えるまで残ります",
+          es: "La cabecera se queda en el borde superior mientras se lee ese tramo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "段序走 A 到 Z，数字打头，认不出字母的收在最后一段",
+          en: "Runs walk A to Z, digits lead, and anything without a letter lands last",
+          ja: "区切りは A から Z へ進み、数字が先頭、文字の取れないものは最後にまとまります",
+          es: "Los tramos van de A a Z, los dígitos primero y lo que no tiene letra al final",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "筛选之后分段跟着剩下的瓦片重算，不再留空段",
+          en: "A filter recomputes the runs from what is left, leaving no empty head",
+          ja: "絞り込みの後は残ったタイルで区切りを引き直し、空の見出しは残りません",
+          es: "El filtro recalcula los tramos con lo que queda y no deja cabeceras vacías",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.14",
     date: "2026-12-24",
     title: {

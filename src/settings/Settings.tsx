@@ -3124,6 +3124,18 @@ function AppsPane({
   // name after all the Latin ones and orders them by UTF-16 value — 237 tiles
   // in an order nobody can scan. Sort for the reader instead: the UI language's
   // collation puts 百度网盘 under B and 微信 under W, next to their neighbours.
+  //
+  // 237 tiles and no landmark either: the launcher's app browser draws a pinned
+  // bucket head every time the letter changes, and the backend tags every row
+  // with that letter (`initial`, pinyin for Chinese). This page had the data
+  // and threw it away, leaving one flat run of tiles that a reader can only
+  // scroll through. Bucket first, then the interface collation inside it;
+  // digits lead, `#` catches whatever has no letter.
+  const headOf = (a: AppEntry) => {
+    const raw = (a.initial || "").toUpperCase();
+    if (raw) return raw;
+    return /^[a-z0-9]/i.test(a.name) ? a.name[0].toUpperCase() : "#";
+  };
   const shown = useMemo(() => {
     const collator = new Intl.Collator(lang, { numeric: true, sensitivity: "base" });
     const q = appQuery.trim().toLowerCase();
@@ -3135,8 +3147,24 @@ function AppsPane({
             (a.lnk || "").toLowerCase().includes(q),
         )
       : apps;
-    return [...list].sort((a, b) => collator.compare(a.name, b.name));
+    const rank = (a: AppEntry) => {
+      const head = headOf(a);
+      return head === "#" ? 999 : head.charCodeAt(0);
+    };
+    return [...list].sort((a, b) => rank(a) - rank(b) || collator.compare(a.name, b.name));
   }, [apps, appQuery, lang]);
+  // Tiles keep their flat index in `shown` so the arrow keys stay one sequence
+  // across bucket boundaries; the head is only drawn where the letter changes.
+  const segs = useMemo(() => {
+    const out: { head: string; items: { a: AppEntry; i: number }[] }[] = [];
+    shown.forEach((a, i) => {
+      const head = headOf(a);
+      const last = out[out.length - 1];
+      if (last && last.head === head) last.items.push({ a, i });
+      else out.push({ head, items: [{ a, i }] });
+    });
+    return out;
+  }, [shown]);
   useEffect(() => {
     api.listApps().then(setApps).catch(() => {});
   }, [setApps]);
@@ -3257,50 +3285,69 @@ function AppsPane({
             }
           />
         </div>
-        <div className="apps-grid" ref={gridRef}>
-          {shown.map((a, i) => {
-            const key = targetOf(a);
-            const ico = key ? appIcons[key] : undefined;
-            // The tile used to carry `title={a.target}` only, which is empty for
-            // shortcuts: 30 of 30 tiles truncated their name with no tooltip at
-            // all. The name comes first now — that is the part the column cuts
-            // — and the path follows when there is one.
-            return (
-              <button
-                type="button"
-                className="app-tile"
-                key={a.id}
-                title={a.target ? `${a.name}\n${a.target}` : a.name}
-                data-no-target={key ? "false" : "true"}
-                tabIndex={i === cursor ? 0 : -1}
-                onFocus={() => setCursor(i)}
-                onClick={() => launchApp(a)}
-                onKeyDown={(e) => onTileKey(e, i)}
-              >
-                {ico ? (
-                  <img className="at-ico" src={ico} alt="" />
-                ) : (
-                  <span className="at-ico at-fallback">
-                    <Icon name="app" size={22} />
-                  </span>
-                )}
-                <span className="at-name">{a.name}</span>
-                {note?.id === a.id && (
-                  <span
-                    className="at-note"
-                    data-ok={note.ok === null ? "pending" : note.ok ? "true" : "false"}
-                    role="status"
+        {/* One grid per bucket, each wrapped, so the letter can stick inside its
+            own run and gets pushed out by the next one. A single grid carrying
+            full-width sticky heads pins every letter to the same edge at once —
+            their containing block is the grid, not the row — and all 22 letters
+            stack on the top edge. Every run keeps the same `repeat(auto-fill, …)`
+            grid, so columns still line up from one run to the next. */}
+        <div className="apps-runs" ref={gridRef}>
+          {segs.map((s) => (
+            <div className="apps-run" key={s.head}>
+              <div className="apps-seg" aria-hidden="true">{s.head}</div>
+              <div className="apps-grid">
+                {s.items.map(({ a, i }) => {
+                const key = targetOf(a);
+                const ico = key ? appIcons[key] : undefined;
+                // The tile used to carry `title={a.target}` only, which is empty for
+                // shortcuts: 30 of 30 tiles truncated their name with no tooltip at
+                // all. The name comes first now — that is the part the column cuts
+                // — and the path follows when there is one.
+                return (
+                  <button
+                    type="button"
+                    className="app-tile"
+                    key={a.id}
+                    title={a.target ? `${a.name}\n${a.target}` : a.name}
+                    data-no-target={key ? "false" : "true"}
+                    tabIndex={i === cursor ? 0 : -1}
+                    onFocus={() => setCursor(i)}
+                    onClick={() => launchApp(a)}
+                    onKeyDown={(e) => onTileKey(e, i)}
                   >
-                    {note.ok === null ? t("启动中") : note.ok ? t("已启动") : t("打不开")}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                    {ico ? (
+                      <img className="at-ico" src={ico} alt="" />
+                    ) : (
+                      <span className="at-ico at-fallback">
+                        <Icon name="app" size={22} />
+                      </span>
+                    )}
+                    <span className="at-name">{a.name}</span>
+                    {note?.id === a.id && (
+                      <span
+                        className="at-note"
+                        data-ok={note.ok === null ? "pending" : note.ok ? "true" : "false"}
+                        role="status"
+                      >
+                        {note.ok === null ? t("启动中") : note.ok ? t("已启动") : t("打不开")}
+                      </span>
+                    )}
+                  </button>
+                );
+                })}
+              </div>
+            </div>
+          ))}
           {shown.length === 0 && apps.length > 0 && (
-            <FilterEmpty text={t("没有匹配的应用。")} onClear={() => setAppQuery("")} />
+            <div className="apps-grid">
+              <FilterEmpty text={t("没有匹配的应用。")} onClear={() => setAppQuery("")} />
+            </div>
           )}
-          {apps.length === 0 && <div className="lr-empty">{t("尚未扫描到应用。")}</div>}
+          {apps.length === 0 && (
+            <div className="apps-grid">
+              <div className="lr-empty">{t("尚未扫描到应用。")}</div>
+            </div>
+          )}
         </div>
       </Section>
     </>

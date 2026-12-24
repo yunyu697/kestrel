@@ -251,11 +251,20 @@ body.win-settings {
 }
 
 /* ---- content ---- */
+/* The 26px of air at the top belongs to the page, not to the scroller: a sticky
+   head inside a padded scroller pins to the content edge and leaves that band
+   uncovered, so the previous row kept sliding through above the letter. With the
+   padding on the pane, `top: 0` is the real top edge of the work area. */
 .sb-content {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
   padding: 26px 30px 60px;
+  /* The top padding, named, so anything sticky inside the scroller can cancel it
+     and pin flush to the work area instead of pinning at the content edge and
+     leaving that much of the rows above showing through. Every skin states its
+     own value next to its own padding. */
+  --sb-pad-top: 26px;
 }
 .sb-pane {
   max-width: 720px;
@@ -931,6 +940,44 @@ textarea.input {
 .apps-grid > .lr-empty {
   grid-column: 1 / -1;
 }
+/* 237 tiles and nothing to hold on to. The launcher's app browser pins a bucket
+   head whenever the letter changes and the scan already tags every row with that
+   letter; this page had it and drew one flat run instead. Each bucket is its own
+   grid inside `.apps-run`, and the head sticks inside that run — so the letter of
+   the run being read stays in sight, and the next run's head pushes it out
+   instead of both sharing the top edge (inside one grid the containing block is
+   the grid, which pinned all 22 letters at once). */
+.apps-runs {
+  display: flex;
+  flex-direction: column;
+  /* The head already carries the scroller's top padding above its letter, so the
+     gap between runs adds almost nothing on top of it — that padding is what gives
+     each letter room, and stacking more air on it made every run look detached. */
+  gap: 4px;
+}
+.apps-run {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.apps-seg {
+  /* Pinning flush means cancelling the scroller's top padding: the head sits
+     inside `.sb-content`, so `top: 0` pins it at the content edge and leaves that
+     much of the previous run showing above the letter. `top` pulls the box up by
+     the padding and `padding-top` puts the letter back, so the pinned head starts
+     at the very top of the work area with an opaque fill over the whole band. */
+  position: sticky;
+  top: calc(-1 * var(--sb-pad-top, 0px));
+  z-index: 1;
+  padding: calc(5px + var(--sb-pad-top, 0px)) 2px 4px;
+  background: var(--bg);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  border-bottom: 1px solid var(--border);
+}
 .app-tile {
   display: flex;
   align-items: center;
@@ -941,6 +988,10 @@ textarea.input {
   border-radius: 10px;
   font-size: var(--fs-body);
   min-width: 0;
+  /* Arrow keys move focus and the browser scrolls it into view; the pinned
+     bucket head sits in the same scrollport, so without this margin the tile
+     lands exactly under it and the ring disappears behind the letter. */
+  scroll-margin-top: 56px;
   /* A tile is a button, so it has to stop looking like the UA's button and it
      has to hold a height of its own: a 56px floor puts every row of the grid on
      the same band, where before a row of two-line names stood 7px taller than
@@ -1266,6 +1317,7 @@ textarea.input {
   }
   .sb-content {
     padding: 20px 16px 50px;
+    --sb-pad-top: 20px;
   }
   /* Four skin cards in one row leave ~66px each at 660 wide — enough for the
      swatch, not for its name: "Ant Design" was cut in half. Two rows of two

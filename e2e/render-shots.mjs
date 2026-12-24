@@ -690,6 +690,19 @@ const APPS_LAUNCH_PROBE = {
   afterRight: -1,
 };
 
+// Bucket heads on the same grid: how many runs the letters split it into, whether
+// the letters only walk forward, that no tile is stranded under the wrong head,
+// what is left of the runs under a query, and which head sits on the top edge once
+// the pane is scrolled.
+const APPS_GROUPS_PROBE = {
+  segs: -1,
+  letters: "",
+  groups: "",
+  afterFilterSegs: -1,
+  pin: "",
+  stable: -1,
+};
+
 // Same native-setter trick as the editor field, aimed at the list filter.
 const setFilterValue = async (value) => {
   await evaluate(`(() => {
@@ -952,6 +965,83 @@ const SETTINGS_STATES = {
     APPS_LAUNCH_PROBE.afterRight = await evaluate(
       `[...document.querySelectorAll(".sb-pane .app-tile")].indexOf(document.activeElement)`,
     );
+  },
+  // The same grid walked by letter: the bucket heads the backend already tags
+  // every row with, drawn once per run and pinned while the run is read.
+  "settings-apps-groups": async () => {
+    await clickNav("应用");
+    for (let i = 0; i < 40; i++) {
+      await sleep(200);
+      const n = await evaluate(`document.querySelectorAll(".sb-pane .app-tile").length`);
+      if (n > 0) break;
+    }
+    APPS_GROUPS_PROBE.segs = await evaluate(`document.querySelectorAll(".sb-pane .apps-seg").length`);
+    APPS_GROUPS_PROBE.letters = await evaluate(
+      `[...document.querySelectorAll(".sb-pane .apps-seg")].map((el) => el.textContent.trim()).join("")`,
+    );
+    // Which head owns which tiles: read off each run's own container, so a tile
+    // rendered outside its run (or a run left empty) shows up here.
+    APPS_GROUPS_PROBE.groups = await evaluate(`(() => {
+      return JSON.stringify([...document.querySelectorAll(".sb-pane .apps-run")].map((run) => ({
+        head: (run.querySelector(".apps-seg")?.textContent || "").trim(),
+        tiles: run.querySelectorAll(".app-tile").length,
+      })));
+    })()`);
+    // A query narrows the wall to one run, and the heads have to follow it.
+    await setFilterValue("notepad");
+    APPS_GROUPS_PROBE.afterFilterSegs = await evaluate(
+      `document.querySelectorAll(".sb-pane .apps-seg").length`,
+    );
+    await setFilterValue("");
+    await sleep(300);
+    // Scroll into the wall and find the run whose head carries the top edge. The
+    // head has to start at (or above) that edge, keep its letter below it, and fill
+    // the strip above the letter — otherwise the rows already scrolled past show
+    // through. Then scroll on by 24px: a pinned head holds its place, a head that
+    // merely sits in the flow walks up with the row it belongs to.
+    const pinProbe = () =>
+      evaluate(`(() => {
+        const c = document.querySelector(".sb-content");
+        const cr = c.getBoundingClientRect();
+        const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
+          const b = run.querySelector(".apps-seg").getBoundingClientRect();
+          return b.top - cr.top <= 0 && b.bottom - cr.top > 0;
+        });
+        if (!hit) return JSON.stringify({ head: "", top: 0, h: 0, letter: 0, band: false, left: 0 });
+        const seg = hit.querySelector(".apps-seg");
+        const b = seg.getBoundingClientRect();
+        const cs = getComputedStyle(seg);
+        const bg = cs.backgroundColor;
+        const alpha = bg.startsWith("rgba") ? Number(bg.slice(bg.lastIndexOf(",") + 1, -1)) : 1;
+        return JSON.stringify({
+          head: seg.textContent.trim(),
+          top: Math.round(b.top - cr.top),
+          h: Math.round(b.height),
+          letter: Math.round(b.top + parseFloat(cs.paddingTop) - cr.top),
+          band: alpha >= 0.99,
+          left: Math.round(hit.getBoundingClientRect().bottom - cr.top),
+        });
+      })()`);
+    let pin = null;
+    for (const s of [900, 1000, 1100, 1200, 1300, 1400]) {
+      await evaluate(`(() => { const c = document.querySelector(".sb-content"); if (c) c.scrollTop = ${s}; return 1; })()`);
+      await sleep(240);
+      const p = JSON.parse(await pinProbe());
+      // A run with 70px or more still below the edge leaves room to scroll on
+      // without the run ending under the head and clamping it.
+      if (p.head && p.left > 70) {
+        pin = p;
+        break;
+      }
+    }
+    let pin2 = null;
+    if (pin) {
+      await evaluate(`(() => { const c = document.querySelector(".sb-content"); c.scrollTop += 24; return 1; })()`);
+      await sleep(240);
+      pin2 = JSON.parse(await pinProbe());
+    }
+    APPS_GROUPS_PROBE.pin = JSON.stringify(pin);
+    APPS_GROUPS_PROBE.stable = pin && pin2 && pin.head === pin2.head && Math.abs(pin.top - pin2.top) <= 1 ? 1 : 0;
   },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
@@ -1231,6 +1321,48 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
           `   apps launch debug tiles=${APPS_LAUNCH_PROBE.tiles} buttons=${APPS_LAUNCH_PROBE.allButtons} heights="${APPS_LAUNCH_PROBE.heights}" tabStops=${APPS_LAUNCH_PROBE.tabStops} opened="${APPS_LAUNCH_PROBE.opened}" note="${APPS_LAUNCH_PROBE.note}" afterRight=${APPS_LAUNCH_PROBE.afterRight}`,
         );
     }
+    if (label === "settings-apps-groups") {
+      // Letters walk forward (digits first, `#` last), every run holds at least one
+      // tile, a filter recomputes the runs, and after 900px of scrolling the head of
+      // the run being read is on the top edge with no tile left above it.
+      const rank = (h) => (h === "#" ? 999 : h.charCodeAt(0));
+      let groups = [];
+      try {
+        groups = JSON.parse(APPS_GROUPS_PROBE.groups);
+      } catch {
+        groups = [];
+      }
+      const heads = groups.map((g) => g.head).join("");
+      const ordered = groups.every((g, i) => i === 0 || rank(groups[i - 1].head) < rank(g.head));
+      const nonEmpty = groups.length > 0 && groups.every((g) => g.tiles > 0);
+      let pin = null;
+      try {
+        pin = JSON.parse(APPS_GROUPS_PROBE.pin);
+      } catch {
+        pin = null;
+      }
+      const pinnedOk =
+        pin !== null &&
+        pin.head !== "" &&
+        pin.top <= 0 &&
+        pin.top + pin.h > 0 &&
+        pin.letter > 0 &&
+        pin.band === true &&
+        APPS_GROUPS_PROBE.stable === 1;
+      const groupsOk =
+        APPS_GROUPS_PROBE.segs >= 5 &&
+        heads === APPS_GROUPS_PROBE.letters &&
+        ordered &&
+        nonEmpty &&
+        APPS_GROUPS_PROBE.afterFilterSegs >= 1 &&
+        APPS_GROUPS_PROBE.afterFilterSegs < APPS_GROUPS_PROBE.segs &&
+        pinnedOk;
+      undoOk = groupsOk ? 1 : 0;
+      if (!groupsOk)
+        console.log(
+          `   apps groups debug segs=${APPS_GROUPS_PROBE.segs} letters="${APPS_GROUPS_PROBE.letters}" heads="${heads}" ordered=${ordered} nonEmpty=${nonEmpty} filtered=${APPS_GROUPS_PROBE.afterFilterSegs} pin=${APPS_GROUPS_PROBE.pin} stable=${APPS_GROUPS_PROBE.stable}`,
+        );
+    }
     if (label === "settings-undo") {
       // What the strip has to say: the name that went, the way back, and the key.
       const stripText = await evaluate(`(() => {
@@ -1278,7 +1410,9 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                 ? /外观/.test(s.pane ?? "")
                   ? 0
                   : 1
-                : label === "settings-apps-filter" || label === "settings-apps-launch"
+                : label === "settings-apps-filter" ||
+                    label === "settings-apps-launch" ||
+                    label === "settings-apps-groups"
                   ? /应用/.test(s.pane ?? "")
                     ? 0
                     : 1
