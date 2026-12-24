@@ -70,6 +70,11 @@ import type {
   WebEngine,
 } from "../shared/types";
 
+/** How long the toast spends leaving before its node is dropped. Mirrors
+ *  `--dur-fast` in theme.css — CSS runs the exit, this only decides when the
+ *  element may be unmounted, and `test:styles` fails if the two drift apart. */
+const TOAST_EXIT_MS = 120;
+
 /** Ready-made combinations for the main shortcut. */
 const HOTKEY_PRESETS = [
   "Alt+Space",
@@ -153,11 +158,14 @@ export default function Settings() {
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastOut, setToastOut] = useState(false);
   // Editors live at this level so a page switch cannot eat what was typed.
   const [cmdEdit, setCmdEdit] = useState<EditSession<CustomCommand>>(null);
   const [webEdit, setWebEdit] = useState<EditSession<WebEngine>>(null);
 
   const saveTimer = useRef<number | null>(null);
+  const toastHold = useRef<number | null>(null);
+  const toastExit = useRef<number | null>(null);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLElement | null>(null);
@@ -444,9 +452,22 @@ export default function Settings() {
     }, 350);
   }, []);
 
+  // Same two-stage dismissal as the launcher's toast: `toastOut` runs the CSS
+  // exit, and the node is dropped --dur-fast later. The identity check
+  // (`cur === msg`) is kept so a message that has already been replaced by a
+  // newer one is not torn down by the older message's timer.
   const flashToast = useCallback((msg: string) => {
+    if (toastHold.current) window.clearTimeout(toastHold.current);
+    if (toastExit.current) window.clearTimeout(toastExit.current);
+    setToastOut(false);
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 1600);
+    toastHold.current = window.setTimeout(() => {
+      setToastOut(true);
+      toastExit.current = window.setTimeout(
+        () => setToast((cur) => (cur === msg ? null : cur)),
+        TOAST_EXIT_MS,
+      );
+    }, 1600);
   }, []);
 
   const update = useCallback(
@@ -786,7 +807,11 @@ export default function Settings() {
           <Icon name="refresh" size={15} />{t("恢复默认")}</button>
       </div>
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast" data-out={toastOut ? "true" : undefined}>
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

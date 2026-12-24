@@ -42,7 +42,7 @@ body.win-settings {
   border-radius: var(--radius-win);
   /* Drawn inside the transparent margin the window reserves for it. */
   box-shadow: var(--shadow);
-  transition: background 200ms var(--ease);
+  transition: background var(--dur) var(--ease);
 }
 
 /* ---- title bar ---- */
@@ -231,7 +231,7 @@ body.win-settings {
 /* The landing mark. A search that opens a page and leaves the eye to find the
    row has solved half the problem; the row states itself for a moment. */
 .row[data-flash="true"] {
-  animation: rowFlash 1.5s var(--ease) 1;
+  animation: rowFlash var(--dur-flash) var(--ease) 1;
 }
 @keyframes rowFlash {
   0%,
@@ -488,7 +488,7 @@ body.win-settings {
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 200ms var(--ease);
+  transition: width var(--dur) linear;
 }
 /* Nothing is moving any more: the bar would be a dead decoration. */
 .sb-upd[data-status="done"] .sb-upd-bar,
@@ -792,7 +792,7 @@ textarea.input {
   align-items: center;
   justify-content: center;
   color: var(--text-3);
-  transition: transform 0.16s ease;
+  transition: transform var(--dur) var(--ease);
 }
 .acc[data-open="true"] .acc-chev {
   transform: rotate(90deg);
@@ -1129,7 +1129,7 @@ textarea.input {
 }
 .status-dot[data-state="scanning"] {
   background: var(--accent);
-  animation: pulse 1.1s ease-in-out infinite;
+  animation: pulse var(--dur-loop) var(--ease-in-out) infinite;
 }
 .status-dot[data-state="idle"] {
   background: var(--text-3);
@@ -1158,7 +1158,7 @@ textarea.input {
    short bar instead of pretending to know a percentage. */
 .progress[data-indeterminate="true"] > i {
   width: 35%;
-  animation: progress-sweep 1.1s ease-in-out infinite;
+  animation: progress-sweep var(--dur-loop) var(--ease-in-out) infinite;
 }
 @keyframes progress-sweep {
   0% {
@@ -1374,8 +1374,8 @@ textarea.input {
   color: inherit;
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 .app-tile:hover {
   background: var(--surface-2);
@@ -1584,8 +1584,17 @@ textarea.input {
   z-index: 50;
 }
 @keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 8px); }
+  from { opacity: 0; transform: translate(-50%, 6px); }
   to { opacity: 1; transform: translate(-50%, 0); }
+}
+/* Same dismissal rule as the launcher's toast: `data-out` first, node removed
+   --dur-fast later. Leaving is shorter than arriving so a re-fired toast never
+   looks like it is still closing. */
+.toast[data-out="true"] {
+  animation: toast-out var(--dur-fast) var(--ease) both;
+}
+@keyframes toast-out {
+  to { opacity: 0; transform: translate(-50%, 4px); }
 }
 
 /* hotkey capture button */

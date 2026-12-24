@@ -10,11 +10,31 @@
   --accent-text: #305eda;
   --accent-ink: #ffffff;
   --accent-soft: rgba(59, 107, 232, 0.16);
+  /* Motion vocabulary. Every duration and curve in the app comes from here —
+     `scripts/test-styles.mjs` fails on a bare `180ms` in a stylesheet, because
+     seven of those had already drifted into seven different tempos.
+       --dur-exit  an element giving up its state (row leaving the selection,
+                   a layer dismissed). Always shorter than the enter, so the
+                   follower clears before the leader settles instead of the two
+                   tints overlapping for a frame.
+       --dur-fast  hover and other pointer-level acknowledgements.
+       --dur       the default: a layer or a row arriving.
+       --dur-slow  reserved for something that has to be watched deliberately;
+                   nothing uses it yet.
+       --dur-loop  one cycle of a loading indicator. One rhythm for every
+                   spinner, pulsing dot and sweep, so the window never shows
+                   two different heartbeats at once.
+       --dur-flash the one-shot "this is the row you asked for" mark. Long
+                   enough to look at after a jump, short enough not to linger. */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-exit: 70ms;
   --dur-fast: 120ms;
   --dur: 190ms;
   --dur-slow: 280ms;
+  --dur-loop: 1.1s;
+  --dur-flash: 1.5s;
 
   --font: "Segoe UI Variable Display", "Segoe UI", -apple-system,
     "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
@@ -270,10 +290,21 @@ kbd {
   animation: none !important;
 }
 
+/* Asking for less motion means "show me the state, do not perform it", not
+   "perform it a thousand times a second". Clamping only `animation-duration`
+   left every `infinite` loader — `.spin`, the scanning dot, the progress sweep
+   — cycling at 1000 Hz, which reads as a shimmer and costs a frame's worth of
+   compositing on each pass. The iteration clamp is what actually stops them:
+   one 1 ms pass lands on the finished state and stays there. */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition-duration: 1ms !important;
     animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -446,7 +477,7 @@ kbd {
 }
 
 .spin {
-  animation: spin 900ms linear infinite;
+  animation: spin var(--dur-loop) linear infinite;
 }
 @keyframes spin {
   to {

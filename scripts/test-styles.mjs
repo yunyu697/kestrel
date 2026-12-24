@@ -263,7 +263,87 @@ for (const id of IDS) {
   padTopSeen.push(`${id} ${declared}`);
 }
 
+// ---- motion: one vocabulary, every value from a token ----
+// Nine durations had drifted into the stylesheets (140 / 180 / 200 / 220 ms and
+// three loop tempos), so "give the app one tempo" meant editing nine places and
+// hoping. Worse, the accessibility override only clamped `animation-duration`,
+// which left every `infinite` loader cycling at 1000 Hz instead of stopping it.
+const MOTION = {
+  "--dur-exit": "70ms",
+  "--dur-fast": "120ms",
+  "--dur": "190ms",
+  "--dur-slow": "280ms",
+  "--dur-loop": "1.1s",
+  "--dur-flash": "1.5s",
+};
+const themeCss = read("../src/shared/theme.css");
+for (const [tok, want] of Object.entries(MOTION)) {
+  const got = themeCss.match(new RegExp(`${tok}:\\s*([\\d.]+m?s)`))?.[1];
+  assert.equal(got, want, `theme.css 的 ${tok} 是 ${got}，台账值是 ${want}——改节拍请连同这张表一起改`);
+}
+for (const ease of ["--ease", "--ease-soft", "--ease-in-out"]) {
+  assert.ok(
+    new RegExp(`${ease}:\\s*cubic-bezier\\(`).test(themeCss),
+    `theme.css 缺 ${ease}，曲线又会散回各条规则`,
+  );
+}
+
+// A literal time inside this block is the one correct place for one: the clamp
+// itself. Everything else has to name a token.
+const stripMotionOverride = (css) =>
+  css.replace(/@media\s*\(prefers-reduced-motion[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+const overrideBlock =
+  themeCss.match(/@media\s*\(prefers-reduced-motion[^{]*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+assert.ok(
+  /animation-iteration-count:\s*1\s*!important/.test(overrideBlock),
+  "减少动态只压了 animation-duration：无限循环的 loading 会以 1000 次/秒跑，等于把无障碍改成了更晕",
+);
+
+let motionRules = 0;
+for (const p of [
+  "../src/shared/theme.css",
+  "../src/launcher/launcher.css",
+  "../src/settings/settings.css",
+  "../src/shared/update.css",
+]) {
+  const css = stripMotionOverride(read(p));
+  for (const m of css.matchAll(/(?:^|[;{\s])(transition|animation)(-duration)?\s*:\s*([^;}]+)/g)) {
+    motionRules++;
+    // Tokens are removed first: `var(--ease)` would otherwise read as the bare
+    // `ease` keyword, and `var(--dur-fast)` as a duration of `-fast`.
+    const bare = m[3].replace(/var\([^)]*\)/g, "");
+    const literal = bare.match(/\b\d*\.?\d+m?s\b/);
+    assert.ok(
+      !literal,
+      `${p}: ${m[1]}${m[2] ?? ""} 里写了裸时长 ${literal?.[0]}，改节拍时它会留在原地`,
+    );
+    const keyword = bare.match(/\b(ease-in-out|ease-out|ease-in|ease)\b/);
+    assert.ok(
+      !keyword,
+      `${p}: ${m[1]}${m[2] ?? ""} 里用了裸曲线 ${keyword?.[0]}，四套皮肤会各自漂移`,
+    );
+  }
+}
+assert.ok(motionRules >= 30, `只扫到 ${motionRules} 条过渡/动画，正则没匹配上`);
+
+// The toast's exit is CSS; this number only decides when the node may be
+// dropped. If they drift, the toast either blinks away mid-animation or sits
+// parked for a few frames after its own fade.
+const fastMs = themeCss.match(/--dur-fast:\s*(\d+)ms/)?.[1];
+for (const [p, label] of [
+  ["../src/launcher/Launcher.tsx", "启动器"],
+  ["../src/settings/Settings.tsx", "设置页"],
+]) {
+  const got = read(p).match(/const TOAST_EXIT_MS = (\d+);/)?.[1];
+  assert.equal(
+    got,
+    fastMs,
+    `${label}的 TOAST_EXIT_MS=${got} 与 --dur-fast=${fastMs}ms 不一致`,
+  );
+}
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
-    `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）`,
+    `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
+    `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环`,
 );

@@ -37,7 +37,8 @@
   background: color-mix(in srgb, var(--surface) calc(var(--surface-alpha, 1) * 100%), transparent);
   /* Enter/exit via transition: the hidden state is applied BEFORE the window
      is shown again, so the first painted frame is already correct (no flash). */
-  transition: opacity 200ms var(--ease), transform 200ms var(--ease), background 200ms var(--ease);
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease),
+    background var(--dur) var(--ease);
 }
 
 /* Start state — applied while the window is still hidden. */
@@ -153,7 +154,7 @@
   flex: none;
   color: var(--accent-ink, #fff);
   background: var(--accent);
-  animation: qk-in 180ms var(--ease) both;
+  animation: qk-in var(--dur-fast) var(--ease) both;
 }
 @keyframes qk-in {
   from { opacity: 0; transform: scale(0.9); }
@@ -263,6 +264,7 @@
   cursor: pointer;
   position: relative;
   z-index: 1;
+  transition: background var(--dur-fast) var(--ease);
 }
 .qs-dir .qs-ic {
   display: inline-flex;
@@ -302,7 +304,7 @@
   flex: none;
   font-size: var(--fs-caption);
   opacity: 0;
-  transition: opacity 120ms var(--ease);
+  transition: opacity var(--dur-fast) var(--ease);
 }
 .qs-dir[data-selected="true"] {
   background: var(--hover);
@@ -575,6 +577,21 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
+/* Losing a selection is the follower's job, not the leader's: while the row that
+   just became selected fades its tint in over --dur-fast, the one that just lost
+   it has to be gone already. At 120 ms both ends, a held ↑↓ let the two tints
+   overlap for a frame and the list read as "two rows are selected" — the one
+   thing a keyboard user cannot afford to be wrong about. Every list in this
+   window selects by a background on the element itself (result rows, Quick
+   Switch folders, clipboard entries, window entries), so the rule is shared
+   rather than repeated per list. */
+.row:not([data-selected="true"]),
+.qs-dir:not([data-selected="true"]),
+.clip-item:not([data-selected="true"]),
+.win-item:not([data-selected="true"]) {
+  transition-duration: var(--dur-exit);
+}
+
 .row .ico {
   width: 26px;
   height: 26px;
@@ -680,7 +697,7 @@
 
 /* staggered entrance */
 .row[data-anim="true"] {
-  animation: row-in 220ms var(--ease) both;
+  animation: row-in var(--dur) var(--ease) both;
 }
 @keyframes row-in {
   from {
@@ -741,7 +758,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-  animation: preview-in 220ms var(--ease) both;
+  animation: preview-in var(--dur) var(--ease) both;
 }
 @keyframes preview-in {
   from {
@@ -768,7 +785,7 @@
   align-items: stretch;
   gap: var(--sp-4);
   overflow: hidden;
-  animation: preview-up 220ms var(--ease) both;
+  animation: preview-up var(--dur) var(--ease) both;
 }
 @keyframes preview-up {
   from {
@@ -1056,7 +1073,7 @@
   flex: none;
 }
 .foot .dot[data-state="scanning"] {
-  animation: pulse 1.4s ease-in-out infinite;
+  animation: pulse var(--dur-loop) var(--ease-in-out) infinite;
 }
 @keyframes pulse {
   0%,
@@ -1083,7 +1100,7 @@
   background: color-mix(in srgb, #0b0d12 42%, transparent);
   backdrop-filter: blur(2px);
   z-index: 20;
-  animation: fade-in 140ms var(--ease) both;
+  animation: fade-in var(--dur-fast) var(--ease) both;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1105,7 +1122,7 @@
   border-radius: 14px;
   box-shadow: var(--shadow);
   overflow: hidden;
-  animation: pop-in 180ms var(--ease) both;
+  animation: pop-in var(--dur-fast) var(--ease) both;
 }
 @keyframes pop-in {
   from {
@@ -1421,7 +1438,7 @@
   border-radius: 999px;
   box-shadow: var(--shadow-sm);
   z-index: 70;
-  animation: toast-in 200ms var(--ease) both;
+  animation: toast-in var(--dur) var(--ease) both;
   pointer-events: none;
   max-width: 80%;
   white-space: nowrap;
@@ -1431,7 +1448,20 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 8px);
+    transform: translate(-50%, 6px);
+  }
+}
+
+/* Dismissal is a dismissal, not a disappearance. `data-out` is set first and
+   the node is removed exactly --dur-fast later, so the toast leaves the way it
+   arrived instead of blinking off at the end of its 1.6 s hold. */
+.toast[data-out="true"] {
+  animation: toast-out var(--dur-fast) var(--ease) both;
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 4px);
   }
 }
 

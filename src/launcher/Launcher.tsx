@@ -113,6 +113,11 @@ const PANEL_COMMANDS = new Set(["cmd.clipboard", "cmd.notes", "cmd.apps"]);
 /** How many recently opened programs the app browser pins above the buckets. */
 const RECENT_APPS = 6;
 
+/** How long the toast spends leaving before its node is dropped. Mirrors
+ *  `--dur-fast` in theme.css — CSS runs the exit, this only decides when the
+ *  element may be unmounted, and `test:styles` fails if the two drift apart. */
+const TOAST_EXIT_MS = 120;
+
 /** Extensions the "runas" verb can actually elevate. Anything else makes the
  *  shell answer with an error dialog instead of a UAC prompt, so those hits
  *  simply do not get the item. */
@@ -277,6 +282,7 @@ export default function Launcher() {
   });
   const shownCount = status.state === "scanning" ? status.scanned : status.count;
   const [toast, setToast] = useState<string | null>(null);
+  const [toastOut, setToastOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quick, setQuick] = useState(false);
   const [qsDirs, setQsDirs] = useState<string[]>([]);
@@ -333,6 +339,7 @@ export default function Launcher() {
   const shellRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const toastTimer = useRef<number | null>(null);
+  const toastHold = useRef<number | null>(null);
   const qsTimer = useRef<number | null>(null);
   // Notes are saved after typing pauses, not on every keystroke: each save
   // rewrites the whole settings file, and a paragraph is a few hundred writes.
@@ -348,10 +355,20 @@ export default function Launcher() {
   const iconCache = useRef<Record<string, string>>({});
   const iconPending = useRef<Set<string>>(new Set());
 
+  // The toast leaves the way it arrived: `toastOut` flips first, the CSS exit
+  // runs for --dur-fast, and only then is the node dropped. Two timers are
+  // tracked separately because a second message can arrive while the first is
+  // still leaving — the hold has to restart from the new text, and the exit
+  // timer from that hold, never from the previous message's clock.
   const showToast = useCallback((msg: string) => {
-    setToast(msg);
+    if (toastHold.current) window.clearTimeout(toastHold.current);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 1600);
+    setToastOut(false);
+    setToast(msg);
+    toastHold.current = window.setTimeout(() => {
+      setToastOut(true);
+      toastTimer.current = window.setTimeout(() => setToast(null), TOAST_EXIT_MS);
+    }, 1600);
   }, []);
 
   // Result-row height. The moving selection highlight is positioned in JS, so
@@ -2560,7 +2577,11 @@ export default function Launcher() {
         </div>
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast" data-out={toastOut ? "true" : undefined}>
+          {toast}
+        </div>
+      )}
 
       {hashModal && (
         <>

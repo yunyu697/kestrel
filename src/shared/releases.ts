@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.30",
+    date: "2026-12-24",
+    title: {
+      zh: "动效收成六档节拍：选中、提示、进度各有自己的时长",
+      en: "Motion runs on six durations now: selection, toasts and progress each keep their own tempo",
+      ja: "モーションを 6 段階に集約：選択・通知・進捗がそれぞれのテンポで動きます",
+      es: "El movimiento usa seis duraciones: selección, avisos y progreso con su propio tempo",
+      "zh-TW": "動效收成六檔節拍：選中、提示、進度各有自己的時長",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "九处散落的动效时长归位到六档令牌，改节拍只需改一处",
+          en: "Nine loose durations now come from six tokens, so a change of tempo is one edit",
+          ja: "散らばっていた 9 か所の再生時間を 6 段階のトークンに集約：テンポの変更は 1 か所で済みます",
+          es: "Nueve duraciones sueltas pasan a seis tokens: cambiar el tempo es una sola edición",
+          "zh-TW": "九處散落的動效時長歸位到六檔令牌，改節拍只需改一處",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "选中行进退分成两个时长：旧行先清、新行后落，连按方向键不再两行同亮",
+          en: "A row leaves the selection faster than it joins, so a held arrow key never lights two rows",
+          ja: "選択の離脱を進入より速く：矢印キーを押し続けても二行が同時に光りません",
+          es: "La fila sale de la selección antes de que entre la siguiente: mantener la flecha ya no enciende dos",
+          "zh-TW": "選中列進退分成兩個時長：舊列先清、新列後落，連按方向鍵不再兩列同亮",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "提示条消失改为淡出，不再到点硬切",
+          en: "Toasts fade out instead of vanishing the moment their hold ends",
+          ja: "通知は保持時間の終わりに消えるのではなく、フェードで去ります",
+          es: "Los avisos se desvanecen en vez de desaparecer de golpe al agotarse su tiempo",
+          "zh-TW": "提示條消失改為淡出，不再到點硬切",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "进度条改为线性推进，不再忽快忽慢地假装在动",
+          en: "Progress bars advance linearly instead of easing, which read as stalling",
+          ja: "進捗バーは加減速せず一定速度で進みます：止まったように見えなくなりました",
+          es: "Las barras de progreso avanzan de forma lineal: ya no parecen atascarse",
+          "zh-TW": "進度條改為線性推進，不再忽快忽慢地假裝在動",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "开启减少动态后加载指示真正停住，此前每秒空转上千次",
+          en: "With reduced motion on, loading indicators stop instead of spinning a thousand times a second",
+          ja: "「視差効果を減らす」で読み込み表示が実際に停止：以前は毎秒千回転していました",
+          es: "Con movimiento reducido los indicadores se detienen: antes giraban mil veces por segundo",
+          "zh-TW": "開啟減少動態後載入指示真正停住，此前每秒空轉上千次",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.29",
     date: "2026-12-24",
     title: {
