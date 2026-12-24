@@ -21,6 +21,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { spawn } from "node:child_process";
 
 const ROOT = process.cwd();
@@ -60,7 +61,9 @@ await new Promise((r) => designServer.listen(HTTP_PORT, "127.0.0.1", r));
 await new Promise((r) => appServer.listen(HTTP_PORT + 1, "127.0.0.1", r));
 const APP_PORT = HTTP_PORT + 1;
 
-const profile = path.join(ROOT, ".tmp", "dpp", "profile-audit");
+// Scratch browser profile lives in the system temp dir: Chromium fills it with
+// component/cache folders worth tens of MB, none of which belongs in the repo.
+const profile = path.join(os.tmpdir(), "kestrel-design-audit-profile");
 mkdirSync(profile, { recursive: true });
 const edge = spawn(
   EDGE,

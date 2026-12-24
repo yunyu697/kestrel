@@ -24,6 +24,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { spawn } from "node:child_process";
 
 const ROOT = process.cwd();
@@ -52,7 +53,11 @@ const server = http.createServer(async (req, res) => {
 await new Promise((r) => server.listen(PORT, "127.0.0.1", r));
 
 mkdirSync(OUT, { recursive: true });
-const profile = path.join(ROOT, ".tmp", "dpp", "profile-render-shots");
+// The browser profile is disposable scratch, so it belongs in the system temp
+// dir, not in the repo: Chromium seeds it with ~74 MB of component and cache
+// folders, and keeping it under .tmp meant every checkout grew by that much per
+// run. Nothing here survives the process — the run rebuilds its own state.
+const profile = path.join(os.tmpdir(), "kestrel-render-shots-profile");
 mkdirSync(profile, { recursive: true });
 const edge = spawn(
   EDGE,
