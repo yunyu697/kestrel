@@ -748,6 +748,16 @@ const APPS_WALL_PROBE = {
   tbH: 0,
   tbOver: 0,
   firstFit: 0,
+  // What survives one screen of scrolling: where the filter row pins, where the
+  // letter band comes to rest under it, and where a jump lands.
+  stickTop: -99,
+  stickH: 0,
+  stickBottom: 0,
+  bandTop: -99,
+  bandGap: -99,
+  jumpTo: "",
+  landTop: -99,
+  landGap: -99,
 };
 
 // Same native-setter trick as the editor field, aimed at the list filter.
@@ -1091,18 +1101,22 @@ const SETTINGS_STATES = {
     );
     await setFilterValue("");
     await sleep(300);
-    // Scroll into the wall and find the run whose head carries the top edge. The
-    // head has to start at (or above) that edge, keep its letter below it, and fill
-    // the strip above the letter — otherwise the rows already scrolled past show
-    // through. Then scroll on by 24px: a pinned head holds its place, a head that
-    // merely sits in the flow walks up with the row it belongs to.
+    // Scroll into the wall and find the run whose head fills the line under the
+    // pinned filter row. The head has to keep its letter inside that reachable
+    // strip — otherwise the rows already scrolled past show through it. Then scroll
+    // on by 24px: a pinned head holds its place, a head that merely sits in the flow
+    // walks up with the row it belongs to.
     const pinProbe = () =>
       evaluate(`(() => {
         const c = document.querySelector(".sb-content");
         const cr = c.getBoundingClientRect();
+        // Where a pinned head rests: under the pinned filter row, which is measured
+        // rather than assumed, because skins size that row differently.
+        const tb = document.querySelector(".sb-pane .apps-toolbar");
+        const rest = tb ? tb.getBoundingClientRect().bottom - cr.top : 0;
         const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
           const b = run.querySelector(".apps-seg").getBoundingClientRect();
-          return b.top - cr.top <= 0 && b.bottom - cr.top > 0;
+          return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 8;
         });
         if (!hit) return JSON.stringify({ head: "", top: 0, h: 0, letter: 0, band: false, left: 0 });
         const seg = hit.querySelector(".apps-seg");
@@ -1169,9 +1183,11 @@ const SETTINGS_STATES = {
     APPS_JUMP_PROBE.current = await evaluate(`(() => {
       const c = document.querySelector(".sb-content");
       const cr = c.getBoundingClientRect();
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      const rest = tb ? tb.getBoundingClientRect().bottom - cr.top : 0;
       const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
         const b = run.querySelector(".apps-seg").getBoundingClientRect();
-        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+        return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 8;
       });
       // At the very top the first head has not crossed the edge yet, and the
       // control already names it; read the same rule the page uses.
@@ -1202,9 +1218,11 @@ const SETTINGS_STATES = {
       const c = document.querySelector(".sb-content");
       const cr = c.getBoundingClientRect();
       const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      const rest = tb ? tb.getBoundingClientRect().bottom - cr.top : 0;
       const hit = runs.find((run) => {
         const b = run.querySelector(".apps-seg").getBoundingClientRect();
-        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+        return b.top - cr.top >= rest - 1 && b.top - cr.top <= rest + 8;
       });
       const sel = document.querySelector(".sb-pane .apps-jump-select");
       const cs = hit ? getComputedStyle(hit.querySelector(".apps-seg")) : null;
@@ -1238,9 +1256,11 @@ const SETTINGS_STATES = {
     APPS_JUMP_PROBE.keyed = await evaluate(`(() => {
       const c = document.querySelector(".sb-content");
       const cr = c.getBoundingClientRect();
+      const kb = document.querySelector(".sb-pane .apps-toolbar");
+      const krest = kb ? kb.getBoundingClientRect().bottom - cr.top : 0;
       const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
         const b = run.querySelector(".apps-seg").getBoundingClientRect();
-        return b.top - cr.top <= 1 && b.bottom - cr.top > 1;
+        return b.top - cr.top >= krest - 1 && b.top - cr.top <= krest + 8;
       });
       const sel = document.querySelector(".sb-pane .apps-jump-select");
       const tiles = [...document.querySelectorAll(".sb-pane .app-tile")];
@@ -1318,6 +1338,66 @@ const SETTINGS_STATES = {
       });
     })()`);
     Object.assign(APPS_WALL_PROBE, JSON.parse(wall || "{}"));
+    // The wall is ~7400px of tiles, so what matters as much as its geometry is what
+    // is still reachable from inside it: the filter row has to pin at the work
+    // area's edge, the letter band has to come to rest under that row instead of
+    // behind it, and a jump has to land with its band in the same place. Measured
+    // by scrolling the real scroller, not by reading the rules that asked for it.
+    await evaluate(`(() => {
+      const sc = document.querySelector(".sb-content");
+      if (sc) sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight - 4, 880);
+      return 1;
+    })()`);
+    await sleep(220);
+    const pinned = await evaluate(`(() => {
+      const sc = document.querySelector(".sb-content");
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      if (!sc || !tb) return "{}";
+      const cr = sc.getBoundingClientRect();
+      const tr = tb.getBoundingClientRect();
+      // The band that has come to rest under the row — not the first one in the DOM,
+      // which is wherever the wall happens to start.
+      const bands = [...document.querySelectorAll(".sb-pane .apps-seg")]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.top - cr.top >= tr.bottom - cr.top - 3 && r.top - cr.top <= tr.bottom - cr.top + 20);
+      const band = bands[0] ?? null;
+      return JSON.stringify({
+        stickTop: Math.round(tr.top - cr.top),
+        stickH: Math.round(tr.height),
+        stickBottom: Math.round(tr.bottom - cr.top),
+        bandTop: band ? Math.round(band.top - cr.top) : -999,
+        bandGap: band ? Math.round(band.top - tr.bottom) : -999,
+      });
+    })()`);
+    Object.assign(APPS_WALL_PROBE, JSON.parse(pinned || "{}"));
+    // Leave by the jump control, the way a reader who scrolled this far would.
+    const jumped = await evaluate(`(() => {
+      const sel = document.querySelector(".sb-pane .apps-jump-select");
+      if (!sel || sel.options.length < 2) return "{}";
+      const mid = sel.options[Math.floor(sel.options.length / 2)].value;
+      sel.value = mid;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      return JSON.stringify({ jumpTo: mid });
+    })()`);
+    Object.assign(APPS_WALL_PROBE, JSON.parse(jumped || "{}"));
+    await sleep(320);
+    const landed = await evaluate(`(() => {
+      const sc = document.querySelector(".sb-content");
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      const head = ${JSON.stringify(APPS_WALL_PROBE.jumpTo || "")};
+      const run = [...document.querySelectorAll(".sb-pane .apps-run")].find((r) => r.dataset.head === head);
+      if (!sc || !tb || !run) return "{}";
+      const cr = sc.getBoundingClientRect();
+      const br = run.querySelector(".apps-seg").getBoundingClientRect();
+      return JSON.stringify({
+        landTop: Math.round(br.top - cr.top),
+        landGap: Math.round(br.top - tb.getBoundingClientRect().bottom),
+      });
+    })()`);
+    Object.assign(APPS_WALL_PROBE, JSON.parse(landed || "{}"));
+    // Back to the top, so the shot shows the page the way it opens.
+    await evaluate(`(() => { const sc = document.querySelector(".sb-content"); if (sc) sc.scrollTop = 0; return 1; })()`);
+    await sleep(260);
   },
   // A delete has to leave the window saying what went and how to get it back.
   // Two commands are added and the second one deleted, so the shot shows a row
@@ -1640,11 +1720,17 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       } catch {
         pin = null;
       }
+      // The head comes to rest against the pinned filter row, not on the bare edge:
+      // its top sits at the row's bottom, and no tile hides between the two.
+      const rowH = await evaluate(
+        `Math.round(document.querySelector(".sb-pane .apps-toolbar")?.getBoundingClientRect().height ?? 0)`,
+      );
       const pinnedOk =
         pin !== null &&
         pin.head !== "" &&
-        pin.top <= 0 &&
-        pin.top + pin.h > 0 &&
+        pin.top >= rowH - 1 &&
+        pin.top <= rowH + 6 &&
+        pin.top + pin.h > rowH &&
         pin.letter > 0 &&
         pin.band === true &&
         APPS_GROUPS_PROBE.stable === 1;
@@ -1676,6 +1762,11 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         jump = null;
         keyed = null;
       }
+      // A jump lands the head under the pinned row, the same line the head rests on
+      // when it is reached by scrolling.
+      const rowH = await evaluate(
+        `Math.round(document.querySelector(".sb-pane .apps-toolbar")?.getBoundingClientRect().height ?? 0)`,
+      );
       const jumpOk =
         APPS_JUMP_PROBE.options >= 5 &&
         APPS_JUMP_PROBE.count === APPS_JUMP_PROBE.options &&
@@ -1685,8 +1776,8 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         jump !== null &&
         jump.picked.length === 1 &&
         jump.head === jump.picked &&
-        jump.headTop <= 1 &&
-        jump.headTop > -40 &&
+        jump.headTop >= rowH - 1 &&
+        jump.headTop <= rowH + 6 &&
         jump.band === true &&
         jump.value === jump.picked &&
         jump.cursorAt === jump.firstOfRun &&
@@ -1721,8 +1812,22 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         // the work area instead of starting below its bottom edge.
         APPS_WALL_PROBE.tbH <= 40 &&
         APPS_WALL_PROBE.tbOver <= 0 &&
-        APPS_WALL_PROBE.firstFit === 1;
+        APPS_WALL_PROBE.firstFit === 1 &&
+        // What a reader gets after one screen of scrolling: the filter row still at
+        // the edge and in view, the letter band resting under it rather than behind
+        // it, and a jump landing on that same line.
+        APPS_WALL_PROBE.stickTop >= -3 &&
+        APPS_WALL_PROBE.stickTop <= 3 &&
+        APPS_WALL_PROBE.stickBottom <= APPS_WALL_PROBE.bandTop + 1 &&
+        APPS_WALL_PROBE.bandGap >= 0 &&
+        APPS_WALL_PROBE.bandGap <= 6 &&
+        APPS_WALL_PROBE.landGap >= -2 &&
+        APPS_WALL_PROBE.landGap <= 6;
       undoOk = wallOk ? 1 : 0;
+      // Printed every run: these are the numbers the ledger quotes.
+      console.log(
+        `   apps wall tb=${APPS_WALL_PROBE.tbH} over=${APPS_WALL_PROBE.tbOver} fit=${APPS_WALL_PROBE.firstFit} stick=${APPS_WALL_PROBE.stickTop}/${APPS_WALL_PROBE.stickH} band=${APPS_WALL_PROBE.bandGap} jump=${APPS_WALL_PROBE.jumpTo} land=${APPS_WALL_PROBE.landGap}`,
+      );
       if (!wallOk) console.log(`   apps wall debug ${JSON.stringify(APPS_WALL_PROBE)}`);
     }
     if (label === "settings-undo") {

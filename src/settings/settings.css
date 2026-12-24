@@ -954,6 +954,25 @@ textarea.input {
    under its floor. */
 .apps-toolbar {
   flex-wrap: nowrap;
+  /* The row stays with the reader. The wall is ~7400px of tiles: after one screen
+     everything above it is gone — the filter, the count, the jump control, and with
+     them the only way out of a bucket — while the pinned letter head can say which
+     bucket this is but never leave it. Sticky mirrors the head's own trick: `top`
+     cancels the scroller's top padding and the padding puts the row back, so it
+     pins flush at the work area's edge. `--apps-stick-h` is the row's measured
+     height (written by the pane): the heads pin below it and a jump lands below it,
+     all three read the same number. */
+  position: sticky;
+  top: calc(-1 * var(--sb-pad-top, 0px));
+  z-index: 2;
+  background: var(--surface);
+  /* Six pixels of air under the row before its rule, and none above it — the
+     section head already carries that gap, and at 468 high the row's own height is
+     height the wall cannot spare (12px of padding pushed the first row of tiles
+     back below the work area's edge). */
+  padding: 0 0 6px;
+  margin-bottom: 0;
+  box-shadow: 0 1px 0 var(--border);
 }
 .apps-toolbar .apps-jump {
   flex: none;
@@ -1032,7 +1051,10 @@ textarea.input {
      the padding and `padding-top` puts the letter back, so the pinned head starts
      at the very top of the work area with an opaque fill over the whole band. */
   position: sticky;
-  top: calc(-1 * var(--sb-pad-top, 0px));
+  /* Below the filter row, which pins at the same edge: its measured height is
+     `--apps-stick-h`, written by the pane, so the letter band comes to rest under
+     the row instead of disappearing behind it. */
+  top: calc(var(--apps-stick-h, 0px) - var(--sb-pad-top, 0px));
   z-index: 1;
   padding: calc(5px + var(--sb-pad-top, 0px)) 2px 4px;
   background: var(--bg);
@@ -1054,9 +1076,10 @@ textarea.input {
   font-size: var(--fs-body);
   min-width: 0;
   /* Arrow keys move focus and the browser scrolls it into view; the pinned
-     bucket head sits in the same scrollport, so without this margin the tile
-     lands exactly under it and the ring disappears behind the letter. */
-  scroll-margin-top: 56px;
+     bucket head and the pinned filter row sit in the same scrollport, so without
+     these margins the tile lands under them and the ring disappears. The row's
+     measured height comes from the pane, same number the heads pin at. */
+  scroll-margin-top: calc(56px + var(--apps-stick-h, 0px));
   /* A tile is a button, so it has to stop looking like the UA's button and it
      has to hold a height of its own: a 56px floor puts every row of the grid on
      the same band, where before a row of two-line names stood 7px taller than

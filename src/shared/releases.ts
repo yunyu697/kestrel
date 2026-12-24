@@ -27,6 +27,54 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.20",
+    date: "2026-12-24",
+    title: {
+      zh: "滚进应用墙，筛选与跳转仍在手边",
+      en: "Deep in the app wall, the filter and jump stay in reach",
+      ja: "アプリ一覧の奥でも絞り込みとジャンプが手元に",
+      es: "En el muro de apps, el filtro y el salto siguen a mano",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "滚过一屏后筛选行、计数与跳到字母都被滚走，只剩一个点不动的字母头",
+          en: "Past one screen the filter row, the count and the jump were gone, leaving a head that could be read but not used",
+          ja: "1 画面スクロールすると絞り込み行も件数もジャンプも消え、読むだけの見出しだけが残りました",
+          es: "Tras una pantalla desaparecían el filtro, el recuento y el salto, y quedaba una cabecera que solo se podía leer",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "筛选行改为吸顶，滚动时停在视口上沿并压住走过的瓦片",
+          en: "The filter row now pins to the edge and covers the tiles passing under it",
+          ja: "絞り込み行を固定し、スクロール中は上端に留まって通過するタイルを覆います",
+          es: "La fila de filtros se fija al borde y cubre las fichas que pasan por debajo",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "字母头、按字母跳转与键盘滚动都改为停在筛选行下方，不再被压住",
+          en: "The letter head, the jump and keyboard scrolling all come to rest under that row instead of behind it",
+          ja: "見出し・ジャンプ・キーボード移動はすべてその行の下に収まり、隠れなくなりました",
+          es: "La cabecera, el salto y el desplazamiento por teclado se detienen bajo esa fila, no detrás",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁加三条：吸顶位置、字母头落点、跳转落点，撤掉吸顶即红",
+          en: "Three gate checks: where the row pins, where the head rests, where a jump lands",
+          ja: "検査を 3 項追加し、固定位置・見出しの停止位置・ジャンプの着地点を見ます",
+          es: "Tres controles nuevos: dónde se fija la fila, dónde para la cabecera y dónde cae el salto",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.19",
     date: "2026-12-24",
     title: {

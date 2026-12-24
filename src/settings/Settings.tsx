@@ -3267,6 +3267,26 @@ function AppsPane({
   // one chip per bucket present, the pinned one filled in, so the reader can see
   // where they are and leave from anywhere.
   const [atHead, setAtHead] = useState("");
+  // The filter row pins itself at the work area's edge, so its height is the
+  // offset everything else in the wall has to clear: the letter bands pin below
+  // it, a jump lands below it, and focus scrolling leaves room for it. It is
+  // measured on the laid-out row (skins size the row differently) and written back
+  // as `--apps-stick-h`, so the stylesheet and this arithmetic read one number.
+  const stickRef = useRef(0);
+  useEffect(() => {
+    const pane = gridRef.current?.closest<HTMLElement>(".sb-pane");
+    const tb = pane?.querySelector<HTMLElement>(".apps-toolbar");
+    if (!pane || !tb) return;
+    const write = () => {
+      const h = Math.round(tb.getBoundingClientRect().height);
+      stickRef.current = h;
+      pane.style.setProperty("--apps-stick-h", `${h}px`);
+    };
+    write();
+    const ro = new ResizeObserver(write);
+    ro.observe(tb);
+    return () => ro.disconnect();
+  }, [segs]);
   useEffect(() => {
     const scroller = gridRef.current?.closest<HTMLElement>(".sb-content") ?? null;
     if (!scroller) return;
@@ -3276,7 +3296,8 @@ function AppsPane({
       let head = "";
       for (const run of runs) {
         const h = run.querySelector(".apps-seg")?.getBoundingClientRect();
-        if (h && h.top - cr.top <= 1 && h.bottom - cr.top > 1) {
+        // A pinned band comes to rest under the filter row, not at the very edge.
+        if (h && h.top - cr.top <= stickRef.current + 1 && h.bottom - cr.top > stickRef.current + 1) {
           head = run.dataset.head || "";
           break;
         }
@@ -3301,8 +3322,11 @@ function AppsPane({
     if (!scroller || !run) return;
     // Measure and move against the live boxes: a bucket whose height this page
     // cannot assume (icons still arriving, names wrapping in a narrow window).
+    // The landing point is under the pinned filter row, which is where the band
+    // comes to rest anyway — aiming at the edge would tuck it behind the row.
     const land = () =>
-      (scroller.scrollTop += run.getBoundingClientRect().top - scroller.getBoundingClientRect().top);
+      (scroller.scrollTop +=
+        run.getBoundingClientRect().top - scroller.getBoundingClientRect().top - stickRef.current);
     land();
     // Marking a new chip as current re-renders the strip above the wall, and the
     // rows below it can settle a couple of pixels off the edge they were aimed at
