@@ -561,21 +561,35 @@ textarea.input {
   min-width: 168px;
 }
 
-/* Under a 470px pane a cluster control cannot share a line at all: the label
-   takes the first line whole and the control the second, spreading there instead
-   of overflowing — five languages become two even rows of chips across the card,
-   the preset cluster stops at the card edge rather than its own 460px cap. */
+/* Under a 470px pane a *cluster* control cannot share a line: five languages
+   become two even rows of chips across the card, the preset cluster stops at the
+   card edge rather than its own 460px cap. A single tap target is a different
+   case — a 44px switch, a 28px kbd chip, the 132px recorder, a lone button all
+   fit beside the label, and the base rule already drops the control to the next
+   line when they stop fitting. Forcing every row into two lines cost a whole
+   line each: at 520x420 that was 71 of 71 rows, and the twelve hint rows alone
+   filled two extra screens of scrolling for one kbd chip apiece. */
 @container pane (max-width: 470px) {
-  .row {
-    align-items: flex-start;
-  }
-  .row .row-main {
+  .row:has(> .row-ctl > .seg) > .row-main,
+  .row:has(> .row-ctl > .hk-presets) > .row-main,
+  .row:has(> .row-ctl > .slider) > .row-main,
+  .row:has(> .row-ctl > .select) > .row-main {
     flex: 1 1 100%;
   }
-  .row .row-ctl {
+  .row:has(> .row-ctl > .seg) > .row-ctl,
+  .row:has(> .row-ctl > .hk-presets) > .row-ctl,
+  .row:has(> .row-ctl > .slider) > .row-ctl,
+  .row:has(> .row-ctl > .select) > .row-ctl {
     flex: 1 1 100%;
     justify-content: flex-start;
     max-width: 100%;
+  }
+  /* The label keeps the base `flex: 1` (basis 0). It matters here: a basis of
+     `auto` is the label's own max-content width, so a switch row asked for
+     label 400 + switch 44 and wrapped for no reason. */
+  .row .row-ctl {
+    max-width: 100%;
+    min-width: 0;
   }
   .row .row-ctl > .seg {
     width: 100%;

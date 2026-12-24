@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.27",
+    date: "2026-12-24",
+    title: {
+      zh: "窄窗口设置页：开关与键位提示回到标签同一行",
+      en: "In a narrow window the switch and the key hint sit beside their label again",
+      ja: "狭いウィンドウでもスイッチとキーのヒントがラベルの隣に戻ります",
+      es: "En una ventana estrecha el interruptor y la pista de tecla vuelven junto a su etiqueta",
+      "zh-TW": "窄視窗設定頁：開關與鍵位提示回到標籤同一行",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "开关、键位提示、单个按钮不再独占一行，同尺寸窗口一屏多看三四行",
+          en: "A switch, a key hint or a lone button keeps the label line, so a short window shows three or four more settings at once",
+          ja: "スイッチ・キーのヒント・単独ボタンはラベルと同じ行に残り、同じ大きさのウィンドウで三、四行多く見えます",
+          es: "El interruptor, la pista de tecla y un botón suelto comparten la línea de la etiqueta, y en una ventana corta se ven tres o cuatro ajustes más",
+          "zh-TW": "開關、鍵位提示、單個按鈕不再獨佔一行，同尺寸視窗一屏多看三四行",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.26",
     date: "2026-12-24",
     title: {

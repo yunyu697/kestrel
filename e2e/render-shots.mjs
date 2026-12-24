@@ -1693,6 +1693,32 @@ const SETTINGS_STATES = {
               if (ab.top > bb.top + bb.height - 4) lrActionsBelow = 1;
             }
           }
+          // Line discipline: a control that is one tap target (switch, kbd chip,
+          // recorder, lone button) belongs on the label line even in a narrow
+          // pane; only a cluster that needs the width (segmented row, preset
+          // chips, slider, select) may take a line of its own. Before this was
+          // read, every row in a narrow pane was two lines — 71 of 71 at 520px.
+          let compactOff = "";
+          let clusterInline = "";
+          for (const row of rows) {
+            const main = row.querySelector(".row-main");
+            const ctl = row.querySelector(".row-ctl");
+            const first = ctl && ctl.firstElementChild;
+            if (!main || !first) continue;
+            const cls = String(first.className).split(" ")[0];
+            // Overlap, not equal tops: the control is vertically centred against a
+            // label + description pair, so equal tops would call a correct inline
+            // row stacked by 8px.
+            const mb2 = main.getBoundingClientRect();
+            const cb2 = ctl.getBoundingClientRect();
+            const same = cb2.top < mb2.bottom - 4 && cb2.bottom > mb2.top + 4;
+            const label = (row.querySelector(".row-label") || {}).textContent || "";
+            const compactWide = cls === "switch" || cls === "hint" || cls === "btn";
+            const compactNarrow = cls === "hk";
+            const cluster = cls === "seg" || cls === "slider" || cls === "select" || cls === "hk-presets";
+            if ((compactWide || (compactNarrow && w >= 400)) && !same && !compactOff) compactOff = label.trim().slice(0, 14);
+            if (cluster && same && !clusterInline) clusterInline = label.trim().slice(0, 14);
+          }
           const lr = { lrRows: lrRows.length, lrMinBody, lrMinBodyAct, lrTitleClip, lrActionsBelow };
           out.push({
             w,
@@ -1703,6 +1729,8 @@ const SETTINGS_STATES = {
             overPane,
             worstRow,
             scrollOver: pane.scrollWidth - pane.clientWidth,
+            compactOff,
+            clusterInline,
             ...lr,
           });
         }
@@ -1723,7 +1751,15 @@ const SETTINGS_STATES = {
           (s.lrMinBodyAct !== null && s.lrMinBodyAct < (s.w <= 390 ? 240 : 150)) ||
           (s.lrMinBody !== null && s.lrMinBody < 150) ||
           (s.w > 390 && s.lrActionsBelow === 1);
-        if ((s.minLabel !== null && s.minLabel < 96) || s.over > 1 || s.overPane > 1 || s.scrollOver > 1 || lrBad) {
+        if (
+          (s.minLabel !== null && s.minLabel < 96) ||
+          s.over > 1 ||
+          s.overPane > 1 ||
+          s.scrollOver > 1 ||
+          s.compactOff ||
+          s.clusterInline ||
+          lrBad
+        ) {
           worst.push({ pane: name, ...s });
         }
       }
@@ -1869,7 +1905,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
         console.log(`   rows debug panes=${ROWS_PROBE.panes} bad=${worst.length}`);
         for (const x of worst.slice(0, 8))
           console.log(
-            `     ${x.pane} paneW=${x.paneW} minLabel=${x.minLabel} over=${x.over} overPane=${x.overPane} scrollOver=${x.scrollOver} lrBody=${x.lrMinBody} lrBodyAct=${x.lrMinBodyAct} lrClip=${x.lrTitleClip} lrBelow=${x.lrActionsBelow} lrRows=${x.lrRows} "${x.worstRow}"`,
+            `     ${x.pane} paneW=${x.paneW} minLabel=${x.minLabel} over=${x.over} overPane=${x.overPane} scrollOver=${x.scrollOver} lrBody=${x.lrMinBody} lrBodyAct=${x.lrMinBodyAct} lrClip=${x.lrTitleClip} lrBelow=${x.lrActionsBelow} lrRows=${x.lrRows} compactOff=${x.compactOff} clusterInline=${x.clusterInline} "${x.worstRow}"`,
           );
       }
     }
