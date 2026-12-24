@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel"
-version = "1.7.34"
+version = "1.7.35"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1927,6 +1927,7 @@ dependencies = [
  "jwalk",
  "lnk",
  "md-5",
+ "memchr",
  "notify",
  "once_cell",
  "parking_lot",

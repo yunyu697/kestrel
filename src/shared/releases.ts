@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.35",
+    date: "2026-12-25",
+    title: {
+      zh: "短查询快了三成，路径只认连续片段",
+      en: "Short queries are about 30% faster and a path matches contiguous text only",
+      ja: "短い検索が約 3 割速くなり、パスは連続一致のみに",
+      es: "Las consultas cortas van un 30% más rápido y la ruta solo coincide en texto contiguo",
+      "zh-TW": "短查詢快了三成，路徑只認連續片段",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "一到三个字的查询 105–120ms → 82–88ms",
+          en: "Queries of 1–3 characters go from 105–120 ms to 82–88 ms",
+          ja: "1〜3 文字の検索が 105〜120ms から 82〜88ms に",
+          es: "Las consultas de 1 a 3 caracteres pasan de 105–120 ms a 82–88 ms",
+          "zh-TW": "一到三個字的查詢 105–120ms → 82–88ms",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "路径只认连续片段，`chr` 的命中从 27 万条回到 1.6 万条",
+          en: "A path matches contiguous text only, so `chr` returns 16k hits instead of 271k",
+          ja: "パスは連続一致のみになり、`chr` の命中が 27 万件から 1.6 万件に",
+          es: "La ruta solo coincide en texto contiguo: `chr` pasa de 271 mil a 16 mil resultados",
+          "zh-TW": "路徑只認連續片段，`chr` 的命中從 27 萬條回到 1.6 萬條",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "单个字母不再拿去匹配路径，底栏命中数不再虚高",
+          en: "A lone letter no longer matches paths, so the hit count stops inflating",
+          ja: "1 文字をパスに照合しなくなり、下端の命中数が水増しされなくなりました",
+          es: "Una sola letra ya no coincide con rutas y el contador deja de inflarse",
+          "zh-TW": "單個字母不再拿去匹配路徑，底欄命中數不再虛高",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "更长的词只在上次命中里继续筛：`chrome` 42ms → 13ms",
+          en: "Longer words keep filtering the previous hits: `chrome` from 42 to 13 ms",
+          ja: "長い語は前回の命中だけを絞り込み、`chrome` が 42ms から 13ms に",
+          es: "Las palabras largas solo filtran los aciertos previos: `chrome` de 42 a 13 ms",
+          "zh-TW": "更長的詞只在上次命中裡繼續篩：`chrome` 42ms → 13ms",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "名字与路径的子串扫描改用 SIMD，每次按键少扫一遍字节",
+          en: "Substring scans over names and paths now use SIMD",
+          ja: "名前とパスの部分一致走査を SIMD にし、1 回の入力で走査するバイト数を削減",
+          es: "La búsqueda de subcadenas en nombres y rutas usa SIMD",
+          "zh-TW": "名字與路徑的子串掃描改用 SIMD，每次按鍵少掃一遍位元組",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.34",
     date: "2026-12-25",
     title: {

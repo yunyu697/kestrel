@@ -246,6 +246,12 @@ fn merge_best(best: &mut Option<f64>, v: Option<f64>) {
 /// Case-insensitive substring search over raw bytes. ASCII letters are folded;
 /// non-ASCII bytes (UTF-8 continuation / CJK) only match by exact equality,
 /// which is safe because multi-byte UTF-8 never collides with ASCII letters.
+///
+/// The first byte is located with SIMD (`memchr2` over its two cases) instead
+/// of a hand-written byte loop: a full walk is 650k paths of ~80 bytes each, so
+/// the scan itself was the largest single cost of a short query — measured on
+/// this machine, `chrome` spent 96 ms in path matching alone, most of it in
+/// this loop.
 fn find_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
@@ -253,27 +259,34 @@ fn find_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if hay.len() < needle.len() {
         return None;
     }
-    let f = needle[0].to_ascii_lowercase();
-    let fu = needle[0].to_ascii_uppercase();
+    let lo = needle[0].to_ascii_lowercase();
+    let up = needle[0].to_ascii_uppercase();
+    // Positions later than this cannot hold a full match, so the search window
+    // stops there instead of scanning the tail for a first byte that has no room
+    // behind it.
+    let last = hay.len() - needle.len();
     let mut start = 0usize;
-    while start + needle.len() <= hay.len() {
-        let b = hay[start];
-        if b == f || b == fu {
-            let mut ok = true;
-            for (i, &nc) in needle.iter().enumerate().skip(1) {
-                let hb = hay[start + i];
-                if hb != nc && hb.to_ascii_lowercase() != nc {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                return Some(start);
-            }
+    loop {
+        let window = &hay[start..=last];
+        let idx = if lo == up {
+            memchr::memchr(lo, window)?
+        } else {
+            memchr::memchr2(lo, up, window)?
+        };
+        let pos = start + idx;
+        let tail = &hay[pos + 1..pos + needle.len()];
+        if tail
+            .iter()
+            .zip(&needle[1..])
+            .all(|(&hb, &nc)| hb == nc || hb.to_ascii_lowercase() == nc)
+        {
+            return Some(pos);
         }
-        start += 1;
+        start = pos + 1;
+        if start > last {
+            return None;
+        }
     }
-    None
 }
 
 /// Case-insensitive substring check without allocation.
@@ -500,10 +513,27 @@ impl<'a> Scorer<'a> {
                     );
                 }
             }
-            if best.is_none() && self.match_path {
+            // A single ASCII letter is not information on a path: every drive
+            // has an `a` in it somewhere, so matching `a` against paths turned
+            // one keystroke into 638k hits (against 264k from names alone).
+            // One CJK character is 3 bytes and does carry meaning, which is why
+            // the test is on bytes rather than on characters.
+            if best.is_none() && self.match_path && term.len() >= 2 {
+                // On a path the term must appear as a real substring, never as
+                // a subsequence — even when fuzzy search is on.
+                //
+                // Fuzzy is for the *name*: that is the thing the user remembers
+                // and can afford to half-remember. A path is 80 bytes of drive
+                // letters and folder scaffolding, so a subsequence match there
+                // is almost always satisfied: measured on the 654k-entry index
+                // here, `chr` went from 15,668 real hits to 271,399 "hits" with
+                // path-fuzzy on — 94% of them noise, and every one of them paid
+                // for a second scan of the path. Substring matching keeps the
+                // useful case (`…\Chrome\…` found by `chrom`) and drops the
+                // noise with it.
                 merge_best(
                     &mut best,
-                    match_score(&e.path, term, self.fuzzy).map(|s| s * 0.62),
+                    match_score(&e.path, term, false).map(|s| s * 0.62),
                 );
             }
             total += best?;
@@ -1287,6 +1317,44 @@ mod tests {
         }
     }
 
+    /// A path matches as a substring, a name also as a subsequence.
+    ///
+    /// Fuzzy search is a promise about the *name*: half-remembering `nope` as
+    /// `npb` has to find `nope.bin`. On a path the same looseness is a promise
+    /// to match almost everything — 94% of the hits for `chr` on this machine's
+    /// index came from path subsequences — so the path branch is substring-only
+    /// even while the setting is on.
+    #[test]
+    fn the_path_matches_as_a_substring_only_while_names_stay_fuzzy() {
+        let dir = std::env::temp_dir().join(format!("kestrel-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("alphabet")).expect("dir");
+        std::fs::write(dir.join("alphabet").join("nope.bin"), b"x").expect("file");
+        let entries: Vec<Entry> = crate::index::make_entry(&dir.join("alphabet").join("nope.bin"))
+            .into_iter()
+            .collect();
+        let usage = HashMap::new();
+        let hits = |raw: &str| {
+            let q = parse(raw);
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            search_entries(&entries, &scorer, 10).0
+        };
+        assert_eq!(hits("phab").len(), 1, "路径里的子串必须命中：alphabet");
+        assert!(
+            hits("abt").is_empty(),
+            "路径里的子序列不得命中：abt 只在 alphabet 里跳着出现"
+        );
+        assert_eq!(hits("npb").len(), 1, "文件名仍走模糊匹配：npb -> nope.bin");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The whole point of narrowing: fewer candidates, the same answer.
     #[test]
     fn a_narrowed_search_agrees_with_a_full_one_on_every_keystroke() {
@@ -1416,5 +1484,102 @@ mod tests {
         assert!(!narrows_from("size:>1m", "size:>1mb"), "比较符整行重读");
         assert!(!narrows_from("\"a b", "\"a bc"), "引号里的空格不是分隔符");
         assert!(!narrows_from("chr", "chr "), "只加空格不改变命中集");
+    }
+
+    /// Where a full-index query actually spends its time.
+    ///
+    /// Ignored by default — it needs the live index this machine built, so it
+    /// only runs on purpose:
+    /// `cargo test --release --lib bench_real_index -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_real_index() {
+        use std::time::Instant;
+        let appdata = std::env::var("APPDATA").expect("APPDATA");
+        let file = Path::new(&appdata)
+            .join("com.kestrel.launcher")
+            .join("index.bin");
+        if !file.exists() {
+            eprintln!("no index at {}", file.display());
+            return;
+        }
+        let index = crate::index::Index::new();
+        let t0 = Instant::now();
+        let ver = crate::index::load(&index, &file);
+        eprintln!("load {:?} -> {:?}", t0.elapsed(), ver);
+        let store = index.store.read();
+        let entries = &store.entries;
+        eprintln!("entries = {}", entries.len());
+
+        for term in ["c", "chr", "chrom", "chrome", "zzzzzz"] {
+            let tmask = term.bytes().fold(0u32, |m, b| m | 1 << (b - b'a'));
+            let t = Instant::now();
+            let mut n = 0usize;
+            for e in entries {
+                if e.mask & tmask == tmask {
+                    n += 1;
+                }
+            }
+            eprintln!("mask  {:<10} {:>9.2?} pass={}", term, t.elapsed(), n);
+        }
+
+        for term in ["c", "chr", "chrom", "chrome", "zzzzzz"] {
+            let q = parse(term);
+            for (mp, fz) in [(true, true), (false, true), (true, false)] {
+                let usage = HashMap::new();
+                let scorer = Scorer {
+                    query: &q,
+                    usage: &usage,
+                    match_path: mp,
+                    pinyin: true,
+                    fuzzy: fz,
+                    wildcard: false,
+                };
+                let _ = search_entries_in(entries, &scorer, 60, None);
+                let t = Instant::now();
+                let (hits, total, _) = search_entries_in(entries, &scorer, 60, None);
+                eprintln!(
+                    "scan  {:<10} path={:<5} fuzzy={:<5} {:>9.2?} hits={} total={}",
+                    term,
+                    mp,
+                    fz,
+                    t.elapsed(),
+                    hits.len(),
+                    total
+                );
+            }
+        }
+
+        // `do_search` hands the scorer a real usage table (the paths this
+        // machine actually opened), not an empty one. A hit then hashes its own
+        // path to look the count up, which an empty map hides — this is the arm
+        // that reproduces the panel's own numbers.
+        let usage: HashMap<String, u32> = entries
+            .iter()
+            .take(64)
+            .enumerate()
+            .map(|(i, e)| (e.path.to_string(), i as u32 % 7))
+            .collect();
+        for term in ["c", "chr", "chrom", "chrome"] {
+            let q = parse(term);
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let _ = search_entries_in(entries, &scorer, 60, None);
+            let t = Instant::now();
+            let (hits, total, _) = search_entries_in(entries, &scorer, 60, None);
+            eprintln!(
+                "usage {:<10} {:>9.2?} hits={} total={}",
+                term,
+                t.elapsed(),
+                hits.len(),
+                total
+            );
+        }
     }
 }
