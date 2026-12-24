@@ -366,6 +366,41 @@ kbd {
   }
 }
 
+/* The one-shot notice. A layer swap is a rhythm the user asked for; an update
+   strip or a "there is something unsaved" mark is not — it arrives on its own
+   and the only job is to be noticed while the pointer is somewhere else. So it
+   gets its own beat, --dur (one step slower than a layer), and a 6 px rise
+   instead of 4: it travels far enough to read as "new" from peripheral vision
+   without moving the rows underneath (transform, not layout).
+   Deliberately NOT shared with anything that remounts per keystroke — an empty
+   state that fades in on every typed character reads as flicker, not as news.
+   `scripts/test-styles.mjs` holds that line: `hint-in` may only be named by the
+   notice family below, never by `.empty`, `.list-row` or `.app-row`. */
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A mark, not a block: the rail's unsaved dot starts at 40% and grows into
+   place. No rise — a 6 px dot that travels 6 px looks like it is falling off
+   the label it belongs to. */
+@keyframes spot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

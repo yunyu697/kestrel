@@ -388,9 +388,67 @@ for (const [p, sel] of [
   );
 }
 
+// ---- one-shot notices: announced once, never on every keystroke ----
+// An update strip, a "newer version is here" block, the rail's unsaved dot:
+// none of these is a rhythm the user asked for, so none of them may borrow
+// `layer-in` (that beat means "you just switched something") and all of them
+// have to arrive visibly instead of appearing between two frames. The other
+// half of the rule matters more: a surface that remounts per keystroke — the
+// empty state, a result row — must never take these beats, because "fade in on
+// every typed character" reads as flicker rather than as news.
+const NOTICE = { "hint-in": "--dur", "spot-in": "--dur-fast" };
+for (const name of Object.keys(NOTICE)) {
+  const body = themeCss.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+  assert.ok(body, `theme.css 缺 @keyframes ${name}：一次性提示会退回硬出现`);
+  const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+  assert.ok(
+    props.every((p) => p === "opacity" || p === "transform"),
+    `${name} 动了合成器搬不动的属性（${[...new Set(props)].join(" / ")}）`,
+  );
+}
+const ruleBody = (css, sel) => {
+  const esc = sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return css.match(new RegExp(`(?:^|\\n)\\s*${esc}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+};
+const launcherSkinCss = read("../src/launcher/launcher.css");
+const settingsSkinCss = read("../src/settings/settings.css");
+for (const [p, css, sel] of [
+  ["../src/launcher/launcher.css", launcherSkinCss, ".upd-panel"],
+  ["../src/settings/settings.css", settingsSkinCss, ".sb-upd"],
+  ["../src/settings/settings.css", settingsSkinCss, ".upd-found"],
+]) {
+  assert.ok(
+    /animation:\s*hint-in\s+var\(--dur\)\s+var\(--ease\)/.test(ruleBody(css, sel)),
+    `${p} 的 ${sel} 没挂 hint-in var(--dur) var(--ease)：这条更新提示会在两帧之间直接出现`,
+  );
+}
+assert.ok(
+  /animation:\s*spot-in\s+var\(--dur-fast\)\s+var\(--ease\)/.test(
+    ruleBody(settingsSkinCss, ".sb-nav-item[data-draft]::after"),
+  ),
+  "侧栏未保存圆点没挂 spot-in var(--dur-fast) var(--ease)：它会在视线还在编辑器里的时候悄悄出现",
+);
+let hintOwners = 0;
+const PER_KEYSTROKE = /\.empty\b|\.list-row\b|\.app-row\b|\.row\b/;
+for (const [p, css] of [
+  ["../src/launcher/launcher.css", stripMotionOverride(launcherSkinCss)],
+  ["../src/settings/settings.css", stripMotionOverride(settingsSkinCss)],
+]) {
+  for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    if (!/hint-in|spot-in/.test(m[2])) continue;
+    hintOwners++;
+    assert.ok(
+      !PER_KEYSTROKE.test(m[1]),
+      `${p} 的「${m[1].trim()}」用了提示入场：这块按键级重挂载，每敲一个字都会闪一下`,
+    );
+  }
+}
+assert.equal(hintOwners, 4, `只找到 ${hintOwners} 处提示入场，台账值是 3 处 hint-in + 1 处 spot-in`);
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
     `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环；` +
-    `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈`,
+    `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈；` +
+    `一次性提示 4 处走 hint-in/spot-in，按键级表面零占用`,
 );

@@ -1683,6 +1683,10 @@
 /* ---- update banner ---- */
 .upd-panel {
   margin: 8px 10px 0;
+  /* An update finding is news the user did not ask for, arriving while the eye
+     is on the queue: one 190 ms rise so it is seen, then it stays put. No fill
+     mode, so a long-running transfer's strip keeps no composited layer. */
+  animation: hint-in var(--dur) var(--ease);
 }
 .upd-bar {
   display: flex;

@@ -397,6 +397,11 @@ body.win-settings {
   margin-left: -2px;
   border-radius: 50%;
   background: var(--accent);
+  /* A mark appears next to the page name the moment the first keystroke lands,
+     which is exactly when the eye is in the editor, not in the rail. Growing it
+     from 40% over one fast step is what makes it catchable; a dot that is simply
+     there at the next glance is the one that gets missed. */
+  animation: spot-in var(--dur-fast) var(--ease);
 }
 
 /* ---- content ---- */
@@ -480,6 +485,10 @@ body.win-settings {
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
+  /* Same news as the launcher's update banner, one window over: it appears on a
+     tab the user switched to for something else, so it gets the notice beat
+     instead of showing up between two frames. */
+  animation: hint-in var(--dur) var(--ease);
 }
 .sb-upd:hover {
   background: color-mix(in srgb, var(--accent) 13%, var(--surface));
@@ -2353,6 +2362,10 @@ textarea.input {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-2);
+  /* The "a newer version exists" block appears under the row the user pressed,
+     pushing the rest of the pane down: the rise is what tells the eye that the
+     thing it was reading moved for a reason. */
+  animation: hint-in var(--dur) var(--ease);
 }
 .upd-ver {
   font-size: var(--fs-body);

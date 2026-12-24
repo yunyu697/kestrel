@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.32",
+    date: "2026-12-25",
+    title: {
+      zh: "更新提示与未保存圆点会自己出现，不再凭空冒出来",
+      en: "Update notices and the unsaved dot announce themselves instead of just being there",
+      ja: "更新の通知と未保存の点が、自ら現れるようになりました",
+      es: "Los avisos de actualización y el punto de cambios sin guardar se anuncian al aparecer",
+      "zh-TW": "更新提示與未儲存圓點會自己出現，不再憑空冒出來",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "启动器的更新条出现时上浮 6px 淡入，一眼看到",
+          en: "The launcher's update strip rises 6 px as it fades in, so it is seen",
+          ja: "ランチャーの更新バーは 6px 浮き上がりながら現れ、目に入ります",
+          es: "La franja de actualización sube 6 px al aparecer y se ve",
+          "zh-TW": "啟動器的更新列出現時上浮 6px 淡入，一眼看到",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页顶部的更新条与关于页的新版本块同一节拍",
+          en: "The settings update strip and the About pane's new-version block share that beat",
+          ja: "設定の更新バーと「バージョン情報」の新版ブロックも同じテンポです",
+          es: "La franja de ajustes y el bloque de nueva versión comparten ese compás",
+          "zh-TW": "設定頁頂部的更新列與關於頁的新版本區塊同一節拍",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "侧栏未保存圆点从四成放大到位，视线在编辑器里也能察觉",
+          en: "The rail's unsaved dot grows from 40% so it is caught while typing",
+          ja: "未保存の点は 40% から拡大し、入力中でも気づけます",
+          es: "El punto de cambios crece desde el 40% y se nota mientras se escribe",
+          "zh-TW": "側欄未儲存圓點從四成放大到位，視線在編輯器裡也能察覺",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "空态与结果行不参与这类入场，输入时不会闪",
+          en: "Empty states and result rows stay out of it: no flicker while typing",
+          ja: "空状態や結果行は対象外なので、入力中にちらつきません",
+          es: "Los estados vacíos y las filas quedan fuera: nada parpadea al escribir",
+          "zh-TW": "空態與結果列不參與這類入場，輸入時不會閃",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.31",
     date: "2026-12-24",
     title: {
