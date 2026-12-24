@@ -726,6 +726,13 @@ const APPS_JUMP_PROBE = {
   current: "",
   jump: null,
   keyed: "",
+  // The seam between two runs, where no head is pinned at all: the outgoing band
+  // has left with its run and the incoming one is a band height plus the run gap
+  // behind. The readout still has to name the bucket that just went over the edge.
+  seamNeed: "",
+  seamValue: "",
+  seamPinned: "",
+  seamAt: -1,
 };
 
 // The wall's own geometry, which nothing in the DOM states: `auto-fill` answers a
@@ -1207,6 +1214,68 @@ const SETTINGS_STATES = {
       // control already names it; read the same rule the page uses.
       return hit ? hit.dataset.head || "" : c.scrollTop <= 1 ? document.querySelector(".sb-pane .apps-run")?.dataset.head || "" : "";
     })()`);
+    // Land on a seam first. Between two runs there is a stretch of scroll where
+    // nothing is pinned at all: the outgoing band leaves when its own run ends and
+    // the incoming one is still a run gap below that line. The readout used to fall
+    // through to the first bucket there, so halfway down the wall it named "A" while
+    // the reader stood between C and D. Walking the wall two pixels at a time finds
+    // that stretch from geometry alone — the page's own idea of the line is what is
+    // under test, so it must not be asked where the seam is.
+    const seam = await evaluate(`(() => {
+      const c = document.querySelector(".sb-content");
+      const tb = document.querySelector(".sb-pane .apps-toolbar");
+      const stick = Math.round(tb.getBoundingClientRect().height);
+      const runs = [...document.querySelectorAll(".sb-pane .apps-run")];
+      const first = runs[0]?.dataset.head || "";
+      const max = c.scrollHeight - c.clientHeight;
+      const read = (st) => {
+        c.scrollTop = st;
+        const cr = c.getBoundingClientRect();
+        let pinned = "";
+        let passed = "";
+        for (const run of runs) {
+          const s = run.querySelector(".apps-seg");
+          if (!s) continue;
+          const b = s.getBoundingClientRect();
+          if (b.top - cr.top <= stick + 1 && b.bottom - cr.top > stick + 1) {
+            pinned = run.dataset.head || "";
+            break;
+          }
+          if (b.bottom - cr.top <= stick + 1) passed = run.dataset.head || "";
+        }
+        return { pinned, passed };
+      };
+      for (let st = 0; st < max; st += 2) {
+        const s = read(st);
+        // The first bucket is what the wrong answer looks like, so a seam right
+        // after it would pass either way; take one further down the wall.
+        if (!s.pinned && s.passed && s.passed !== first) return JSON.stringify({ at: st, need: s.passed });
+      }
+      c.scrollTop = 0;
+      return JSON.stringify({ at: -1, need: "" });
+    })()`).then((v) => JSON.parse(v));
+    APPS_JUMP_PROBE.seamAt = seam.at;
+    APPS_JUMP_PROBE.seamNeed = seam.need;
+    if (seam.at >= 0) {
+      await sleep(320);
+      APPS_JUMP_PROBE.seamValue = await evaluate(`document.querySelector(".sb-pane .apps-jump-select")?.value || ""`);
+      APPS_JUMP_PROBE.seamPinned = await evaluate(`(() => {
+        const c = document.querySelector(".sb-content");
+        const cr = c.getBoundingClientRect();
+        const tb = document.querySelector(".sb-pane .apps-toolbar");
+        const stick = Math.round(tb.getBoundingClientRect().height);
+        const hit = [...document.querySelectorAll(".sb-pane .apps-run")].find((run) => {
+          const b = run.querySelector(".apps-seg").getBoundingClientRect();
+          return b.top - cr.top <= stick + 1 && b.bottom - cr.top > stick + 1;
+        });
+        if (!hit) return "";
+        // A band that has slid up out of its reach looks pinned at the top of the
+        // scrollport but is really in flow above the line; only count the one whose
+        // own top is still under the filter row.
+        const b = hit.querySelector(".apps-seg").getBoundingClientRect();
+        return b.top - cr.top <= stick + 1 && b.top - cr.top >= stick - 1 ? hit.dataset.head || "" : "";
+      })()`);
+    }
     // Pick a bucket that still has most of a screen under it: the last one cannot
     // reach the top edge (there is nothing left to scroll), and that would look
     // like a dead control for reasons the control is not responsible for.
@@ -1826,7 +1895,20 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       const rowH = await evaluate(
         `Math.round(document.querySelector(".sb-pane .apps-toolbar")?.getBoundingClientRect().height ?? 0)`,
       );
+      // A seam has to be reachable, nothing may be pinned there, and the readout
+      // still has to name the bucket that has just gone over the edge — not the
+      // first bucket, which is what the fallback used to say.
+      const seamOk =
+        APPS_JUMP_PROBE.seamAt >= 0 &&
+        APPS_JUMP_PROBE.seamPinned === "" &&
+        APPS_JUMP_PROBE.seamNeed !== "" &&
+        APPS_JUMP_PROBE.seamValue === APPS_JUMP_PROBE.seamNeed;
+      if (!seamOk)
+        console.log(
+          `   apps seam debug at=${APPS_JUMP_PROBE.seamAt} need="${APPS_JUMP_PROBE.seamNeed}" value="${APPS_JUMP_PROBE.seamValue}" pinned="${APPS_JUMP_PROBE.seamPinned}"`,
+        );
       const jumpOk =
+        seamOk &&
         APPS_JUMP_PROBE.options >= 5 &&
         APPS_JUMP_PROBE.count === APPS_JUMP_PROBE.options &&
         APPS_JUMP_PROBE.letters === APPS_JUMP_PROBE.heads &&
@@ -1850,7 +1932,7 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
       undoOk = jumpOk ? 1 : 0;
       if (!jumpOk)
         console.log(
-          `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
+          `   apps jump debug options=${APPS_JUMP_PROBE.options} count=${APPS_JUMP_PROBE.count} letters="${APPS_JUMP_PROBE.letters}" heads="${APPS_JUMP_PROBE.heads}" note="${APPS_JUMP_PROBE.note}" value="${APPS_JUMP_PROBE.value}" current="${APPS_JUMP_PROBE.current}" seam=${APPS_JUMP_PROBE.seamAt}/${APPS_JUMP_PROBE.seamNeed}->"${APPS_JUMP_PROBE.seamValue}" pinned="${APPS_JUMP_PROBE.seamPinned}" jump=${APPS_JUMP_PROBE.jump} keyed=${APPS_JUMP_PROBE.keyed}`,
         );
     }
     if (label === "settings-apps-wall") {

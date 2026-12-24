@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.23",
+    date: "2026-12-24",
+    title: {
+      zh: "两组交界处的读数不再跳回第一个字母",
+      en: "The readout holds through the seam between two buckets",
+      ja: "2 つの区切りの間でも読み取りが最初の文字に戻りません",
+      es: "La lectura ya no vuelve a la primera letra en el límite entre grupos",
+      "zh-TW": "兩組交界處的讀數不再跳回第一個字母",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "两组交界处没有字母钉住时，右上角读数不再跳回第一个字母",
+          en: "Between two runs no letter is pinned for a moment, and the readout fell back to the first bucket; it now names the one just above",
+          ja: "2 つの区切りの間は見出しが固定されない一瞬があり、読み取りが最初の区切りへ戻っていました",
+          es: "Entre dos grupos no hay letra fijada por un instante y la lectura volvía a la primera; ahora nombra la que acaba de salir",
+          "zh-TW": "兩組交界處沒有字母釘住時，右上角讀數不再跳回第一個字母",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.22",
     date: "2026-12-24",
     title: {

@@ -3292,19 +3292,28 @@ function AppsPane({
     if (!scroller) return;
     const sync = () => {
       const cr = scroller.getBoundingClientRect();
+      const edge = stickRef.current + 1;
       const runs = gridRef.current?.querySelectorAll<HTMLElement>(".apps-run") ?? [];
-      let head = "";
+      let pinned = "";
+      // The bucket whose head has already gone up over the edge. Between two runs
+      // no head is pinned at all: the outgoing one leaves when its own run ends and
+      // the incoming one is still a band-height plus the run gap away (24px here).
+      // That window used to fall through to the first bucket, so halfway down the
+      // wall the readout snapped back to "7" while the reader was between A and B.
+      let passed = "";
       for (const run of runs) {
         const h = run.querySelector(".apps-seg")?.getBoundingClientRect();
+        if (!h) continue;
         // A pinned band comes to rest under the filter row, not at the very edge.
-        if (h && h.top - cr.top <= stickRef.current + 1 && h.bottom - cr.top > stickRef.current + 1) {
-          head = run.dataset.head || "";
+        if (h.top - cr.top <= edge && h.bottom - cr.top > edge) {
+          pinned = run.dataset.head || "";
           break;
         }
+        if (h.bottom - cr.top <= edge) passed = run.dataset.head || "";
       }
-      // At the very top the first head has not crossed the edge yet, so nothing
-      // is pinned and the strip would read as empty.
-      setAtHead(head || (scroller.scrollTop <= 1 ? runs[0]?.dataset.head || "" : ""));
+      // At the very top the first head has not crossed the edge yet, so nothing is
+      // pinned and nothing has passed it either; the first bucket is the truth there.
+      setAtHead(pinned || passed || runs[0]?.dataset.head || "");
     };
     sync();
     scroller.addEventListener("scroll", sync, { passive: true });
