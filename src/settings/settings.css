@@ -975,7 +975,13 @@ textarea.input {
   border: 1px solid var(--border);
   font-size: var(--fs-body);
   color: var(--text);
-  transition: all var(--dur-fast) var(--ease);
+  /* Explicit list, not `all`: a chip is inline-flex and its width follows its
+     label, so `all` put the layout on the 120 ms beat as well and every add or
+     remove slid the row instead of re-flowing it. */
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
 }
 .chip[data-on="true"] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -1697,7 +1703,15 @@ textarea.input {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: all var(--dur-fast) var(--ease);
+  /* The button changes fill, border, ink, capture ring and (when the switch above
+     is off) its own opacity. Those five, named; `all` also dragged box metrics in,
+     so a capture label swap animated the button's width. */
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
 }
 .hk:hover {
   background: var(--surface-3);

@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.16.0",
+    date: "2026-12-25",
+    title: {
+      zh: "过渡只管该动的那几样",
+      en: "Transitions cover only what should move",
+      ja: "トランジションは動くべきものだけに",
+      es: "Las transiciones cubren solo lo que debe moverse",
+      "zh-TW": "過渡只管該動的那幾樣",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "快速切换里「只是猜测」的目录行不再一帧变暗，而是跟底色一起淡下去",
+          en: "In Quick Switch, a folder row that is only a guess no longer dims in one frame — it fades with the tint",
+          ja: "クイック切り替えで「推測」のフォルダ行が一瞬で暗くならず、背景色と一緒にフェードします",
+          es: "En el cambio rápido, una carpeta que solo es una conjetura ya no se atenúa en un fotograma: se desvanece junto con el fondo",
+          "zh-TW": "快速切換裡「只是猜測」的目錄列不再一幀變暗，而是跟底色一起淡下去",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "标签与热键按钮的过渡只点名会变的属性，改文案时按钮宽度不再跟着滑",
+          en: "Tag and hotkey buttons now name the properties that change, so swapping their label no longer slides their width",
+          ja: "タグとホットキーのボタンは変化するプロパティだけを指定し、ラベルを差し替えても幅が滑らなくなりました",
+          es: "Los botones de etiqueta y de atajo nombran solo las propiedades que cambian, así que cambiar su texto ya no desliza su ancho",
+          "zh-TW": "標籤和熱鍵按鈕的過渡只點名會變的屬性，改文案時按鈕寬度不再跟著滑",
+        },
+      },
+    ],
+  },
+  {
     version: "1.15.0",
     date: "2026-12-25",
     title: {

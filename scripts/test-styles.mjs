@@ -978,6 +978,48 @@ assert.ok(
   "滑块已经没有 data-off 的静默态了：上面的过渡在保护一条不存在的状态",
 );
 
+// ---- what a transition is allowed to cover ----
+// `transition: all` was still on two controls. For `.hk` the real thing read back
+// `transition-prop: all`, so a capture-label swap would animate the button's width
+// as well as its ink; `.qs-dir` had the mirror-image problem — it named only
+// `background`, so the "this folder is only a guess" dim arrived in one frame and
+// every keystroke made the row flinch.
+for (const [name, src] of [
+  ["settings.css", settingsPageCss],
+  ["launcher.css", launcherCssBody],
+]) {
+  assert.ok(
+    !/transition:\s*all\b/.test(src),
+    `${name} 里还有 transition: all —— 布局属性也挂上了 120ms，尺寸一变就是拖影`,
+  );
+}
+const qsDirCss = launcherCssBody.match(/\n\.qs-dir \{\n([^}]*)\}/)?.[1] ?? "";
+assert.ok(qsDirCss, "launcher.css 缺 .qs-dir");
+assert.ok(
+  /opacity var\(--dur-fast\) var\(--ease-in-out\)/.test(qsDirCss),
+  "QS 目录行的「只是猜测」淡化是硬切：每敲一个字，这一行就在 1 与 0.5 之间闪",
+);
+assert.ok(
+  /\.qs-dir\[data-tentative="true"\]\s*\{[^}]*opacity:\s*0\.5/.test(launcherCssBody),
+  "QS 目录行已经没有 data-tentative 的淡化态了：上面那条过渡在保护一个不存在的状态",
+);
+const chipCss = settingsPageCss.match(/\n\.chip \{\n([^}]*)\}/)?.[1] ?? "";
+assert.ok(chipCss, "settings.css 缺 .chip");
+for (const prop of ["background-color", "border-color", "color"]) {
+  assert.ok(
+    new RegExp(`${prop} var\\(--dur-fast\\) var\\(--ease\\)`).test(chipCss),
+    `标签的 ${prop} 不在过渡里：${prop} 已经是硬切`,
+  );
+}
+const hkCss = settingsPageCss.match(/\n\.hk \{\n([^}]*)\}/)?.[1] ?? "";
+assert.ok(hkCss, "settings.css 缺 .hk");
+for (const prop of ["background-color", "border-color", "color", "box-shadow", "opacity"]) {
+  assert.ok(
+    new RegExp(`${prop} var\\(--dur-fast\\) var\\(--ease\\)`).test(hkCss),
+    `热键按钮的 ${prop} 没进过渡：录制环或禁用态会硬切`,
+  );
+}
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
@@ -993,5 +1035,6 @@ console.log(
     `设置页切页滚动恢复与入场同节拍；` +
     `toast 退场走 --ease-in-out、替换消息只轻推 3px 不压暗（不会闪出一帧空白）；` +
     `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）；` +
-    `状态切换与所属动作同拍（左栏图标着色、两处焦点边框、滑块静默与数值）`,
+    `状态切换与所属动作同拍（左栏图标着色、两处焦点边框、滑块静默与数值）；` +
+    `过渡只覆盖显式属性（无 transition: all，QS 目录行的淡化与底色同拍）`,
 );

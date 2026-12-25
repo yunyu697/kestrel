@@ -285,7 +285,12 @@
   cursor: pointer;
   position: relative;
   z-index: 1;
-  transition: background var(--dur-fast) var(--ease);
+  /* A folder the typed name does not match is dimmed to 0.5 while it stays on
+     offer. That dim is a state, not a re-entry: it has to arrive on the same beat
+     as the tint, or every keystroke makes the row flinch between guesses. */
+  transition:
+    background var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease-in-out);
 }
 .qs-dir .qs-ic {
   display: inline-flex;
