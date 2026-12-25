@@ -132,13 +132,20 @@ assert.ok(
 );
 const listSource = genericList[1];
 const listDeclText = jsBlock(launcher, `const ${listSource} =`);
+// 1.13.0 folded the sections into boxes, so what the list renders is `segGroups`
+// and what it is *built from* is `segRows`. "Only the index hits, never the
+// folder rows" is a rule about the data, so follow one hop to the fold that owns
+// it — reading the rendered name's block instead made this gate red on a change
+// that touched neither.
+const dataSource = /segRows/.test(listDeclText) ? jsBlock(launcher, "const segRows =") : listDeclText;
+const dataName = dataSource === listDeclText ? listSource : "segRows";
 assert.ok(
-  !/qsFileHits|qsFolderHits/.test(listDeclText),
-  `通用结果列表的来源 ${listSource} 把子文件夹下的文件行也算进去了，会重复渲染`,
+  !/qsFileHits|qsFolderHits/.test(dataSource),
+  `通用结果列表的来源 ${dataName} 把子文件夹下的文件行也算进去了，会重复渲染`,
 );
 assert.ok(
-  /navHits/.test(listDeclText),
-  `通用结果列表的来源 ${listSource} 不再取自索引结果`,
+  /navHits/.test(dataSource),
+  `通用结果列表的来源 ${dataName} 不再取自索引结果`,
 );
 // Preview follows the row actually selected: folders have no file to preview,
 // file rows below them do.
