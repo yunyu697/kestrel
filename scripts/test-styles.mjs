@@ -623,18 +623,18 @@ for (const dir of ["in", "back"]) {
 // `scrollIntoView` teleports: measured in 1.10.0, the selected row's tint was
 // still easing (120 ms background transition) while the port had already
 // jumped in the same frame. One gesture, one beat.
-const scrollBeat = read("../src/launcher/scroll-beat.ts");
+const scrollBeat = read("../src/shared/motion.ts");
 assert.ok(
   !/scrollIntoView/.test(launcherTsx),
   "Launcher.tsx 还有 scrollIntoView：键盘导航会和 120ms 的高亮各走各的节拍",
 );
 for (const tok of ["--dur-fast", "--ease-soft"]) {
-  assert.ok(scrollBeat.includes(tok), `scroll-beat 没从 ${tok} 取值：滚动时长/曲线绕过了令牌`);
+  assert.ok(scrollBeat.includes(tok), `motion.ts 没从 ${tok} 取值：滚动时长/曲线绕过了令牌`);
 }
 for (const guard of ["dataset.anim === \"off\"", "prefers-reduced-motion", "cancelAnimationFrame"]) {
   assert.ok(
     scrollBeat.includes(guard),
-    `scroll-beat 缺 ${guard}：要么动画关不掉，要么连按 ↓ 会排队漂移`,
+    `motion.ts 缺 ${guard}：要么动画关不掉，要么连按 ↓ 会排队漂移`,
   );
 }
 // The unit is the trap: the computed value of `--dur-fast: 120ms` reads back as
@@ -648,6 +648,94 @@ assert.equal(
   (launcherTsx.match(/glideRowIntoView\(/g) || []).length,
   2,
   "两个选择器（结果列表、剪贴板/窗口面板）没有都改走 glideRowIntoView",
+);
+
+// ---- a row leaving a list, and the sticky boundary ----
+// Deleting an entry used to remove it in the same paint that lifted every row
+// below it by a row height; the ceiling of a stuck letter band had no edge at
+// all. Both are now token-driven beats — and both are only for *explicit*
+// removals: filtering is churn, and animating churn is the 1.10.0 bug (K-186).
+const launcherCssBody = launcherSkinCss;
+assert.ok(
+  /export function exitRow\(/.test(scrollBeat),
+  "motion.ts 没有 exitRow：行被删掉时列表还是一次性跳变",
+);
+assert.ok(
+  scrollBeat.includes("el.dataset.leaving = \"true\""),
+  "exitRow 没给行打 data-leaving：CSS 的退场规则永远不生效",
+);
+assert.ok(
+  scrollBeat.includes("el.offsetHeight") && /--dur-exit|exitMs\(\)/.test(scrollBeat),
+  "exitRow 没量高度或没用 --dur-exit：塌陷要么不做，要么走错节拍",
+);
+assert.ok(
+  /import { exitRow, glideRowIntoView } from "\.\.\/shared\/motion"/.test(launcherTsx),
+  "Launcher.tsx 没从 shared/motion 取 exitRow",
+);
+assert.ok(
+  /const leaveRow = useCallback\(/.test(launcherTsx),
+  "leaveRow 不是 useCallback：每次渲染换一个函数会让退场定时器失联",
+);
+assert.equal(
+  (launcherTsx.match(/leaveRow\(/g) || []).length,
+  2,
+  "leaveRow 的调用点不是「剪贴板删除 + 关闭窗口」两处：还有删除走的是瞬切",
+);
+for (const [cls, attr] of [
+  ["clip-item", "data-leave-id={c.id}"],
+  ["win-item", "data-leave-id={String(w.hwnd)}"],
+]) {
+  assert.ok(
+    launcherTsx.includes(attr),
+    `.${cls} 没写 ${attr}：leaveRow 找不到要退场的那一行`,
+  );
+  assert.ok(
+    new RegExp(`${cls}[\\s\\S]{0,220}data-leaving=`).test(launcherTsx),
+    `.${cls} 没写 data-leaving：退场动画没有触发条件`,
+  );
+}
+assert.ok(
+  /\.clip-item\[data-leaving="true"\],\s*\.win-item\[data-leaving="true"\]\s*\{[\s\S]*?opacity: 0;[\s\S]*?max-height var\(--dur-exit\)/.test(
+    launcherCssBody,
+  ),
+  "launcher.css 缺 data-leaving 规则，或塌陷没走 --dur-exit",
+);
+assert.ok(
+  /\.list-wrap::before\s*\{[\s\S]*?position: sticky;[\s\S]*?height: 1px;[\s\S]*?opacity: 0;[\s\S]*?transition: opacity var\(--dur-exit\)/.test(
+    launcherCssBody,
+  ),
+  "吸顶边界没有那 1px：列表滚起来时字母带下面还是没有边",
+);
+assert.ok(
+  /\.list-wrap\[data-stuck="true"\]::before\s*\{\s*opacity: 1;/.test(launcherCssBody),
+  "吸顶边界没挂在 data-stuck 上：滚到哪都是同一条线",
+);
+assert.equal(
+  (launcherTsx.match(/onScroll=\{markStuck\}/g) || []).length,
+  2,
+  "两个 .list-wrap（结果列表、应用浏览器）没有都接 markStuck",
+);
+
+// The settings page restores each page's own offset; that restore is the second
+// half of the same gesture as the pane swapping in, so it travels on the beat
+// instead of teleporting (measured 1.11.0: back to 自定义命令 at 564 landed in
+// one frame while layer-in was still fading).
+const settingsPageTsx = read("../src/settings/Settings.tsx");
+assert.ok(
+  /import \{[^}]*glideTo[^}]*\} from "\.\.\/shared\/motion"/.test(settingsPageTsx),
+  "Settings.tsx 没从 shared/motion 取 glideTo",
+);
+assert.ok(
+  /glideTo\(el, scrollMemo\.current\[active\]/.test(settingsPageTsx),
+  "设置页切页还是直接把 scrollTop 写回：滚动恢复和入场各走各的",
+);
+assert.ok(
+  !/el\.scrollTop = scrollMemo\.current\[active\]/.test(settingsPageTsx),
+  "设置页还留着一处瞬跳的滚动恢复",
+);
+assert.ok(
+  /exitMs\(\) \+ beatMs\(\)/.test(settingsPageTsx),
+  "设置页的 quiet 窗口没盖住整段走位：中间帧会被记成「读者停在哪」",
 );
 
 // ---- one-shot feedback: one channel, three readings ----
@@ -701,5 +789,8 @@ console.log(
     `行入场只在到达时播 1 次（${entranceFrames} 个入场关键帧位移全部走 --rise-*）；` +
     `面板切换按 MODE_ORDER 定方向（横移 ${themeCss.match(/--slide-panel:\s*(\d+)px/)?.[1]}px，首屏不滑）；` +
     `键盘导航与 120ms 高亮同节拍滚动（scrollIntoView 已清零）；` +
-    `一次性反馈单通道三档（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}ms，各带符号）`,
+    `一次性反馈单通道三档（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}ms，各带符号）；` +
+    `行退场走 --dur-exit 塌陷+淡出（剪贴板/窗口面板，churn 不参与）；` +
+    `吸顶边界 1px 淡入（滚动时出现）；` +
+    `设置页切页滚动恢复与入场同节拍`,
 );

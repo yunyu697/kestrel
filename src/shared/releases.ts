@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.12.0",
+    date: "2026-12-25",
+    title: {
+      zh: "行会安静地退出，吸顶边界有了边，切页回位不再瞬跳",
+      en: "Rows leave quietly, the sticky edge has an edge, and returning to a page no longer teleports",
+      ja: "行は静かに退出し、固定見出しの境目に線が付き、ページに戻るときの復帰が飛ばなくなりました",
+      es: "Las filas se retiran en silencio, el borde fijo tiene borde, y volver a una página ya no teletransporta",
+      "zh-TW": "行會安靜地退出，固定邊界有了邊，切頁回位不再瞬跳",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "删除剪贴板条目或关闭窗口时，该行 70ms 收拢淡出，下面的行不再整体跳一格",
+          en: "Deleting a clipboard entry or closing a window now collapses and fades that row in 70 ms instead of shifting every row below it in one frame",
+          ja: "クリップボード項目の削除やウィンドウのクローズで、その行が 70ms で縮んで消え、下の行が一気に詰まらなくなりました",
+          es: "Borrar una entrada del portapapeles o cerrar una ventana ahora colapsa y desvanece esa fila en 70 ms, en vez de mover todas las de abajo de golpe",
+          "zh-TW": "刪除剪貼簿條目或關閉視窗時，該行 70ms 收攏淡出，下面的行不再整體跳一格",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "列表滚起来后，吸顶字母带下沿出现一条 1px 分界，滚回顶部时淡出",
+          en: "Once the list scrolls, a 1 px hairline marks the bottom of the stuck letter band and fades away back at the top",
+          ja: "リストをスクロールすると、固定見出しの下端に 1px の線が現れ、先頭に戻ると消えます",
+          es: "Al desplazar la lista, una línea de 1 px marca el borde inferior de la banda fija y desaparece al volver arriba",
+          "zh-TW": "列表捲起來後，固定字母帶下緣出現一條 1px 分界，捲回頂部時淡出",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "设置页切回某页时，滚动位置按同一节拍走回去，不再一帧瞬跳",
+          en: "Returning to a settings page now walks back to the same scroll offset on one beat instead of jumping there in a frame",
+          ja: "設定ページに戻るとき、スクロール位置が同じテンポで戻るようになり、一瞬で飛ばなくなりました",
+          es: "Volver a una página de ajustes ahora recorre la misma posición de desplazamiento con un solo pulso, sin saltar de golpe",
+          "zh-TW": "設定頁切回某頁時，捲動位置按同一節拍走回去，不再一幀瞬跳",
+        },
+      },
+    ],
+  },
+  {
     version: "1.11.0",
     date: "2026-12-25",
     title: {

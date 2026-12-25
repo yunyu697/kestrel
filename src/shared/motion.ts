@@ -1,37 +1,48 @@
-// Scrolling to the selected row is the second half of one gesture, so it has to
-// travel on the same beat as the tint that moves to it.
+// Shared beat for anything the UI has to move itself: the launcher's scroll
+// port, the settings page's page swap, and rows giving up their place.
 //
-// Measured before this existed (1.10.0, CDP): pressing ↓ moved the selection
-// highlight with a 120 ms background transition, while `scrollIntoView` had
+// Everything here reads the same tokens the stylesheets animate with, so a skin
+// that retunes a beat retunes these too, and `data-anim="off"` /
+// `prefers-reduced-motion` stop all of it.
+//
+// Measured before the scroll half existed (1.10.0, CDP): pressing ↓ moved the
+// selection tint with a 120 ms background transition while `scrollIntoView` had
 // already teleported the port in the same frame — the row the user was being
-// told to look at arrived before the mark that pointed at it, and at held-down
-// key speed the two never lined up. `behavior: "smooth"` is not the fix: its
-// duration is the browser's (~300 ms, its own curve) and ignores both the beat
-// tokens and `prefers-reduced-motion`.
-//
-// So the port is walked here over `--dur-fast` with `--ease-soft`, read from the
-// same stylesheet the CSS animations use, and stopped outright when motion is
-// off. Only `scrollTop` is written; no layout is read back inside the frame.
+// told to look at arrived before the mark that pointed at it. `behavior:
+// "smooth"` is not the fix: its duration is the browser's (~300 ms, its own
+// curve) and ignores both the beat tokens and the reduced-motion setting.
 
-const FALLBACK_MS = 120;
+const FALLBACK_FAST_MS = 120;
+const FALLBACK_EXIT_MS = 70;
 
-/** The beat token, in ms. A skin may retune `--dur-fast`; keep them in step.
- *
- *  The unit matters: the computed value of a custom property is normalised, so
- *  `--dur-fast: 120ms` reads back as `".12s"`. `parseFloat` alone turns that into
- *  0.12, i.e. a 0.12 ms walk — measured on the 1.11.0 build, the port jumped 39 px
- *  in the first frame and the whole beat was invisible. */
-function beatMs(): number {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue("--dur-fast").trim();
+/**
+ * A duration token, in ms. The unit matters: the computed value of a custom
+ * property is normalised, so `--dur-fast: 120ms` reads back as `".12s"`.
+ * `parseFloat` alone turns that into 0.12, i.e. a 0.12 ms walk — measured on
+ * the 1.11.0 build, the port jumped 39 px in the first frame and the whole
+ * beat was invisible.
+ */
+function readMs(token: string, fallback: number): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
   const m = /^([\d.]+)\s*(ms|s)?$/.exec(raw);
-  if (!m) return FALLBACK_MS;
+  if (!m) return fallback;
   const n = Number.parseFloat(m[1]);
   const ms = m[2] === "s" ? n * 1000 : n;
-  return Number.isFinite(ms) && ms > 0 ? ms : FALLBACK_MS;
+  return Number.isFinite(ms) && ms > 0 ? ms : fallback;
+}
+
+/** Pointer-level acknowledgement; also the length of a scroll step. */
+export function beatMs(): number {
+  return readMs("--dur-fast", FALLBACK_FAST_MS);
+}
+
+/** An element giving up its state — a row leaving the list. */
+export function exitMs(): number {
+  return readMs("--dur-exit", FALLBACK_EXIT_MS);
 }
 
 /** Tokens are cubic-bezier(); solve x → t, then read y. */
-function easing(): (t: number) => number {
+export function easing(): (t: number) => number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue("--ease-soft").trim();
   const m = /cubic-bezier\(([^)]+)\)/.exec(raw);
   if (!m) return (t) => t;
@@ -59,7 +70,7 @@ function easing(): (t: number) => number {
 }
 
 /** Motion is off for either of the two reasons the app already honours. */
-function still(): boolean {
+export function still(): boolean {
   return (
     document.documentElement.dataset.anim === "off" ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -130,4 +141,32 @@ export function glideRowIntoView(
 ): void {
   const target = rowIntoView(port, row, band);
   if (target !== null && port) glideTo(port, target);
+}
+
+/**
+ * Take a row out of a list the way it arrived: collapse its height and fade it
+ * over `--dur-exit`, then let the caller drop the data.
+ *
+ * Removing the row first and letting the list snap would make every row below
+ * jump by a row height in one frame — the same churn the entrance beat exists to
+ * avoid, at the other end of a row's life. These rows are 1–2 lines tall, so the
+ * height is measured once and written back as a start value; no token can stand
+ * in for it.
+ */
+export function exitRow(el: HTMLElement | null, done: () => void): void {
+  if (!el || still()) {
+    done();
+    return;
+  }
+  const ms = exitMs();
+  const height = el.offsetHeight;
+  el.dataset.leaving = "true";
+  el.style.maxHeight = `${height}px`;
+  // Flush the start value before the change, or both writes land in one style
+  // recalc and the transition has nothing to interpolate from.
+  void el.offsetHeight;
+  requestAnimationFrame(() => {
+    el.style.maxHeight = "0px";
+  });
+  window.setTimeout(done, ms + 24);
 }

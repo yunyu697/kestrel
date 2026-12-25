@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
-import { glideRowIntoView } from "./scroll-beat";
+import { exitRow, glideRowIntoView } from "../shared/motion";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
 import { api } from "../shared/api";
@@ -390,6 +390,9 @@ export default function Launcher() {
   const [clipSel, setClipSel] = useState(0);
   const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [winSel, setWinSel] = useState(0);
+  // Rows on their way out of a panel. They stay in their list until the exit
+  // beat finishes; dropping them first made everything below jump up a row.
+  const [leaving, setLeaving] = useState<string[]>([]);
   const [winMenu, setWinMenu] = useState<{ info: WindowInfo; items: { id: string; label: string; icon: string; act: () => void }[]; idx: number } | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -1154,6 +1157,38 @@ export default function Launcher() {
   }, [mode, clipSel, winSel, clipboard.length, windows.length]);
 
   /**
+   * Drop a row out of a panel: it collapses over `--dur-exit` first and the data
+   * goes only afterwards (`exitRow`). Deleting from state straight away made
+   * every row below jump up a full row height in one frame — measured on the
+   * 1.11.0 build, the entry under the deleted one moved 43 px in the same paint
+   * that removed it, with no beat at all.
+   *
+   * Only explicit removals come through here. Filtering — typing, a new query
+   * settling — is churn, not a departure, and animating it is the bug the
+   * arrival window fixed in 1.10.0 (K-186).
+   */
+  const leaveRow = useCallback((host: HTMLElement | null, id: string, commit: () => void) => {
+    const el = host?.querySelector(`[data-leave-id="${id}"]`) as HTMLElement | null;
+    if (el) setLeaving((s) => (s.includes(id) ? s : [...s, id]));
+    exitRow(el, () => {
+      commit();
+      setLeaving((s) => s.filter((x) => x !== id));
+    });
+  }, []);
+
+  /**
+   * The list's top edge is where content disappears under a stuck letter band.
+   * Writing the flag straight to the node keeps a scroll from re-rendering 60
+   * rows; the hairline itself is CSS, faded over `--dur-exit`, so the boundary
+   * appears and goes instead of switching on.
+   */
+  const markStuck = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const stuck = el.scrollTop > 2 ? "true" : "false";
+    if (el.dataset.stuck !== stuck) el.dataset.stuck = stuck;
+  }, []);
+
+  /**
    * How many whole rows fit in the scroll port.
    *
    * Measured rather than fixed: the launcher is 540 tall on this machine but
@@ -1584,12 +1619,16 @@ export default function Launcher() {
     } else if (e.key === "Delete") {
       const it = clipboard[clipSel];
       if (it) {
-        api.clipboardDelete(it.id);
-        const next = clipboard.filter((x) => x.id !== it.id);
-        setClipboard(next);
-        // Deleting the last row used to leave the cursor past the end: no row
-        // carried the highlight and Enter did nothing at all.
-        setClipSel((s) => Math.max(0, Math.min(s, next.length - 1)));
+        // The row stays on screen for one exit beat; `leaveRow` commits the
+        // delete and the cursor move together, so it never points past the end.
+        leaveRow(clipRef.current, it.id, () => {
+          api.clipboardDelete(it.id);
+          const next = clipboard.filter((x) => x.id !== it.id);
+          setClipboard(next);
+          // Deleting the last row used to leave the cursor past the end: no row
+          // carried the highlight and Enter did nothing at all.
+          setClipSel((s) => Math.max(0, Math.min(s, next.length - 1)));
+        });
       }
     } else if (e.key.toLowerCase() === "p") {
       const it = clipboard[clipSel];
@@ -1604,7 +1643,7 @@ export default function Launcher() {
   const buildWinActions = (w: WindowInfo) => [
     { id: "activate", label: t("切换到此窗口"), icon: "external", act: () => { api.activateWindow(w.hwnd); api.hideLauncher(); } },
     { id: "minimize", label: t("最小化"), icon: "minus", act: () => { api.minimizeWindow(w.hwnd); } },
-    { id: "close", label: t("关闭窗口"), icon: "close", act: () => { api.closeWindow(w.hwnd); setWindows((list) => list.filter((x) => x.hwnd !== w.hwnd)); } },
+    { id: "close", label: t("关闭窗口"), icon: "close", act: () => { leaveRow(winRef.current, String(w.hwnd), () => { api.closeWindow(w.hwnd); setWindows((list) => list.filter((x) => x.hwnd !== w.hwnd)); }); } },
     { id: "topmost", label: t("切换置顶"), icon: "pin", act: () => { api.toggleTopmost(w.hwnd); } },
     { id: "snap-left", label: t("贴到左半屏"), icon: "monitor", act: () => { api.snapWindow(w.hwnd, "left"); } },
     { id: "snap-right", label: t("贴到右半屏"), icon: "monitor", act: () => { api.snapWindow(w.hwnd, "right"); } },
@@ -1946,7 +1985,7 @@ export default function Launcher() {
           {mode === "search" && (
             <>
               {qsHeadText && <div className="qs-head">{qsHeadText}</div>}
-              <div className="list-wrap">
+              <div className="list-wrap" onScroll={markStuck}>
               {favHits.length > 0 && (
                 <div className="fav-block">
                   <div className="fav-head">
@@ -2190,7 +2229,7 @@ export default function Launcher() {
                   </span>
                 )}
               </div>
-              <div className="list-wrap">
+              <div className="list-wrap" onScroll={markStuck}>
                 {/* `listRef` is shared with the results list on purpose: only one
                     of the two is mounted at a time, and the scroll-into-view
                     effect needs a handle on whichever one is — without it, ↑↓
@@ -2244,7 +2283,7 @@ export default function Launcher() {
               >
                 {clipboard.length === 0 && <div className="empty"><div className="big">{t("暂无记录")}</div><div className="small">{t("复制文字后会出现在这里。")}</div></div>}
                 {clipboard.map((c, i) => (
-                  <button key={c.id} className="clip-item" data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }}>
+                  <button key={c.id} className="clip-item" data-leave-id={c.id} data-leaving={leaving.includes(c.id)} data-selected={i === clipSel} onClick={() => { setClipSel(i); void api.clipboardCopy(c.id); showToast(t("已复制到剪贴板")); api.hideLauncher(); }}>
                     {c.kind === "image" && c.image ? <img src={c.image} alt="" /> : <Icon name="file-text" size={18} />}
                     <div className="body">
                       <div className="txt">{c.kind === "image" ? t("图片") : c.text}</div>
@@ -2278,6 +2317,8 @@ export default function Launcher() {
                   <button
                     key={w.hwnd}
                     className="win-item"
+                    data-leave-id={String(w.hwnd)}
+                    data-leaving={leaving.includes(String(w.hwnd))}
                     data-selected={i === winSel}
                     onClick={() => { setWinSel(i); api.activateWindow(w.hwnd); api.hideLauncher(); }}
                     onContextMenu={(e) => { e.preventDefault(); setWinSel(i); openWinMenu(w); }}

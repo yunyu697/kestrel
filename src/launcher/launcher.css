@@ -483,6 +483,29 @@
   min-height: 0;
 }
 
+/* A stuck letter band has no edge of its own: its fill is the surface itself, so
+   rows sliding under it meet nothing and the boundary only reads as "a heading
+   with rows packed above it". This is the edge — one hairline at the port's top
+   edge, present only while the list is scrolled, faded in and out over
+   `--dur-exit` instead of switching on. It rides above the band (z-index 3) and
+   takes no height of its own, so nothing below it moves by a pixel. */
+.list-wrap::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: none;
+  height: 1px;
+  margin-bottom: -1px;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-soft);
+}
+.list-wrap[data-stuck="true"]::before {
+  opacity: 1;
+}
+
 .list {
   position: relative;
   padding: 0 6px;
@@ -1457,6 +1480,24 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A row on its way out of a tool panel. Deleting an entry used to remove it in
+   the same paint that moved every row below it up by a row height — the churn
+   the entrance beat exists to avoid, at the other end of a row's life. The
+   height is measured in `exitRow()` and written to `max-height` there (these
+   rows are 1–2 lines tall, so no token can stand in for it); everything else
+   hands over on the same `--dur-exit` beat. */
+.clip-item[data-leaving="true"],
+.win-item[data-leaving="true"] {
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  padding-block: 0;
+  transition:
+    max-height var(--dur-exit) var(--ease-soft),
+    opacity var(--dur-exit) var(--ease-soft),
+    padding-block var(--dur-exit) var(--ease-soft);
 }
 
 .notes {

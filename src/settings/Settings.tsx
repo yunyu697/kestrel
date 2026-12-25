@@ -8,6 +8,7 @@ import { LANGS, setLang, systemLang, t, useLang } from "../shared/i18n";
 import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
+import { beatMs, exitMs, glideTo } from "../shared/motion";
 import { STYLES } from "../shared/styles";
 import {
   MONO_SCHEME_LIST,
@@ -244,10 +245,17 @@ export default function Settings() {
     scrollQuiet.current = true;
     // An open editor scrolled itself into view on mount (a child effect, so it
     // has already run); restoring a memo here would push it back off screen.
-    if (!draftPage || draftPage !== active) el.scrollTop = scrollMemo.current[active] ?? 0;
-    // Two frames: one for React's commit, one for the layout it triggers.
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => { scrollQuiet.current = false; }));
-    return () => cancelAnimationFrame(id);
+    // Where the reader left the page is the second half of the same gesture as
+    // the pane swapping in, so it travels on that beat rather than teleporting:
+    // measured on the 1.11.0 build, going back to 自定义命令 at 564 landed the
+    // page at 564 in one frame while `layer-in` was still fading in.
+    if (!draftPage || draftPage !== active) glideTo(el, scrollMemo.current[active] ?? 0);
+    // The quiet window has to outlast the walk, or every intermediate frame of
+    // it would be written back into the memo as "where the reader was".
+    const id = window.setTimeout(() => {
+      scrollQuiet.current = false;
+    }, exitMs() + beatMs());
+    return () => window.clearTimeout(id);
   }, [active, draftPage]);
 
   // Fading the rail's ends is the only affordance it has: its scrollbar is an
