@@ -137,16 +137,15 @@ Ok "zip sha256 $zipHash"
 Step "剩下要人来做的"
 $zipName = Split-Path -Leaf $zip
 Write-Host @"
-1. 写更新日志：src/shared/releases.ts 加 $Version 条目（标题 + 两三条），README 的版本行同步
-2. 真机截图：用本版 exe 抓启动器 + 设置页两张，存 docs/shot-$Version-*.png
-3. 提交并打标：
+1. 真机截图：用本版 exe 抓启动器 + 设置页两张，存 docs/shot-$Version-*.png
+2. 提交并打标：
      git add -A
      git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl commit -m "release: $Version"
      git -c http.proxy=http://127.0.0.1:7897 -c http.sslBackend=openssl push
      git tag v$Version; git push origin v$Version
-4. 建 Release 并附安装包（1.7.38 就是漏了这步，更新器拿到 0 个资产）：
+3. 建 Release 并附安装包（1.7.38 就是漏了这步，更新器拿到 0 个资产）：
      gh release create v$Version "$nsis" "$msi" --repo yunyu697/kestrel --title "$Version" --notes-file <说明.md>
-5. 便携 zip 上传核验后再交付：
+4. 便携 zip 上传核验后再交付：
      $zip
-6. 台账：audit-ledger.md 追加本轮 K 编号，坑台账按需 add / verify / save
+5. 台账：audit-ledger.md 追加本轮 K 编号，坑台账按需 add / verify / save
 "@ -ForegroundColor Yellow
