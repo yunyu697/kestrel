@@ -17,7 +17,7 @@
 
 真机读数（1.16.0 官方 CLI 产物）：QS 目录行 `prop: background, opacity`、`1 → 0.889 → 0.624 → 0.526 → 0.500 → 0.5`（1.15.0 基线是一帧 `1 → 0.5`）；chip `background-color, border-color, color`；hk `background-color, border-color, color, box-shadow, opacity`，录制环半径 `0 → 1.86 → 2.57 → 2.84 → 2.95 → 2.99 → 3.0px`（7 帧）且宽度恒 132。动效门禁 71 条。
 
-坑台账编号待入库后回填。
+坑台账已入库 **DT-2202**（过渡写在了、但属性白名单里没有状态改的那一条，状态照样瞬断）/ **DT-2203**（`transition: all` 不是简写而是范围声明，把布局也交给了动画）。
 
 ## 批 L · 1.15.0 交互动画第六轮（3 项 + 2 条探针/工具坑）
 
