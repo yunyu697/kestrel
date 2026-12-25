@@ -73,8 +73,12 @@ for (const [file, text, names] of [
       fail('opacity-only', file, `找不到 @keyframes ${name}`);
       continue;
     }
-    if (!/transform\s*:/.test(block)) {
-      fail('opacity-only', file, `@keyframes ${name} 只有透明度，没有位移`);
+    // 只看 from 帧的位移。整块里出现 `transform: none` 也算「有 transform」，
+    // 这正是第一版放过 `layer-in` 被摘掉位移的原因（反证：删掉 from 的
+    // transform 后审计仍绿）——判据必须是「起点不是 none」。
+    const start = /from\s*\{([^}]*)\}/.exec(block)?.[1] ?? '';
+    if (!/transform\s*:\s*(?!none)(translate|scale|rotate|matrix)/.test(start)) {
+      fail('opacity-only', file, `@keyframes ${name} 的起帧只有透明度，没有位移`);
     }
   }
 }
