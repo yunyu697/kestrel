@@ -38,6 +38,12 @@ pub struct SearchResponse {
     /// moved, which is exactly what makes a cached hit list unusable.
     #[serde(default)]
     pub shape: u64,
+    /// This answer was abandoned because a newer query had already started.
+    ///
+    /// The window drops it: `hits` is empty and `total_matched` is 0, which is
+    /// indistinguishable from "nothing matched" without this flag.
+    #[serde(default)]
+    pub aborted: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

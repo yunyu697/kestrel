@@ -343,7 +343,7 @@ fn hit_from_disk(path: &str, count: u32, lang: &str) -> Option<SearchHit> {
 /// the first query, so steady-state queries keep costing nothing.
 static FIRST_QUERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchResponse {
+fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) -> SearchResponse {
     let started = std::time::Instant::now();
     let t_settings = std::time::Instant::now();
     let settings = st.settings.read().clone();
@@ -504,6 +504,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             hint,
             narrowed: narrowed_used,
             shape: scan_shape,
+            aborted: false,
         };
     }
 
@@ -635,14 +636,33 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             pool_ms = t_pool.elapsed().as_secs_f64() * 1000.0;
         }
         let t_scan = std::time::Instant::now();
-        let (file_hits, total, matched) = search::search_entries_with_arena(
+        let scanned = search::search_entries_cancellable(
             &store.entries,
             &scorer,
             max,
             only.clone(),
             arena.as_deref(),
+            Some((&st.search_gen, gen)),
         );
         scan_ms = t_scan.elapsed().as_secs_f64() * 1000.0;
+        let Some((file_hits, total, matched)) = scanned else {
+            // A newer keystroke is already scanning; this answer would be
+            // thrown away by the window anyway. Leave the narrowed cache alone:
+            // what it collected is a prefix of the match list, not the list.
+            drop(store);
+            drop(usage);
+            crate::debug_log::qs_log(&format!("search: aborted {raw:?} after {scan_ms:.1}ms"));
+            return SearchResponse {
+                hits: Vec::new(),
+                took_ms: started.elapsed().as_secs_f64() * 1000.0,
+                total_matched: 0,
+                query: raw.to_string(),
+                hint: None,
+                narrowed: false,
+                shape: 0,
+                aborted: true,
+            };
+        };
         entries_seen = store.entries.len();
         narrowed_used = only.is_some();
         scan_shape = shape;
@@ -719,6 +739,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
         hint,
         narrowed: narrowed_used,
         shape: scan_shape,
+        aborted: false,
     }
 }
 
@@ -729,7 +750,14 @@ pub async fn search(
     limit: Option<usize>,
 ) -> Result<SearchResponse, String> {
     let st = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || do_search(&st, &query, limit))
+    // Claim a generation before the scan starts: any scan still running for an
+    // earlier keystroke sees a newer number and stops. The empty query takes the
+    // suggestion early exit and never holds a generation for long.
+    let gen = st
+        .search_gen
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        + 1;
+    tauri::async_runtime::spawn_blocking(move || do_search(&st, &query, limit, gen))
         .await
         .map_err(|e| e.to_string())
 }

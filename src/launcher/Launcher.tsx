@@ -538,7 +538,10 @@ export default function Launcher() {
       }
     });
     api.indexStatus().then((st) => setStatus({ state: st.state, count: st.count, scanned: st.scanned }));
-    api.clipboardList().then(setClipboard);
+    // The clipboard history is fetched when the panel is opened, not here: the
+    // first screen is search, and nothing on it reads this list. It used to run
+    // on every launch anyway, adding an IPC round trip and a full re-render to
+    // the window the user is waiting for.
   }, []);
 
   // Periodic re-check while running: daily/weekly modes catch up here even
@@ -924,6 +927,9 @@ export default function Launcher() {
       try {
         const res = await api.search(q);
         if (s !== seq.current) return;
+        // The backend gave up on this query because a newer keystroke had
+        // already started: its (empty) hit list is not an answer.
+        if (res.aborted) return;
         setHits(res.hits);
         setResStat(searchStat(res));
         setSelected(0);

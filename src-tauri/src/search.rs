@@ -765,6 +765,9 @@ pub fn search_entries_in(
 ///
 /// The arena is only a gate on the path probe: entries whose path provably
 /// lacks a term skip that probe, everything else scores exactly as before.
+/// Same search without a cancel probe — kept for tests and callers that run a
+/// scan to completion on purpose (`do_search` uses the cancellable form).
+#[allow(dead_code)]
 pub fn search_entries_with_arena(
     entries: &[Entry],
     scorer: &Scorer,
@@ -772,6 +775,24 @@ pub fn search_entries_with_arena(
     only: Option<Only<'_>>,
     arena: Option<&crate::index::PathArena>,
 ) -> (Vec<SearchHit>, usize, Vec<u32>) {
+    search_entries_cancellable(entries, scorer, limit, only, arena, None)
+        .expect("no cancel probe was passed, so the scan cannot abort")
+}
+
+/// Same search, but it can be abandoned mid-scan.
+///
+/// `cancel` is `(generation counter, my generation)`: the scan reads the counter
+/// every 1024 entries and gives up as soon as a newer query has started. Returns
+/// `None` when it was abandoned — the caller must then drop the result instead of
+/// publishing it, because the match list it collected is partial.
+pub fn search_entries_cancellable(
+    entries: &[Entry],
+    scorer: &Scorer,
+    limit: usize,
+    only: Option<Only<'_>>,
+    arena: Option<&crate::index::PathArena>,
+    cancel: Option<(&std::sync::atomic::AtomicU64, u64)>,
+) -> Option<(Vec<SearchHit>, usize, Vec<u32>)> {
     // The arena pass costs about 1.5 ms whatever the query, because it walks the
     // directory table once for every entry — and a path probe is ~60 ns, so the
     // pass only pays for itself once the scan covers tens of thousands of
@@ -807,8 +828,21 @@ pub fn search_entries_with_arena(
         _ => None,
     };
     let keep = limit.max(1).saturating_mul(4);
+    // Cancellation is polled per 1024 entries: an atomic load per entry would be
+    // readable in a hot loop that already costs ~60 ns per path probe, and one
+    // poll per block is still far below a frame.
+    let aborted = std::sync::atomic::AtomicBool::new(false);
+    let alive = || match cancel {
+        Some((gen, mine)) => gen.load(std::sync::atomic::Ordering::Relaxed) == mine,
+        None => true,
+    };
     let init = || (TopK::new(keep), 0usize, Vec::<u32>::new());
-    let one = |(mut top, n, mut matched): (TopK, usize, Vec<u32>), i: u32| {
+    let one = |acc: (TopK, usize, Vec<u32>), i: u32| {
+        if i & 1023 == 0 && !alive() {
+            aborted.store(true, std::sync::atomic::Ordering::Relaxed);
+            return acc;
+        }
+        let (mut top, n, mut matched) = acc;
         let bits = match path_bits.as_ref() {
             Some(b) => b[i as usize],
             None => Scorer::PATH_TERMS_UNKNOWN,
@@ -855,7 +889,12 @@ pub fn search_entries_with_arena(
         .take(limit)
         .map(|c| entry_to_hit(&entries[c.idx as usize], c.score))
         .collect();
-    (hits, total, matched)
+    if aborted.load(std::sync::atomic::Ordering::Relaxed) {
+        // A partial match list must never reach the caller: the next query would
+        // narrow against rows that were never scored.
+        return None;
+    }
+    Some((hits, total, matched))
 }
 
 #[cfg(test)]
@@ -1422,6 +1461,48 @@ mod tests {
             "路径里的子序列不得命中：abt 只在 alphabet 里跳着出现"
         );
         assert_eq!(hits("npb").len(), 1, "文件名仍走模糊匹配：npb -> nope.bin");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A scan that has been superseded must give up, and it must not hand back a
+    /// half-scored match list: the next keystroke narrows against it.
+    #[test]
+    fn a_superseded_scan_gives_up_without_a_partial_list() {
+        use std::sync::atomic::AtomicU64;
+
+        let dir = TempDir::new("kestrel-cancel");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        for i in 0..80 {
+            std::fs::write(dir.join(format!("ch{i:02}.txt")), b"x").expect("file");
+        }
+        let entries: Vec<Entry> = std::fs::read_dir(&dir)
+            .expect("read")
+            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+            .collect();
+        assert!(entries.len() >= 80);
+        let usage = HashMap::new();
+        let q = parse("ch");
+        let scorer = Scorer {
+            query: &q,
+            usage: &usage,
+            match_path: false,
+            pinyin: true,
+            fuzzy: true,
+            wildcard: false,
+        };
+
+        let gen = AtomicU64::new(7);
+        // The scan is still current: it finishes and says so.
+        let live = search_entries_cancellable(&entries, &scorer, 10, None, None, Some((&gen, 7)));
+        let (hits, total, _) = live.expect("同代扫描必须跑完");
+        assert_eq!(hits.len(), 10);
+        assert_eq!(total, 80);
+
+        // A newer keystroke already claimed generation 8: this one stops.
+        let stale = search_entries_cancellable(&entries, &scorer, 10, None, None, Some((&gen, 6)));
+        assert!(stale.is_none(), "被取代的扫描不得返回结果");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

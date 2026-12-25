@@ -68,6 +68,17 @@ pub struct AppState {
     /// The built-in exclusion list grew on this start: the persisted index
     /// still contains what the new entries cover, so it has to be walked once.
     pub excludes_migrated: std::sync::atomic::AtomicBool,
+    /// Generation of the newest search the UI has asked for.
+    ///
+    /// Every keystroke starts a scan of the whole entry list, and a broad query
+    /// ("a", "co") takes tens of milliseconds — long enough that typing at speed
+    /// left three or four superseded scans fighting the current one over the
+    /// rayon pool. The answer to all but the last of them is thrown away by the
+    /// window (it compares sequence numbers), so the work is pure waste and the
+    /// keystroke the user is waiting for is the one that gets delayed. Each
+    /// scan carries the generation it was started with and stops when a newer
+    /// one appears.
+    pub search_gen: std::sync::atomic::AtomicU64,
     pub self_pid: u32,
     /// HWND of the file dialog we are currently serving (Quick Switch).
     pub dialog: Mutex<Option<isize>>,
@@ -226,6 +237,7 @@ impl AppState {
             watcher: Mutex::new(None),
             paths,
             excludes_migrated: std::sync::atomic::AtomicBool::new(excludes_migrated),
+        search_gen: std::sync::atomic::AtomicU64::new(0),
             self_pid: std::process::id(),
             dialog: Mutex::new(None),
             qs_dismissed: Mutex::new(Vec::new()),

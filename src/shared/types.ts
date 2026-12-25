@@ -28,6 +28,8 @@ export interface SearchResponse {
   totalMatched: number;
   query: string;
   hint?: string | null;
+  /** Abandoned because a newer query had already started scanning. */
+  aborted?: boolean;
 }
 
 export interface Favorite {
