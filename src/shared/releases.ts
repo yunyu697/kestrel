@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.17.0",
+    date: "2026-12-25",
+    title: {
+      zh: "该一起动的，一个都不许掉队",
+      en: "Nothing that should move gets left behind",
+      ja: "一緒に動くべきものが、ひとつも取り残されない",
+      es: "Nada de lo que debe moverse se queda atrás",
+      "zh-TW": "該一起動的，一個都不許掉隊",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "外观页选中一张皮肤卡时，选中环跟着边框一起淡进来，不再一帧套上",
+          en: "Selecting a skin card on the Appearance page fades its selection ring in with the border instead of snapping it on",
+          ja: "外観ページでスキンカードを選ぶと、選択リングが枠線と一緒にフェードインし、一瞬で付かなくなりました",
+          es: "Al elegir una tarjeta de aspecto, su anillo de selección aparece desvaneciéndose junto con el borde, no de golpe",
+          "zh-TW": "外觀頁選中一張外觀卡時，選取環跟著邊框一起淡進來，不再一幀套上",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "快捷键预设被禁用时，文字与底色一起暗下去，透明度不再单独硬切",
+          en: "A disabled shortcut preset now dims its label and fill together, instead of snapping its opacity on its own",
+          ja: "ショートカットのプリセットが無効なとき、文字と背景が一緒に暗くなり、不透明度だけが硬く切り替わりません",
+          es: "Un ajuste predefinido desactivado atenúa su texto y su fondo a la vez, sin que la opacidad salte por su cuenta",
+          "zh-TW": "快速鍵預設被停用時，文字與底色一起暗下去，透明度不再單獨硬切",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "新增一条门禁：任何状态的过渡没覆盖到会变的属性都会红，不只是「有没有写过渡」",
+          en: "A new gate fails when a state's transition misses a property it changes, not merely when the transition is absent",
+          ja: "新しいゲートを追加：状態のトランジションが変化するプロパティを外していると赤になり、「書いてあるか」だけでは通しません",
+          es: "Nueva compuerta: falla si la transición de un estado omite una propiedad que cambia, no solo si falta la transición",
+          "zh-TW": "新增一條門禁：任何狀態的過渡沒覆蓋到會變的屬性都會紅，不只是「有沒有寫過渡」",
+        },
+      },
+    ],
+  },
+  {
     version: "1.16.0",
     date: "2026-12-25",
     title: {

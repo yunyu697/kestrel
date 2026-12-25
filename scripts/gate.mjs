@@ -33,6 +33,7 @@ const STEPS = [
   { name: "gates", cmd: "npm", args: ["run", "test:gates", "--silent"] },
   { name: "controls", cmd: "npm", args: ["run", "test:controls", "--silent"] },
   { name: "styles", cmd: "npm", args: ["run", "test:styles", "--silent"] },
+  { name: "motion", cmd: "npm", args: ["run", "test:motion", "--silent"] },
   { name: "palettes", cmd: "npm", args: ["run", "test:palettes", "--silent"] },
   { name: "window", cmd: "npm", args: ["run", "test:window", "--silent"] },
   { name: "pathnav", cmd: "npm", args: ["run", "test:pathnav", "--silent"] },

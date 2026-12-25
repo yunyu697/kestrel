@@ -350,13 +350,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The pill's own transition covers the icon colour too: the tonal fill eases in
+   while the glyph would otherwise snap to the accent in the same frame. */
 [data-style="material"] .sb-nav-item .nav-ic {
   width: 52px;
   height: 30px;
   border-radius: 999px;
   display: grid;
   place-items: center;
-  transition: background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 [data-style="material"] .sb-nav-item:hover {
   background: transparent;
@@ -862,7 +864,8 @@
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
 }
 .style-card:hover {
   border-color: var(--border-strong);
