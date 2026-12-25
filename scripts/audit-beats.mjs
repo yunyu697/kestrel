@@ -113,7 +113,12 @@ for (const [file, text] of [
 const INLINE_TAGS = new Set(['span', 'b', 'em', 'i', 'strong', 'code', 'kbd', 'svg', 'br', 'img']);
 const cssPool = [theme, launcherCss, settingsCss, styles, read('src/settings/styles.css')].join('\n');
 const mountFiles = ['src/launcher/Launcher.tsx', 'src/settings/Settings.tsx', 'src/shared/UpdateActions.tsx'];
-const MOUNT_RE = /\{\s*([^{}\n]{1,90}?)\s*(?:&&|\?)\s*\(?\s*\n?\s*<([a-z][a-z0-9]*)([^>]*)/g;
+// A comment is allowed between the condition and the element: the footer's undo
+// strip is written `{undo ? (` then a three-line comment then `<div className=
+// "undo">`, and the old pattern stopped at the `(` — so the strip was never
+// judged at all. Whether it passes is not the point; a hole in the audit hides
+// the next block written that way too.
+const MOUNT_RE = /\{\s*([^{}\n]{1,90}?)\s*(?:&&|\?)\s*\(?\s*\n?\s*(?:\/\/[^\n]*\n\s*)*<([a-z][a-z0-9]*)([^>]*)/g;
 
 /** 元素上的字面量 class 里，有哪一个在 CSS 里声明了 animation。 */
 function animatedClass(attrs) {

@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.22.0",
+    date: "2026-12-25",
+    title: {
+      zh: "列表行的进出都有节拍",
+      en: "Rows come and go on a beat",
+      ja: "行の出入りにも拍を",
+      es: "Las filas entran y salen con ritmo",
+      "zh-TW": "列表列的進出都有節拍",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "四个列表删行先塌陷再落地：57 px 行分 4 帧收，下一行逐帧跟随",
+          en: "Deleting a row in any of the four settings lists now collapses its height first: a 57 px row closes over 4 frames, and the row below no longer jumps 63 px in a single frame",
+          ja: "設定画面の 4 つの一覧は、削除時にまず高さを畳みます。57 px の行は 4 フレームで閉じ、下の行が同じフレームで 63 px 飛ぶことはなくなりました",
+          es: "Borrar una fila en las cuatro listas de ajustes ahora pliega primero su altura: una fila de 57 px se cierra en 4 fotogramas y la de abajo ya no salta 63 px en un solo fotograma",
+          "zh-TW": "四個列表刪列先塌陷再落地：57 px 列分 4 幀收，下一列逐幀跟隨",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "新增与撤销回填的行带 3 px 浅浮入场",
+          en: "A row that was just added rises 3 px into place, and a row restored by undo takes the same beat",
+          ja: "追加された行は 3 px 浮き上がって入り、取り消しで戻った行も同じ拍で入ります",
+          es: "Una fila recién añadida sube 3 px hasta su sitio, y la que vuelve con deshacer lleva el mismo ritmo",
+          "zh-TW": "新增與復原回填的列帶 3 px 淺浮入場",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "撤销条落回时「设置实时保存」同拍归位",
+          en: "When the undo strip hands back, 「设置实时保存」 returns on the same beat instead of snapping in",
+          ja: "取り消しバーが戻るとき「設定はリアルタイム保存」も同じ拍で戻り、硬い切り替えがなくなりました",
+          es: "Cuando la barra de deshacer se retira, «los ajustes se guardan al instante» vuelve con el mismo ritmo en lugar de aparecer de golpe",
+          "zh-TW": "復原條落回時「設定即時儲存」同拍歸位",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "节拍判据补上注释盲点，此前底部撤销条整块绕过检查",
+          en: "The beat audit now sees blocks mounted after a comment line; the footer undo strip used to slip past the check entirely",
+          ja: "拍の検査が「条件の後にコメントを挟んで表示する」塊も見るようになりました。従来は下部の取り消しバーが検査を丸ごとすり抜けていました",
+          es: "La auditoría de ritmo ya ve los bloques montados tras una línea de comentario; la barra de deshacer del pie se saltaba la comprobación por completo",
+          "zh-TW": "節拍判據補上註解盲點，先前底部復原條整塊繞過檢查",
+        },
+      },
+    ],
+  },
+  {
     version: "1.21.0",
     date: "2026-12-25",
     title: {

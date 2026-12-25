@@ -8,7 +8,7 @@ import { LANGS, setLang, systemLang, t, useLang } from "../shared/i18n";
 import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
-import { beatMs, exitMs, layerMs, walkTo } from "../shared/motion";
+import { beatMs, exitMs, exitRow, layerMs, walkTo } from "../shared/motion";
 import { Collapse } from "../shared/Collapse";
 import { STYLES } from "../shared/styles";
 import {
@@ -49,6 +49,52 @@ async function withLauncherTopmost<T>(run: () => Promise<T>): Promise<T> {
     }
   }
 }
+
+/**
+ * The row a list entry is drawn as, found by its `data-leave-id`.
+ *
+ * Matched by walking the attribute rather than by building a selector: these ids
+ * are paths as often as they are uuids, and a Windows path carries both `\` and
+ * `"` — escaped into a CSS attribute string it either throws or stops matching.
+ */
+function rowById(id: string): HTMLElement | null {
+  const rows = document.querySelectorAll<HTMLElement>("[data-leave-id]");
+  for (const row of rows) if (row.dataset.leaveId === id) return row;
+  return null;
+}
+
+/**
+ * Take a settings list row out with a beat.
+ *
+ * Every list on this page deleted by writing the shorter array straight into
+ * settings, so the row below the deleted one moved up a whole row in a single
+ * frame — measured on the 1.21.0 build: 63 px (55 row + 8 gap) with no
+ * intermediate height. `exitRow` collapses the node over `--dur-exit` and only
+ * then commits, which is the beat the launcher's clipboard and window lists
+ * already use; the settings lists now hand over on the same one.
+ */
+function leaveRow(id: string, commit: () => void): void {
+  exitRow(rowById(id), commit);
+}
+
+/**
+ * The arrival half: a row that was just added stops being "suddenly there".
+ *
+ * Adds append to the end of these lists, so nothing below them moves and the row
+ * only needs its own shallow rise. Deliberately not the list-wide entrance
+ * window: filtering re-renders rows that never arrived, and those stay still.
+ */
+function arriveRow(id: string): void {
+  requestAnimationFrame(() => {
+    const el = rowById(id);
+    if (!el) return;
+    el.dataset.arriving = "true";
+    window.setTimeout(() => {
+      delete el.dataset.arriving;
+    }, 600);
+  });
+}
+
 import {
   checkForUpdate,
   lastCheckAt,
@@ -2421,15 +2467,20 @@ function IndexPane({
       ).catch(() => false);
       if (!ok) return;
     }
-    update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
-    offerUndo({ kind: "deleted", label: d }, () =>
-      updateList("excludeDirs", (cur) => (cur.includes(d) ? cur : [...cur, d]))
-    );
+    leaveRow(d, () => {
+      update("excludeDirs", s.excludeDirs.filter((x) => x !== d));
+      offerUndo({ kind: "deleted", label: d }, () => {
+        updateList("excludeDirs", (cur) => (cur.includes(d) ? cur : [...cur, d]));
+        arriveRow(d);
+      });
+    });
   };
   const addExclude = async () => {
     const p = await withLauncherTopmost(() => dialogOpen({ directory: true, multiple: false }));
-    if (typeof p === "string" && !s.excludeDirs.includes(p))
+    if (typeof p === "string" && !s.excludeDirs.includes(p)) {
       update("excludeDirs", [...s.excludeDirs, p]);
+      arriveRow(p);
+    }
   };
 
   const scanned = status?.scanned ?? 0;
@@ -2629,7 +2680,7 @@ function IndexPane({
           <Collapse open={openGroups.own ?? false}>
             <div className="acc-body">
               {s.excludeDirs.map((d) => (
-                <div className="acc-row" data-on={true} key={d}>
+                <div className="acc-row" data-on={true} key={d} data-leave-id={d}>
                   <span className="acc-cb" data-on={true} aria-hidden="true">
                     <Icon name="check" size={11} />
                   </span>
@@ -2670,24 +2721,34 @@ function FavoritesPane({
   const add = async () => {
     const p = await withLauncherTopmost(() => dialogOpen({ directory: false, multiple: true }));
     const paths = Array.isArray(p) ? p : p ? [p] : [];
+    const before = new Set(s.favorites.map((x) => x.id));
     let list = s.favorites;
     for (const path of paths) {
       const res = await api.favoritesAdd(path);
       list = res;
     }
     update("favorites", list);
+    // A multi-pick is one gesture, so only the first row that appeared takes the
+    // arrival beat; rising every one of them at once reads as the list moving.
+    const fresh = list.find((x) => !before.has(x.id));
+    if (fresh) arriveRow(fresh.id);
   };
   // The favourite is re-added from its path, then its switch is put back the
   // way it was: a row deleted while turned off must not come back turned on.
   const remove = async (f: Favorite) => {
-    update("favorites", await api.favoritesRemove(f.id));
-    offerUndo({ kind: "deleted", label: f.name || f.path }, async () => {
-      let list = await api.favoritesAdd(f.path);
-      const back = list.find((x) => x.path === f.path);
-      if (back && back.enabled !== f.enabled) {
-        list = await api.favoritesSetEnabled(back.id, f.enabled).catch(() => list);
-      }
-      updateList("favorites", () => list);
+    const list = await api.favoritesRemove(f.id);
+    leaveRow(f.id, () => {
+      update("favorites", list);
+      offerUndo({ kind: "deleted", label: f.name || f.path }, async () => {
+        let next = await api.favoritesAdd(f.path);
+        const back = next.find((x) => x.path === f.path);
+        if (back && back.enabled !== f.enabled) {
+          next = await api.favoritesSetEnabled(back.id, f.enabled).catch(() => next);
+        }
+        updateList("favorites", () => next);
+        const id = next.find((x) => x.path === f.path)?.id;
+        if (id) arriveRow(id);
+      });
     });
   };
   // Switch a favorite on or off — it stays in the list but disappears from
@@ -2717,7 +2778,7 @@ function FavoritesPane({
   const showFilter = custom.length >= 8;
 
   const row = (f: Favorite) => (
-    <div className="list-row" key={f.id} data-disabled={!f.enabled}>
+    <div className="list-row" key={f.id} data-disabled={!f.enabled} data-leave-id={f.id}>
       <div className="lr-icon">
         <Icon name={f.isDir ? "folder" : "file"} size={16} />
       </div>
@@ -2887,19 +2948,24 @@ function WebPane({
       offerUndo({ kind: "edited", label: prev.name }, () =>
         updateList("webEngines", (cur) => cur.map((e) => (e.id === prev.id ? prev : e)))
       );
+    } else {
+      arriveRow(eng.id);
     }
   };
   const remove = (eng: WebEngine) => {
-    update("webEngines", s.webEngines.filter((e) => e.id !== eng.id));
-    offerUndo({ kind: "deleted", label: eng.name }, () =>
-      updateList("webEngines", (cur) => {
-        if (cur.some((e) => e.id === eng.id)) return cur;
-        const next = cur.slice();
-        const at = s.webEngines.findIndex((e) => e.id === eng.id);
-        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, eng);
-        return next;
-      })
-    );
+    leaveRow(eng.id, () => {
+      update("webEngines", s.webEngines.filter((e) => e.id !== eng.id));
+      offerUndo({ kind: "deleted", label: eng.name }, () => {
+        updateList("webEngines", (cur) => {
+          if (cur.some((e) => e.id === eng.id)) return cur;
+          const next = cur.slice();
+          const at = s.webEngines.findIndex((e) => e.id === eng.id);
+          next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, eng);
+          return next;
+        });
+        arriveRow(eng.id);
+      });
+    });
   };
   const toggle = (id: string) =>
     update(
@@ -2948,7 +3014,7 @@ function WebPane({
                   onCancel={() => setEdit(null)}
                 />
               ) : (
-                <div className="list-row">
+                <div className="list-row" data-leave-id={e.id}>
                   <div className="lr-icon">
                     <Icon name="globe" size={16} />
                   </div>
@@ -3134,22 +3200,27 @@ function CommandsPane({
           cur.map((x) => (x.id === prev.id ? prev : x))
         )
       );
+    } else {
+      arriveRow(c.id);
     }
   };
   // A command carries a target, arguments and a keyword that the user typed by
   // hand — losing one to a stray click is not recoverable by retyping memory.
   const remove = (c: CustomCommand) => {
-    update("customCommands", s.customCommands.filter((x) => x.id !== c.id));
     if (edit?.id === c.id) setEdit(null);
-    offerUndo({ kind: "deleted", label: c.name }, () =>
-      updateList("customCommands", (cur) => {
-        if (cur.some((x) => x.id === c.id)) return cur;
-        const next = cur.slice();
-        const at = s.customCommands.findIndex((x) => x.id === c.id);
-        next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, c);
-        return next;
-      })
-    );
+    leaveRow(c.id, () => {
+      update("customCommands", s.customCommands.filter((x) => x.id !== c.id));
+      offerUndo({ kind: "deleted", label: c.name }, () => {
+        updateList("customCommands", (cur) => {
+          if (cur.some((x) => x.id === c.id)) return cur;
+          const next = cur.slice();
+          const at = s.customCommands.findIndex((x) => x.id === c.id);
+          next.splice(at < 0 ? next.length : Math.min(at, next.length), 0, c);
+          return next;
+        });
+        arriveRow(c.id);
+      });
+    });
   };
 
   /**
@@ -3205,7 +3276,7 @@ function CommandsPane({
                   onCancel={() => setEdit(null)}
                 />
               ) : (
-                <div className="list-row">
+                <div className="list-row" data-leave-id={c.id}>
                   <div className="lr-icon">
                     <Icon
                       name={c.action === "url" ? "globe" : c.action === "shell" ? "terminal" : "app"}

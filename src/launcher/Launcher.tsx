@@ -2894,6 +2894,7 @@ function Row(props: {
         {/* No second line at all when there is nothing to say: an empty `.sub`
             still claims a line box, which pushes the title above the row's
             centre for every app that has no program group. */}
+        {/* beat:instant — 副行由命中结果决定，行渲染时就定型，不会在飞行中从无到有 */}
         {sub !== "" && (
           // The path line is right-to-left so it clips at the head; a line that
           // is not a path (a program's folder) has to stay left-to-right or the

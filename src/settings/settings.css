@@ -1117,6 +1117,36 @@ textarea.input {
 .list-row[data-disabled="true"] .lr-sub {
   opacity: 0.5;
 }
+
+/* Rows enter and leave on the same beat the launcher's lists use. Deleting used
+   to write the shorter array straight into settings, so the row below moved up a
+   full row in one frame — 63 px (55 row + 8 gap) measured on the 1.21.0 build,
+   with no intermediate height. `--ease-in-out` rather than the arrival
+   `--ease-soft`: soft spends its travel early and a 70ms collapse then reads as a
+   jump, only softer. */
+.list-row[data-leaving="true"],
+.acc-row[data-leaving="true"] {
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  padding: 0;
+  /* The whole row goes, not just its box: `background-color` and `box-shadow`
+     are here because these rows carry a hover wash and the warn edge marker, and
+     a leaving row that kept either would read as still being live. `padding`
+     rather than `padding-block` because the warn marker shifts `padding-left`. */
+  transition:
+    max-height var(--dur-exit) var(--ease-in-out),
+    opacity var(--dur-exit) var(--ease-in-out),
+    padding var(--dur-exit) var(--ease-in-out),
+    background-color var(--dur-exit) var(--ease-in-out),
+    box-shadow var(--dur-exit) var(--ease-in-out);
+}
+/* Arrival: the row is already at its final place in the list (adds append), so
+   it only has to stop being "suddenly there" — a shallow rise, no layout. */
+.list-row[data-arriving="true"],
+.acc-row[data-arriving="true"] {
+  animation: rise-in var(--dur) var(--ease) both;
+}
 .lr-note {
   margin-top: 8px;
   font-size: var(--fs-sm);
@@ -1613,6 +1643,10 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
+  /* The strip takes this text's place and the strip already rises in; when the
+     undo window closes the text used to be simply back with no beat at the
+     other end. Same shallow rise, so the handover reads as one swap. */
+  animation: undo-in var(--dur) var(--ease);
 }
 .sb-footer .spacer {
   flex: 1;
