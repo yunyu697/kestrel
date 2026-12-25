@@ -342,6 +342,11 @@ export default function Launcher() {
   const [toast, setToast] = useState<string | null>(null);
   const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
+  // Counts messages, not milliseconds: the toast node is keyed by it so a second
+  // message *remounts* and replays `toast-in`. Reusing the node only swapped the
+  // text — the pill sat fully opaque through the change, so a quick second
+  // confirmation read as "nothing happened, the first one is still up".
+  const [toastSeq, setToastSeq] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quick, setQuick] = useState(false);
   const [qsDirs, setQsDirs] = useState<string[]>([]);
@@ -432,6 +437,7 @@ export default function Launcher() {
     setToastOut(false);
     setToast(msg);
     setToastKind(kind);
+    setToastSeq((n) => n + 1);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
       toastTimer.current = window.setTimeout(() => setToast(null), TOAST_EXIT_MS);
@@ -2732,7 +2738,7 @@ export default function Launcher() {
       )}
 
       {toast && (
-        <div className="toast" data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={13} />
           <span className="msg">{toast}</span>
         </div>

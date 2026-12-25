@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.14.0",
+    date: "2026-12-25",
+    title: {
+      zh: "提示条按自己的节奏走完，设置页左栏的当前页会走过去",
+      en: "Toasts finish their own exit, and the settings rail now shows where the current page sits",
+      ja: "通知は自分のテンポで退場し、設定の左列は現在のページの位置を示します",
+      es: "Los avisos terminan su propia salida, y la columna de ajustes muestra dónde está la página actual",
+      "zh-TW": "提示條按自己的節奏走完，設定頁左欄的當前頁會走過去",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "提示条的退场改用缓入缓出，不再一闪就没",
+          en: "Toast dismissal now eases in and out instead of vanishing in a single frame",
+          ja: "通知の退場はイーズインアウトになり、一瞬で消えなくなりました",
+          es: "La salida de los avisos ahora acelera y frena en lugar de desaparecer en un fotograma",
+          "zh-TW": "提示條的退場改用緩入緩出，不再一閃就沒",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "连续两条提示，第二条也会重新淡入",
+          en: "A second notice in a row now fades in again instead of swapping text in place",
+          ja: "続けて出る二件目の通知も、その場で文字が変わるのではなく再びフェードインします",
+          es: "Un segundo aviso seguido vuelve a aparecer con fundido en lugar de cambiar el texto en el sitio",
+          "zh-TW": "連續兩條提示，第二條也會重新淡入",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页左栏多了一条会走动的当前页竖条，切页时滑过去",
+          en: "The settings rail marks the current page with a bar that travels when the page changes",
+          ja: "設定の左列に、ページを切り替えると移動する現在位置のバーが付きました",
+          es: "La columna de ajustes marca la página actual con una barra que se desplaza al cambiar de página",
+          "zh-TW": "設定頁左欄多了一條會走動的當前頁豎條，切頁時滑過去",
+        },
+      },
+    ],
+  },
+  {
     version: "1.13.0",
     date: "2026-12-25",
     title: {

@@ -289,7 +289,33 @@ body.win-settings {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* The mark is placed from the active row's own box, so the rail has to be its
+     offset parent. Being a child of this scroller is what makes the bar scroll
+     along with the rows instead of floating over them. */
+  position: relative;
 }
+/* Where the current page sits. The active row carries a tint (a 120 ms crossfade
+   between neighbours), which answers *which* page but says nothing about where
+   in a 14-row, 4-group rail that page is. This bar is that answer, and it
+   travels on one beat with the tint instead of lighting a second row. */
+.sb-mark {
+  position: absolute;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    top var(--dur-fast) var(--ease),
+    height var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+.sb-side[data-mark="true"] .sb-mark {
+  opacity: 1;
+}
+/* The bar is decoration, so it must not answer the pointer: rows keep their own
+   hover and focus rings on top of it. */
 /* The rail is exactly as tall as its own contents at the ant canvas (568 px of
    rows in a 568 px rail), so every smaller work area scrolls it while the
    overlay scrollbar stays invisible until you drag it — a row sliced at the
@@ -1611,9 +1637,12 @@ textarea.input {
 }
 /* Same dismissal rule as the launcher's toast: `data-out` first, node removed
    --dur-fast later. Leaving is shorter than arriving so a re-fired toast never
-   looks like it is still closing. */
+   looks like it is still closing.
+   `--ease-in-out`, not `--ease`: the arrival curve's first frame covers most of
+   the distance, so a 120 ms exit under it reads as an instant disappearance
+   (measured 1.13.0 in the launcher: 1 → 0.38 → 0.14 → 0.05 → gone). */
 .toast[data-out="true"] {
-  animation: toast-out var(--dur-fast) var(--ease) both;
+  animation: toast-out var(--dur-fast) var(--ease-in-out) both;
 }
 @keyframes toast-out {
   to { opacity: 0; transform: translate(-50%, 4px); }

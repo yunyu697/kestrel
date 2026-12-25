@@ -164,6 +164,7 @@ export default function Settings() {
   const [toast, setToast] = useState<string | null>(null);
   const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
+  const [toastSeq, setToastSeq] = useState(0);
   // Editors live at this level so a page switch cannot eat what was typed.
   const [cmdEdit, setCmdEdit] = useState<EditSession<CustomCommand>>(null);
   const [webEdit, setWebEdit] = useState<EditSession<WebEngine>>(null);
@@ -173,6 +174,10 @@ export default function Settings() {
   const toastExit = useRef<number | null>(null);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
+  const markRef = useRef<HTMLSpanElement | null>(null);
+  // The bar is placed from a measurement, so it must stay invisible until the
+  // first one lands instead of flashing at the rail's top edge.
+  const [markReady, setMarkReady] = useState(false);
   const contentRef = useRef<HTMLElement | null>(null);
   // Which end of the rail has rows beyond it. The rail is exactly as tall as
   // its 14 rows at the ant canvas (568 px both), so any smaller work area —
@@ -201,6 +206,35 @@ export default function Settings() {
       el.click();
     }
   };
+  // The rail's position cue. The tint on the active row answers "which page" but
+  // not "where in the rail", and with four groups over 14 rows the reader loses
+  // that as soon as the rail scrolls. The bar is a child of the scroller and
+  // absolutely positioned from the active row's own box, so (a) it scrolls with
+  // the content, (b) it never takes part in layout, and (c) switching pages
+  // moves it instead of lighting up a second row. `offsetTop` is read after the
+  // rail becomes the offset parent (`.sb-side { position: relative }`).
+  useEffect(() => {
+    const rail = navRef.current;
+    const mark = markRef.current;
+    if (!rail || !mark) return;
+    const place = () => {
+      const el = rail.querySelector<HTMLButtonElement>('.sb-nav-item[data-active="true"]');
+      if (!el) {
+        rail.dataset.mark = "false";
+        return;
+      }
+      mark.style.top = `${el.offsetTop}px`;
+      mark.style.height = `${el.offsetHeight}px`;
+      rail.dataset.mark = "true";
+      setMarkReady(true);
+    };
+    place();
+    // Row height and the rail's own padding are per-style, so a style switch has
+    // to re-measure rather than keep the previous box.
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [active, settings?.style]);
+
   // Keep the active row inside the rail. Switching pages moves the selection,
   // and at 660×468 the 12 rows still overflow: the browser scrolled just enough
   // to reveal the row and left the previous group heading sliced at the top
@@ -526,6 +560,11 @@ export default function Settings() {
     setToastOut(false);
     setToast(msg);
     setToastKind(kind);
+    // Keyed by message count so a second message remounts and replays
+    // `toast-in`: reusing the node only replaced the text, and the pill stayed
+    // fully opaque through the swap (`cur === msg` alone cannot catch
+    // 「已保存」twice in a row either).
+    setToastSeq((n) => n + 1);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
       toastExit.current = window.setTimeout(
@@ -723,7 +762,12 @@ export default function Settings() {
           onKeyDown={onNavKeyDown}
           data-edge-top={railEdge.top || undefined}
           data-edge-bottom={railEdge.bottom || undefined}
+          data-mark={markReady ? "true" : undefined}
         >
+          {/* Where the current page sits in the rail. The active row's tint says
+              *which* page it is; this 3 px bar is the only thing that says where
+              it is, and it travels rather than blinking on two rows at once. */}
+          <span className="sb-mark" ref={markRef} aria-hidden="true" />
           {NAV.map((g) => (
             <div key={g.group} className="nav-group">
               <div className="nav-group-label" aria-hidden="true">{t(g.group)}</div>
@@ -873,7 +917,7 @@ export default function Settings() {
       </div>
 
       {toast && (
-        <div className="toast" data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={14} />
           <span className="msg">{toast}</span>
         </div>

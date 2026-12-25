@@ -1577,9 +1577,13 @@
 
 /* Dismissal is a dismissal, not a disappearance. `data-out` is set first and
    the node is removed exactly --dur-fast later, so the toast leaves the way it
-   arrived instead of blinking off at the end of its 1.6 s hold. */
+   arrived instead of blinking off at the end of its 1.6 s hold.
+   The curve is `--ease-in-out`, not `--ease`: `--ease` is the *arrival* shape
+   (0.16, 1, 0.3, 1) whose first frame already covers most of the distance, and
+   measured on 1.13.0 the 120 ms exit went opacity 1 → 0.38 → 0.14 → 0.05 — the
+   pill vanished in one frame and the rest of the animation was invisible. */
 .toast[data-out="true"] {
-  animation: toast-out var(--dur-fast) var(--ease) both;
+  animation: toast-out var(--dur-fast) var(--ease-in-out) both;
 }
 @keyframes toast-out {
   to {

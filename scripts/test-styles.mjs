@@ -462,7 +462,9 @@ for (const [tok, px] of Object.entries(RISE)) {
   assert.equal(got, String(px), `theme.css 的 ${tok} 不是 ${px}px（读到 ${got}）`);
 }
 // Entrances only: an exit is a fade with a small nudge, not an arrival, so
-// `toast-out` keeps its own 4 px push and is deliberately out of this scan.
+// `toast-out` keeps its own 4 px push and is out of *this* scan. Out of this
+// scan is not out of every scan — its curve is asserted on its own further down
+// (1.13.0: the arrival curve was driving the exit and the pill blinked off).
 let entranceFrames = 0;
 for (const [p, css] of [
   ["../src/shared/theme.css", themeCss],
@@ -823,6 +825,80 @@ for (const [kind, token] of [
   );
 }
 
+// ---- the toast leaves the way it arrived, and a second one arrives again ----
+// 1.13.0 measured the exit under `--ease` — the *arrival* shape — and a 120 ms
+// fade went opacity 1 → 0.38 → 0.14 → 0.05 before the node was dropped: 62% of
+// the distance in the first frame, so the pill read as blinking off. The old
+// scan below claimed an exit "is not an arrival" and then let the arrival curve
+// drive it anyway; the curve is now asserted, not exempted.
+for (const [p, label] of [
+  ["../src/launcher/launcher.css", "启动器"],
+  ["../src/settings/settings.css", "设置页"],
+]) {
+  const css = read(p);
+  assert.ok(
+    /\.toast\[data-out="true"\]\s*\{[^}]*animation:\s*toast-out\s+var\(--dur-fast\)\s+var\(--ease-in-out\)/.test(
+      css,
+    ),
+    `${label}的 toast 退场没用 --ease-in-out：120ms 里首帧就走完大半，读作瞬间消失`,
+  );
+}
+// A second message used to reuse the toast node, so `toast-in` never replayed and
+// the swap was invisible (`{second:{clicked:true}}` in the 1.13.0 probe). The
+// sequence number is the remount key, so the entrance runs again per message.
+for (const [p, label] of [
+  ["../src/launcher/Launcher.tsx", "启动器"],
+  ["../src/settings/Settings.tsx", "设置页"],
+]) {
+  const src = read(p);
+  assert.ok(
+    /className="toast"\s+key=\{toastSeq\}/.test(src),
+    `${label}的 toast 没按 toastSeq 重挂：连续两条提示里第二条没有入场`,
+  );
+  assert.ok(
+    /setToastSeq\(\(n\) => n \+ 1\)/.test(src),
+    `${label}没有推进 toastSeq：key 是常量，重挂永远不会发生`,
+  );
+}
+
+// ---- the settings rail says where the current page sits ----
+// The tint on the active row answers "which page" but not "where": 14 rows in 4
+// groups, and the answer is gone as soon as the rail scrolls. The bar is a child
+// of the scroller and placed from the row's own box, so it scrolls with the
+// content and never takes part in layout.
+const settingsPageCss = read("../src/settings/settings.css");
+assert.ok(
+  /\.sb-side\s*\{[^}]*position:\s*relative/.test(settingsPageCss),
+  ".sb-side 不是 relative：走动指示块会以整页为参照，滚一下就跑到别处",
+);
+const markCss = settingsPageCss.match(/\.sb-mark\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(markCss, "settings.css 缺 .sb-mark：左栏的当前页只有染色，没有位置");
+assert.ok(/position:\s*absolute/.test(markCss), ".sb-mark 参与了布局：它会把每一行往下挤");
+assert.ok(/width:\s*3px/.test(markCss), ".sb-mark 不是 3px：比左侧边框还细，读作像素误差");
+assert.ok(/background:\s*var\(--accent\)/.test(markCss), ".sb-mark 没用强调色：与容器底色分不开");
+assert.ok(/pointer-events:\s*none/.test(markCss), ".sb-mark 会截获指针：行首一段点不动");
+assert.ok(
+  /transition:\s*top\s+var\(--dur-fast\)\s+var\(--ease\)/.test(markCss),
+  ".sb-mark 位移没走节拍：切页时它会瞬跳，与染色换页不同步",
+);
+assert.ok(
+  /\.sb-side\[data-mark="true"\]\s+\.sb-mark\s*\{\s*opacity:\s*1/.test(settingsPageCss),
+  ".sb-mark 没有随 data-mark 显形：首帧测量完成前它会贴在栏顶闪一下",
+);
+assert.ok(
+  /mark\.style\.top = `\$\{el\.offsetTop\}px`/.test(settingsPageTsx) &&
+    /mark\.style\.height = `\$\{el\.offsetHeight\}px`/.test(settingsPageTsx),
+  "指示块的位置不是从选中行自身盒子量的：行高一变（四皮肤不同）就错位",
+);
+assert.ok(
+  /rail\.dataset\.mark = "false"/.test(settingsPageTsx),
+  "没有选中行时没把 data-mark 关掉：会画出一条指向不存在的当前页的竖条",
+);
+assert.ok(
+  /querySelector<HTMLButtonElement>\('\.sb-nav-item\[data-active="true"\]'\)/.test(settingsPageTsx),
+  "指示块找的不是 data-active 的导航行：它跟的可能是一个没被点亮的项",
+);
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
@@ -835,5 +911,7 @@ console.log(
     `一次性反馈单通道三档（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}ms，各带符号）；` +
     `行退场走 --dur-exit 塌陷+淡出（剪贴板/窗口面板，churn 不参与）；` +
     `吸顶边界 1px 淡入（滚动时出现）；` +
-    `设置页切页滚动恢复与入场同节拍`,
+    `设置页切页滚动恢复与入场同节拍；` +
+    `toast 退场走 --ease-in-out、每条按 toastSeq 重挂（第二条也有入场）；` +
+    `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）`,
 );
