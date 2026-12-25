@@ -27,6 +27,8 @@
 
 判据反证（两处都在副本上做，避免 `git checkout` 连带回滚同文件其他改动）：摘掉 `.preview .meta` 一处 `key` → `[value-no-beat] 第 3047 行的「meta」没以值作 key`、exit 1；把 `.qs-head-text` 的 `animation: swap-in` 删掉 → `[value-no-beat] .qs-head-text 没有声明 animation: swap-in`、exit 1，写回即绿。
 
+发版产物是 build 967（源码复原后重出，与 966 行为一致）：预览换选中 2 → 0.713（19.2）→ 0.245（37.3）→ 0.087（55.2）→ 0（125.8），底栏新值帧 123.6 ms 落屏、2 → 0.722（140）→ 0（244）；门禁 19 项全绿 106.3 s（本机缓存命中，rust-test 54.4 s）。
+
 坑台账：本批入库 **DT-2293**（「同位置换值」在 React 里是节点复用，CSS 写了 `animation` 也不会重播；判据必须盯 `key=`，且 key 要落在换值那一层）、**DT-2294**（`git checkout -- <path>` 从索引覆盖工作区，会把同文件所有未提交改动一起回滚——反证只在 `Copy-Item` 副本上做）。
 
 ## 批 T · 1.23.0 层与条的退场（4 项改 + 1 类判据）
