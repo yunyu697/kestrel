@@ -1251,11 +1251,14 @@
   flex-direction: column;
   overflow: hidden;
   /* Ctrl+1/2/3 swap one panel for another by mounting a different one, so the
-     mount itself is the moment to acknowledge: the new panel arrives in 120 ms
-     instead of the whole block of rows appearing between two frames. No fill
-     mode — once the animation is over the panel must not keep a composited
-     layer, or a long clipboard list pays for it on every scroll. */
-  animation: layer-in var(--dur-fast) var(--ease);
+     mount itself is the moment to acknowledge: the new panel arrives on the
+     `--dur` beat — the token's own definition of "a layer arriving" — instead of
+     the whole block of rows appearing between two frames. Rows inside it then
+     settle within a quarter of a beat more (see the stagger in Launcher.tsx), so
+     a panel is never still arriving after 240 ms. No fill mode — once the
+     animation is over the panel must not keep a composited layer, or a long
+     clipboard list pays for it on every scroll. */
+  animation: layer-in var(--dur) var(--ease);
 }
 
 .panel-head {

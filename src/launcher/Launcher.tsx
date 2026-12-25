@@ -2684,7 +2684,12 @@ function Row(props: {
       data-selected={selected}
       data-anim={idx < 40}
       className={className ? `row ${className}` : "row"}
-      style={{ animationDelay: `${Math.min(idx * 7, 160)}ms` }}
+      // The stagger is a flavour of the layer's arrival, not a second, slower
+      // arrival of its own: 4 ms per row with a 48 ms cap keeps the last visible
+      // row inside `--dur` (190 ms) plus a quarter of a beat, instead of the
+      // 7 ms/160 ms spread that used to run to 350 ms — half again the layer's
+      // own beat, which is why a long list looked like it was still loading.
+      style={{ animationDelay: `${Math.min(idx * 4, 48)}ms` }}
       onMouseMove={onHover}
       onClick={() => {
         onHover();

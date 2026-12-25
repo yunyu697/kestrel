@@ -46,15 +46,22 @@
   /* Control geometry, per interface style — one source for every button,
      input and select in both windows, so a control cannot be 8px here and
      6px there. Values come from each system's own control metrics:
-       Apple HIG (macOS) — regular control 28pt, small 22pt, control corner 6pt
+       Apple HIG (macOS) — regular control 28pt, small 22pt, control corner 6pt;
+                           the small control is held at 24 (see below)
        Fluent 2 (WinUI)  — control 32px, compact 24px, corner 4px
        Material 3        — button 40dp, small 32dp, button corner full (20/16dp);
                            text fields keep the 4dp outlined-field corner
        Ant Design        — controlHeight 32 / controlHeightSM 24, borderRadius 6
      The per-style blocks below override them; the :root values are the Apple
-     set because Apple is the default style. */
+     set because Apple is the default style.
+     Why Apple's small control is 24 and not HIG's 22: WCAG 2.2 SC 2.5.8 asks for
+     a 24×24 CSS px target, and the small control is used where targets sit edge
+     to edge — `.btn[data-size="sm"]` in a toolbar row, `.seg button` inside the
+     segmented track — so the "spacing" exception cannot be claimed for them.
+     22 px was the only value in the set below that failed; two pixels is cheaper
+     than a hit target a shaky pointer misses. */
   --ctl-h: 28px;
-  --ctl-h-sm: 22px;
+  --ctl-h-sm: 24px;
   --btn-r: 6px;
   --btn-r-sm: 6px;
   --field-r: 6px;
@@ -141,7 +148,7 @@
    able to change the height of a button on only one of its screens. */
 [data-style="apple"] {
   --ctl-h: 28px;
-  --ctl-h-sm: 22px;
+  --ctl-h-sm: 24px;
   --btn-r: 6px;
   --btn-r-sm: 6px;
   --field-r: 6px;
@@ -351,10 +358,14 @@ kbd {
    the one before it). Only the incoming layer is animated — both surfaces are
    transparent onto the same window canvas, so keeping the outgoing layer on
    stage for a true cross-fade would show two sets of text sliding through each
-   other for 120 ms. It arrives, the old one is simply gone.
-   Opacity plus a 4 px rise, nothing else: no per-row stagger (a 60-row list
-   would still be arriving half a second in) and no scale (text would shimmer
-   while it resizes). */
+   other for the whole beat. It arrives, the old one is simply gone.
+   The beat is `--dur`, which is what that token means ("a layer or a row
+   arriving") — this keyframe used to be played at `--dur-fast`, so the layer
+   declared itself done in 120 ms while its own rows were still settling at 350.
+   Opacity plus a 4 px rise, nothing else: no scale (text would shimmer while it
+   resizes). Rows may add a stagger, but it is capped at 48 ms (4 ms per row) so
+   the layer and everything in it finishes within `--dur` + a quarter beat;
+   `scripts/test-styles.mjs` holds both halves of that line. */
 @keyframes layer-in {
   from {
     opacity: 0;

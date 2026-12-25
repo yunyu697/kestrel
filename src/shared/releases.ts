@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.9.0",
+    date: "2026-12-25",
+    title: {
+      zh: "面板与设置页走同一个节拍，小控件热区过 24px",
+      en: "Panels and settings pages now share one beat, and small controls clear 24 px",
+      ja: "パネルと設定ページが同じテンポになり、小さいコントロールの当たり判定が 24px を超えました",
+      es: "Los paneles y las páginas de ajustes comparten un mismo pulso, y los controles pequeños superan los 24 px",
+      "zh-TW": "面板與設定頁走同一個節拍，小控制項熱區過 24px",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "面板与设置页的进场统一走 190ms 的节拍，行内错峰最多再晚 48ms：长列表不再看着像还在加载",
+          en: "Panel and settings-page arrivals now ride the 190 ms beat, with rows staggering at most 48 ms behind: a long list no longer looks like it is still loading",
+          ja: "パネルと設定ページの到着は 190ms のテンポに統一し、行のずれは最大 48ms まで。長いリストが読み込み中のようには見えなくなりました",
+          es: "La entrada de paneles y páginas de ajustes usa ahora el pulso de 190 ms, con las filas desfasadas como mucho 48 ms: una lista larga ya no parece seguir cargando",
+          "zh-TW": "面板與設定頁的進場統一走 190ms 的節拍，行內錯峰最多再晚 48ms：長列表不再看著像還在載入",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "小号按钮与分段控件的可点高度从 22px 提到 24px，四个皮肤都过 WCAG 2.5.8 的最小目标",
+          en: "Small buttons and segmented controls are now 24 px tall instead of 22, so all four styles meet WCAG 2.5.8's minimum target",
+          ja: "小さいボタンとセグメントコントロールの高さを 22px から 24px に上げ、4 つのスタイルすべてが WCAG 2.5.8 の最小ターゲットを満たします",
+          es: "Los botones pequeños y los controles segmentados pasan de 22 a 24 px de alto, así los cuatro estilos cumplen el objetivo mínimo de WCAG 2.5.8",
+          "zh-TW": "小號按鈕與分段控制項的可點高度從 22px 提到 24px，四個面板都過 WCAG 2.5.8 的最小目標",
+        },
+      },
+    ],
+  },
+  {
     version: "1.8.0",
     date: "2026-12-25",
     title: {

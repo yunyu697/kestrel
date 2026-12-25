@@ -1819,6 +1819,81 @@ mod tests {
         }
     }
 
+    /// The shelf K-169 sits on: how much of a high-frequency word's cost is
+    /// reachable *only* through the path.
+    ///
+    /// A scheme that answered the first screen from name matches and deferred
+    /// path-only rows could never save more than the path half of the pass, so
+    /// this measures that ceiling on the real index instead of arguing about it:
+    /// the same scorer with `match_path` on and off, plus how many of the top 60
+    /// slots are path-only. Those slots are the reason the naive version cannot
+    /// ship — deferring rows the user does see saves nothing, and the exact
+    /// version (skip the probe once a thread's heap worst beats the path-only
+    /// ceiling) moved the footer count between two runs of the same `doc` query,
+    /// 109,410 ↔ 113,359, because the ceiling is per-thread. See K-183.
+    #[test]
+    #[ignore]
+    fn bench_path_only_ceiling() {
+        use std::time::Instant;
+        let file = std::env::var("KESTREL_INDEX").unwrap_or_else(|_| {
+            let appdata = std::env::var("APPDATA").expect("APPDATA");
+            format!("{appdata}\\com.kestrel.launcher\\index.bin")
+        });
+        let index = crate::index::Index::new();
+        if crate::index::load(&index, Path::new(&file)).is_none() {
+            eprintln!("no index at {file}");
+            return;
+        }
+        let store = index.store.read();
+        let entries = &store.entries;
+        let arena = crate::index::PathArena::build(entries, 0);
+        eprintln!("entries = {} / arena {} dirs", entries.len(), arena.dir_count());
+
+        for term in ["doc", "user", "chrome", "readme"] {
+            let q = parse(term);
+            let usage = HashMap::new();
+            let both = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let names_only = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: false,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+
+            // Warm both so the comparison is not a page-fault contest.
+            let _ = search_entries_with_arena(entries, &both, 60, None, Some(&arena));
+            let _ = search_entries_with_arena(entries, &names_only, 60, None, Some(&arena));
+
+            let t = Instant::now();
+            let (hits, total, _) = search_entries_with_arena(entries, &both, 60, None, Some(&arena));
+            let full = t.elapsed();
+
+            let t = Instant::now();
+            let _ = search_entries_with_arena(entries, &names_only, 60, None, Some(&arena));
+            let names = t.elapsed();
+
+            let ceiling = (full.as_secs_f64() - names.as_secs_f64()) / full.as_secs_f64() * 100.0;
+            // Slots that exist only because the row's folder matched.
+            let path_only = hits
+                .iter()
+                .filter(|h| !h.title.to_lowercase().contains(term))
+                .count();
+            eprintln!(
+                "{:<7} full={:>9.2?}({}) namesOnly={:>9.2?} ceiling={:>5.1}% pathOnlyTop60={}",
+                term, full, total, names, ceiling, path_only
+            );
+        }
+    }
+
     /// Same index, same queries, only the pool size changes: 1 / 2 / 4 / all
     /// cores. This is the missing half of the 3–4× gap between the in-process
     /// bench and the real window (116 ns/entry in the window, 30–52 here).

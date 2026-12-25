@@ -288,6 +288,27 @@ for (const ease of ["--ease", "--ease-soft", "--ease-in-out"]) {
   );
 }
 
+// ---- hit targets: no style may ship a small control under 24 px ----
+// WCAG 2.2 SC 2.5.8 wants a 24×24 CSS px target, and `--ctl-h-sm` is consumed
+// exactly where targets sit edge to edge (`.btn[data-size="sm"]` in a toolbar,
+// `.seg button` in the segmented track), so the "spacing" exception cannot be
+// claimed. Apple's HIG says 22; 22 was the only value in the set that failed, and
+// two pixels is cheaper than a target a shaky pointer misses. The floor is the
+// assertion, not the number, so a future skin can be roomier but never tighter.
+const styleBlocks = { ":root": themeCss.match(/:root\s*\{([\s\S]*?)\n\}/)?.[1] ?? "" };
+for (const m of themeCss.matchAll(/\[data-style="(\w+)"\]\s*\{([\s\S]*?)\n\}/g)) {
+  styleBlocks[m[1]] = m[2];
+}
+for (const [name, block] of Object.entries(styleBlocks)) {
+  const sm = block.match(/--ctl-h-sm:\s*(\d+)px/)?.[1];
+  if (!sm) continue;
+  assert.ok(
+    Number(sm) >= 24,
+    `${name} 的 --ctl-h-sm=${sm}px 低于 24px：WCAG 2.5.8 的最小目标，且这些控件彼此紧贴`,
+  );
+}
+assert.ok(Object.keys(styleBlocks).length >= 5, "没读到全部皮肤块，--ctl-h-sm 的门禁形同虚设");
+
 // A literal time inside this block is the one correct place for one: the clamp
 // itself. Everything else has to name a token.
 const stripMotionOverride = (css) =>
@@ -352,8 +373,13 @@ assert.ok(layerBlock, "theme.css 缺 @keyframes layer-in：面板与设置页的
 const layerProps = [...layerBlock.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
 assert.ok(
   layerProps.every((p) => p === "opacity" || p === "transform"),
-  `layer-in 动了合成器搬不动的属性（${[...new Set(layerProps)].join(" / ")}）：120ms 的进场会掉帧`,
+  `layer-in 动了合成器搬不动的属性（${[...new Set(layerProps)].join(" / ")}）：进场会掉帧`,
 );
+// One beat for a layer arriving, and it is the token's own: `--dur` is defined
+// as "a layer or a row arriving". Standing on `--dur-fast` (120 ms) made the
+// layer declare itself finished while the rows inside it were still landing at
+// 350 ms — two tempos for one switch, which is exactly what the token set exists
+// to prevent.
 for (const [p, sel] of [
   ["../src/launcher/launcher.css", ".panel"],
   ["../src/settings/settings.css", ".sb-pane"],
@@ -361,14 +387,22 @@ for (const [p, sel] of [
   const esc = sel.replace(".", "\\.");
   assert.ok(
     new RegExp(
-      `${esc}\\s*\\{[^}]*animation:\\s*layer-in\\s+var\\(--dur-fast\\)\\s+var\\(--ease\\)`,
+      `${esc}\\s*\\{[^}]*animation:\\s*layer-in\\s+var\\(--dur\\)\\s+var\\(--ease\\)`,
     ).test(read(p)),
-    `${p} 的 ${sel} 没挂 layer-in var(--dur-fast) var(--ease)：切换退回硬切`,
+    `${p} 的 ${sel} 没挂 layer-in var(--dur) var(--ease)：层与行会各走各的节拍`,
   );
 }
 assert.ok(
   /className="sb-pane"\s+key=\{active\}/.test(read("../src/settings/Settings.tsx")),
   "Settings.tsx 的 .sb-pane 少了 key={active}：React 复用同一个盒子，进场动画永远不触发",
+);
+// The row stagger is a flavour of that same arrival, so it may only push the last
+// row a quarter of a beat past the layer: 4 ms per row, capped at 48 ms. The old
+// 7 ms/160 ms spread ran the tail to 350 ms — nearly twice the layer's beat, which
+// is why a 40-row list read as still loading after the panel had "arrived".
+assert.ok(
+  /animationDelay:\s*`\$\{Math\.min\(idx \* 4, 48\)\}ms`/.test(read("../src/launcher/Launcher.tsx")),
+  "Launcher.tsx 的行内错峰不再是 Math.min(idx * 4, 48)：行的到达会拖到层的节拍之外",
 );
 
 // Press acknowledgement, family by family. A control that only changes colour
