@@ -56,10 +56,13 @@ export function layerMs(): number {
 /**
  * A walk that has to be watched deliberately. `--dur-slow` exists for exactly
  * this and had no user until now: 120 ms is the right beat for stepping one row,
- * and the wrong one for crossing a whole list. Measured on the 1.19.0 build,
- * End on a 1,240-row list put the port through 2,182 px in 118 ms — 18 px per
- * frame, which is not a walk but a strobe. The band is per viewport, not a fixed
- * pixel budget, because "far" means "more than what is on screen".
+ * and the wrong one for crossing a whole list. Measured on the 1.19.0 build, End
+ * in the 237-row app browser moved the port 8,331 px in nine writes over 128 ms,
+ * with one frame carrying 4,586 px — that is a strobe, not a walk. On 1.20.0 the
+ * same key takes 19 writes over 284 ms and the worst frame carries 1,930 px. The
+ * first frames still move fast: `--ease-soft` is front-loaded, so a long walk
+ * leaves the gate in a hurry and lands slowly. The band is per viewport, not a
+ * fixed pixel budget, because "far" means "more than what is on screen".
  */
 export function slowMs(): number {
   return readMs("--dur-slow", FALLBACK_SLOW_MS);
