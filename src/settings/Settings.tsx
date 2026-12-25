@@ -8,7 +8,7 @@ import { LANGS, setLang, systemLang, t, useLang } from "../shared/i18n";
 import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
-import { beatMs, exitMs, glideTo } from "../shared/motion";
+import { beatMs, exitMs, layerMs, walkTo } from "../shared/motion";
 import { STYLES } from "../shared/styles";
 import {
   MONO_SCHEME_LIST,
@@ -269,7 +269,13 @@ export default function Settings() {
   // (the short page pulls 1391 down to its own 118), and that number gets saved
   // as "where the reader was". So every scroll records itself, continuously.
   const scrollMemo = useRef<Record<string, number>>({});
-  const scrollQuiet = useRef(false);
+  // Which quiet window is open, as a token rather than a flag. Paging twice
+  // inside one beat used to end the *first* window's timer while the second was
+  // still walking, and the frames in between were written back as "where the
+  // reader was" — a fast A→B→A then restored the offset the reader never chose.
+  // Only the token that opened the current window may close it.
+  const scrollQuiet = useRef(0);
+  const quietSeq = useRef(0);
   const draftPage = cmdEdit ? "commands" : webEdit ? "web" : null;
   const onContentScroll = () => {
     const el = contentRef.current;
@@ -281,19 +287,20 @@ export default function Settings() {
     if (!el) return;
     // The swap itself fires a scroll (the new, shorter page clamps the old
     // offset), which is not the reader moving — keep it out of the memo.
-    scrollQuiet.current = true;
+    const token = ++quietSeq.current;
+    scrollQuiet.current = token;
     // An open editor scrolled itself into view on mount (a child effect, so it
     // has already run); restoring a memo here would push it back off screen.
     // Where the reader left the page is the second half of the same gesture as
-    // the pane swapping in, so it travels on that beat rather than teleporting:
-    // measured on the 1.11.0 build, going back to 自定义命令 at 564 landed the
-    // page at 564 in one frame while `layer-in` was still fading in.
-    if (!draftPage || draftPage !== active) glideTo(el, scrollMemo.current[active] ?? 0);
+    // the pane swapping in, so it travels on that pane's own beat: on the fast
+    // pointer beat the offset landed 70 ms before the page finished fading in,
+    // which reads as the content sliding under a page that is still arriving.
+    if (!draftPage || draftPage !== active) walkTo(el, scrollMemo.current[active] ?? 0, layerMs());
     // The quiet window has to outlast the walk, or every intermediate frame of
     // it would be written back into the memo as "where the reader was".
     const id = window.setTimeout(() => {
-      scrollQuiet.current = false;
-    }, exitMs() + beatMs());
+      if (scrollQuiet.current === token) scrollQuiet.current = 0;
+    }, layerMs() + beatMs());
     return () => window.clearTimeout(id);
   }, [active, draftPage]);
 

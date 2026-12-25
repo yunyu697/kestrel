@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+// 节拍审计：回答「这个动效跑在哪一拍上，有没有人验证过」。
+//
+// 起因（1.20.0）：交互动画攒到第三年，问题不再是「有没有动画」，而是三件静态就能
+// 问清的事：
+//   死令牌 —— 令牌定义了没人用。`--dur-slow` 从 1.7.30 定义起就一直挂着「暂时没
+//            东西用」，于是「跨一屏的滚动也该慢一点」这件事永远没人想起。
+//   单节拍 —— 所有滚动共用 `--dur-fast`。一步一行是 120 ms，跨 2000 px 也是
+//            120 ms（实测 18 px/帧），那不叫滚动，叫频闪。
+//   只淡不位移 —— 整层面板的入场只改 opacity，两层同时淡入时（卡片 × 行）产品
+//            读数是乘积，内容「在但发虚」；有位移的入场才读得成「来了」。
+//
+// 这些都是读代码就能判的，所以进 gate；真实帧序列仍然要跑真机量具（.tmp 里的
+// beat.mjs / cold.mjs 之类），两者互补而不是互相替代。
+//
+// 用法：node scripts/audit-beats.mjs [--json]
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => readFileSync(resolve(root, p), 'utf8');
+const json = process.argv.includes('--json');
+
+const theme = read('src/shared/theme.css');
+const motion = read('src/shared/motion.ts');
+const settings = read('src/settings/Settings.tsx');
+const launcherCss = read('src/launcher/launcher.css');
+const settingsCss = read('src/settings/settings.css');
+const styles = read('src/settings/styles.css');
+
+const findings = [];
+const fail = (kind, where, msg) => findings.push({ kind, where, msg });
+
+// --- 1. 死令牌 -------------------------------------------------------------
+const declared = [...theme.matchAll(/^\s*(--(?:dur|ease|rise|slide)-[a-z0-9-]+)\s*:/gm)].map((m) => m[1]);
+const users = [theme, motion, launcherCss, settingsCss, styles, settings, read('src/launcher/Launcher.tsx')];
+for (const token of declared) {
+  // 定义那一行不算使用；`var(--x)` 与 TS 里的 readMs("--x") 都算。
+  const used = users.some((text) =>
+    new RegExp(`var\\(${token}[,)]`).test(text) || new RegExp(`["']${token}["']`).test(text),
+  );
+  if (!used) fail('dead-token', 'src/shared/theme.css', `${token} 定义了但没有任何使用者`);
+}
+
+// --- 2. 滚动节拍必须按距离分档 --------------------------------------------
+if (!/export function slowMs\(/.test(motion)) {
+  fail('single-beat', 'src/shared/motion.ts', '缺少 slowMs()，滚动只能跑一个节拍');
+}
+const glide = /export function glideTo\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
+if (!/slowMs\(\)/.test(glide) || !/beatMs\(\)/.test(glide)) {
+  fail('single-beat', 'src/shared/motion.ts', 'glideTo() 没有同时引用 slowMs() 与 beatMs()，距离分档丢了');
+}
+if (!/export function walkTo\(/.test(motion)) {
+  fail('single-beat', 'src/shared/motion.ts', '缺少 walkTo()，调用方无法指定与所在层同拍');
+}
+// 切页回位必须跑在层自己的节拍上，不是指针节拍上。
+const restore = /scrollMemo\.current\[active\] \?\? 0,\s*([A-Za-z]+)\(\)/.exec(settings);
+if (!restore) {
+  fail('single-beat', 'src/settings/Settings.tsx', '切页回位没有指名节拍');
+} else if (restore[1] !== 'layerMs') {
+  fail('single-beat', 'src/settings/Settings.tsx', `切页回位跑在 ${restore[1]}() 上，应与 layer-in 同拍（layerMs）`);
+}
+
+// --- 3. 整层入场必须有位移 -------------------------------------------------
+for (const [file, text, names] of [
+  ['src/shared/theme.css', theme, ['layer-in', 'spot-in', 'hint-in']],
+  ['src/launcher/launcher.css', launcherCss, ['mode-side-in', 'mode-back-in', 'preview-in', 'row-in']],
+]) {
+  for (const name of names) {
+    const block = new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`).exec(text)?.[1];
+    if (!block) {
+      fail('opacity-only', file, `找不到 @keyframes ${name}`);
+      continue;
+    }
+    if (!/transform\s*:/.test(block)) {
+      fail('opacity-only', file, `@keyframes ${name} 只有透明度，没有位移`);
+    }
+  }
+}
+
+// --- 4. 每一处「给状态让位」的动画都必须尊重 reduced motion ----------------
+// 直接读 still() 或把行走委托给读了它的 walkTo() 都算。
+for (const [file, text] of [
+  ['src/shared/motion.ts', motion],
+]) {
+  for (const fn of ['glideTo', 'walkTo', 'exitRow']) {
+    const body = new RegExp(`export function ${fn}\\([\\s\\S]*?\\n}`).exec(text)?.[0];
+    if (body && !/still\(\)/.test(body) && !/walkTo\(/.test(body)) {
+      fail('ignores-still', file, `${fn}() 没有读 still()，关掉动效后仍会自己动`);
+    }
+  }
+}
+
+if (json) {
+  console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
+} else if (findings.length === 0) {
+  console.log(`节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重。`);
+} else {
+  for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);
+  console.log(`\n节拍审计：${findings.length} 项不合格。`);
+}
+process.exit(findings.length === 0 ? 0 : 1);

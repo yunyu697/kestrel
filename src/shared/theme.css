@@ -19,8 +19,10 @@
                    tints overlapping for a frame.
        --dur-fast  hover and other pointer-level acknowledgements.
        --dur       the default: a layer or a row arriving.
-       --dur-slow  reserved for something that has to be watched deliberately;
-                   nothing uses it yet.
+       --dur-slow  a walk that has to be watched: crossing more than one screen
+                   of a list (End, a query that keeps the selection far down).
+                   One screen is a step and stays on --dur-fast; two thousand
+                   pixels at step speed is a strobe, not a walk.
        --dur-loop  one cycle of a loading indicator. One rhythm for every
                    spinner, pulsing dot and sweep, so the window never shows
                    two different heartbeats at once.

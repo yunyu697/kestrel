@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.20.0",
+    date: "2026-12-25",
+    title: {
+      zh: "一次只淡一层，跨屏才算远",
+      en: "One fade per arrival, and a real walk for a long jump",
+      ja: "フェードは一層だけ、長い移動はちゃんと歩く",
+      es: "Un solo desvanecido por llegada, y un recorrido de verdad para los saltos largos",
+      "zh-TW": "一次只淡一層，跨屏才算遠",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "第一屏只淡入一层：卡片已经在淡，行不再在卡片里再淡一次（实测同帧乘积 0.15 → 0.73）",
+          en: "The first screen fades in once: the card already ramps, so the rows no longer fade inside it (measured in the same frame: 0.15 → 0.73)",
+          ja: "最初の画面は一度だけフェードインします。カードが既に淡く入るので、行がその中でもう一度薄くなることはありません（同一フレームの実測 0.15 → 0.73）",
+          es: "La primera pantalla aparece una sola vez: la tarjeta ya hace el fundido, así que las filas no se desvanecen dentro de ella (medido en el mismo fotograma: 0,15 → 0,73)",
+          "zh-TW": "第一屏只淡入一層：卡片已經在淡，列不再在卡片裡再淡一次（實測同幀乘積 0.15 → 0.73）",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "滚动按距离分两拍：一步一行仍是 120 ms，跨过一屏（Home / End、跳到很远的行）改用 280 ms，不再一帧掠过两千像素",
+          en: "Scrolling has two beats by distance: one row still takes 120 ms, while a jump beyond a screen (Home / End, a row far down the list) takes 280 ms instead of crossing two thousand pixels in a strobe",
+          ja: "スクロールは距離で二段のテンポになりました。一行なら従来どおり 120 ミリ秒、一画面を超える移動（Home / End、遠い行への移動）は 280 ミリ秒で、二千ピクセルを一瞬で飛び越えません",
+          es: "El desplazamiento tiene dos tiempos según la distancia: una fila sigue tardando 120 ms, pero un salto de más de una pantalla (Home / End, una fila muy lejana) tarda 280 ms en lugar de cruzar dos mil píxeles de golpe",
+          "zh-TW": "捲動按距離分兩拍：一步一列仍是 120 ms，跨過一屏（Home / End、跳到很遠的列）改用 280 ms，不再一幀掠過兩千像素",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "设置页快速连切时，上一页的计时器不再提前结束「正在走位」的判定，回位途中不会被当成你停下的位置记住",
+          en: "Paging quickly in settings no longer lets the previous page's timer end the walk early, so a mid-restore position is no longer remembered as where you stopped",
+          ja: "設定画面で素早く切り替えても、前のページのタイマーが移動中の判定を早く終わらせなくなり、移動の途中が「止めた位置」として記憶されません",
+          es: "Cambiar de página rápido en los ajustes ya no deja que el temporizador de la página anterior termine el recorrido antes de tiempo, así que una posición a medio restaurar no se guarda como donde te detuviste",
+          "zh-TW": "設定頁快速連切時，上一頁的計時器不再提早結束「正在走位」的判定，回位途中不會被當成你停下的位置記住",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "节拍审计进门禁：定义了没人用的令牌、所有滚动共用一个节拍、整层入场只淡不位移，都会当场红",
+          en: "A beat audit now gates the build: a token nobody uses, one beat shared by every scroll, or a layer that only fades in without moving all turn it red",
+          ja: "テンポの監査がゲートに入りました。使われていないトークン、すべてのスクロールが同じテンポ、動きのないフェードだけの入場はその場で赤くなります",
+          es: "Una auditoría de tiempos ahora forma parte de la verificación: un token que nadie usa, un solo tiempo para todo el desplazamiento o una capa que solo aparece sin desplazarse la marcan en rojo",
+          "zh-TW": "節拍審計進門禁：定義了沒人用的權杖、所有捲動共用一個節拍、整層入場只淡不移位，都會當場紅",
+        },
+      },
+    ],
+  },
+  {
     version: "1.19.0",
     date: "2026-12-25",
     title: {

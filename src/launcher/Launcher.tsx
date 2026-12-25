@@ -286,7 +286,15 @@ export default function Launcher() {
   // need it ever mount — the first attempt at this measured `anim: 0` even on
   // the home screen. A ref mutated by the handlers that change the list is read
   // as-is by the commit that mounts the rows, with no timer and no extra render.
-  const arriveRef = useRef(true); // the list the launcher opens with does arrive
+  // Closed at start, on purpose: the launcher's first screen is already being
+  // faded in by the card itself (`.shell .card` ramps opacity + a 8 px rise on
+  // every show). Measured on the 1.19.0 build at the first mount, both ramps ran
+  // at once — at the frame the card reached 0.73 the first row was at 0.21, so
+  // the product read 0.15: text that is *there* but ghosted for the first
+  // third of a beat. One layer fades in; a second layer fading inside it is not
+  // a deeper arrival, it is a slower one. A real arrival (a different list) still
+  // opens the window through `enterMode` / the query handler below.
+  const arriveRef = useRef(false);
   const arriving = arriveRef.current;
   // Direction lives in a ref for the same reason `arriveRef` does: the commit
   // that mounts the new panel reads it, and a state write at this point has not

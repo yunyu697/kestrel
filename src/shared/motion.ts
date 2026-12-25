@@ -14,6 +14,8 @@
 
 const FALLBACK_FAST_MS = 120;
 const FALLBACK_EXIT_MS = 70;
+const FALLBACK_LAYER_MS = 190;
+const FALLBACK_SLOW_MS = 280;
 
 /**
  * A duration token, in ms. The unit matters: the computed value of a custom
@@ -39,6 +41,28 @@ export function beatMs(): number {
 /** An element giving up its state — a row leaving the list. */
 export function exitMs(): number {
   return readMs("--dur-exit", FALLBACK_EXIT_MS);
+}
+
+/**
+ * A whole layer arriving — a panel, a settings page. Anything that has to land
+ * on the same beat as the layer it lives in reads this instead of `beatMs()`:
+ * a restore that finishes a third of a beat early reads as the content sliding
+ * under a page that is still fading in.
+ */
+export function layerMs(): number {
+  return readMs("--dur", FALLBACK_LAYER_MS);
+}
+
+/**
+ * A walk that has to be watched deliberately. `--dur-slow` exists for exactly
+ * this and had no user until now: 120 ms is the right beat for stepping one row,
+ * and the wrong one for crossing a whole list. Measured on the 1.19.0 build,
+ * End on a 1,240-row list put the port through 2,182 px in 118 ms — 18 px per
+ * frame, which is not a walk but a strobe. The band is per viewport, not a fixed
+ * pixel budget, because "far" means "more than what is on screen".
+ */
+export function slowMs(): number {
+  return readMs("--dur-slow", FALLBACK_SLOW_MS);
 }
 
 /** Tokens are cubic-bezier(); solve x → t, then read y. */
@@ -85,6 +109,22 @@ let frame = 0;
  * leave the list drifting after the keys stop, so the newest destination wins.
  */
 export function glideTo(port: HTMLElement, target: number): void {
+  const limit = Math.max(0, port.scrollHeight - port.clientHeight);
+  const to = Math.max(0, Math.min(limit, target));
+  // One row is a step; more than a screen is travel. Both get a walk, on
+  // different beats — see `slowMs`. Anything shorter than half a pixel is not a
+  // walk at all.
+  const far = Math.abs(to - port.scrollTop) > port.clientHeight;
+  walkTo(port, to, far ? slowMs() : beatMs());
+}
+
+/**
+ * Walk `port` to an already-clamped `target` over exactly `ms`, replacing any
+ * walk in flight. The caller picks the beat when it knows which one belongs to
+ * the gesture — a page restore travels on the layer's beat, not on the
+ * pointer-level one.
+ */
+export function walkTo(port: HTMLElement, target: number, ms: number): void {
   if (frame) {
     cancelAnimationFrame(frame);
     frame = 0;
@@ -98,7 +138,6 @@ export function glideTo(port: HTMLElement, target: number): void {
     port.scrollTop = to;
     return;
   }
-  const ms = beatMs();
   const ease = easing();
   const start = performance.now();
   const step = (now: number) => {

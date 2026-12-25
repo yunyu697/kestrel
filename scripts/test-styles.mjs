@@ -422,8 +422,8 @@ assert.ok(
 {
   const tsx = read("../src/launcher/Launcher.tsx");
   assert.ok(
-    /const arriveRef = useRef\(true\);/.test(tsx) && /const arriving = arriveRef\.current;/.test(tsx),
-    "Launcher.tsx 丢了到达窗口 arriveRef：行入场会退回按 idx 无条件播放",
+    /const arriveRef = useRef\(false\);/.test(tsx) && /const arriving = arriveRef\.current;/.test(tsx),
+    "Launcher.tsx 丢了到达窗口 arriveRef（首屏必须关着，入场由卡片承担）：行入场会退回按 idx 无条件播放",
   );
   assert.ok(
     /arriveRef\.current = \(next\.trim\(\) === ""\) !== \(query\.trim\(\) === ""\);/.test(tsx),
@@ -762,25 +762,32 @@ assert.ok(
 );
 
 // The settings page restores each page's own offset; that restore is the second
-// half of the same gesture as the pane swapping in, so it travels on the beat
-// instead of teleporting (measured 1.11.0: back to 自定义命令 at 564 landed in
-// one frame while layer-in was still fading).
+// half of the same gesture as the pane swapping in, so it travels on that pane's
+// own beat instead of teleporting (measured 1.11.0: back to 自定义命令 at 564
+// landed in one frame while layer-in was still fading; measured 1.19.0: on the
+// pointer beat the offset got there 70 ms before the pane finished arriving).
 const settingsPageTsx = read("../src/settings/Settings.tsx");
 assert.ok(
-  /import \{[^}]*glideTo[^}]*\} from "\.\.\/shared\/motion"/.test(settingsPageTsx),
-  "Settings.tsx 没从 shared/motion 取 glideTo",
+  /import \{[^}]*walkTo[^}]*\} from "\.\.\/shared\/motion"/.test(settingsPageTsx),
+  "Settings.tsx 没从 shared/motion 取 walkTo",
 );
 assert.ok(
-  /glideTo\(el, scrollMemo\.current\[active\]/.test(settingsPageTsx),
-  "设置页切页还是直接把 scrollTop 写回：滚动恢复和入场各走各的",
+  /walkTo\(el, scrollMemo\.current\[active\] \?\? 0, layerMs\(\)\)/.test(settingsPageTsx),
+  "设置页切页回位没有跑在层自己的节拍上（layerMs）：滚动会比入场早落地",
 );
 assert.ok(
   !/el\.scrollTop = scrollMemo\.current\[active\]/.test(settingsPageTsx),
   "设置页还留着一处瞬跳的滚动恢复",
 );
 assert.ok(
-  /exitMs\(\) \+ beatMs\(\)/.test(settingsPageTsx),
+  /layerMs\(\) \+ beatMs\(\)/.test(settingsPageTsx),
   "设置页的 quiet 窗口没盖住整段走位：中间帧会被记成「读者停在哪」",
+);
+// A quiet window is a token, not a flag: paging twice inside one beat used to end
+// the first window's timer under the second walk and write its frames into the memo.
+assert.ok(
+  /if \(scrollQuiet\.current === token\) scrollQuiet\.current = 0;/.test(settingsPageTsx),
+  "设置页的 quiet 窗口还是布尔标志：连切时旧 timer 会提前解锁",
 );
 
 // ---- one-shot feedback: one channel, three readings ----
