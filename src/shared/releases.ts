@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-25",
+    title: {
+      zh: "打字时列表不再整屏重播入场",
+      en: "Typing no longer replays the entrance on the whole list",
+      ja: "入力中にリスト全体が入場し直さなくなりました",
+      es: "Escribir ya no reproduce la entrada de toda la lista",
+      "zh-TW": "打字時列表不再整屏重播入場",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "只在换列表或首批结果时播一次入场，逐字输入不再让整屏重播 190ms 淡入",
+          en: "Only a list that is reached plays the entrance; typing no longer restarts the 190 ms fade on every row",
+          ja: "入場はリストを切り替えたときと最初の結果だけで、文字入力では 190ms のフェードをやり直しません",
+          es: "La entrada solo se reproduce al llegar a una lista, y escribir ya no reinicia el fundido de 190 ms en cada fila",
+          "zh-TW": "只在換列表或首批結果時播一次入場，逐字輸入不再讓整屏重播 190ms 淡入",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "面板、结果行、提示的入场位移改用同一套取值，四个皮肤一处可调",
+          en: "Panels, rows and notices take their entrance travel from one set of values, adjustable per style",
+          ja: "パネル・行・通知の入場の移動量を同じ値にまとめ、スタイルごとに調整できます",
+          es: "Los paneles, las filas y los avisos toman su recorrido de entrada de un mismo conjunto de valores por estilo",
+          "zh-TW": "面板、結果列、提示的入場位移改用同一套取值，四個樣式一處可調",
+        },
+      },
+    ],
+  },
+  {
     version: "1.9.0",
     date: "2026-12-25",
     title: {

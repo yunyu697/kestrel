@@ -405,6 +405,72 @@ assert.ok(
   "Launcher.tsx 的行内错峰不再是 Math.min(idx * 4, 48)：行的到达会拖到层的节拍之外",
 );
 
+// ---- an arrival plays once, on the list it belongs to ----
+// The stagger above is a flavour of an arrival, so it may only play when a list
+// was *reached*. Measured on the 1.9.0 build: one typed character remounted the
+// rows and restarted 40 `row-in` animations — at +165 ms after the keystroke the
+// twelfth visible row sat at 0.19 opacity, and typing at speed never let the list
+// settle. A list being edited is not arriving; only the mount of a different list
+// (idle ↔ results, or a panel swap) is. These three assertions are that rule:
+// the arrival is named, the row gates on it, and the call site passes it through.
+{
+  const tsx = read("../src/launcher/Launcher.tsx");
+  assert.ok(
+    /const listKey = mode === "search" \? \(query\.trim\(\) \? "results" : "idle"\) : mode;/.test(tsx),
+    "Launcher.tsx 的 listKey 不再是「哪一张列表」，它一旦跟着 query 走，打字又会被当成到达",
+  );
+  assert.ok(
+    /const arriving = seenListKey !== listKey;/.test(tsx),
+    "Launcher.tsx 丢了到达判定 arriving：行入场会退回按 idx 无条件播放",
+  );
+  assert.ok(
+    /data-anim=\{anim && idx < 40\}/.test(tsx),
+    "行没把 data-anim 收到 anim 后面：查询每变一次，整张列表就当一次新到达闪一遍",
+  );
+  assert.ok(
+    /anim=\{arriving\}/.test(tsx),
+    "renderRow 没把 arriving 传给 Row：到达判定算了但没接上，行永远按 mount 播",
+  );
+  assert.ok(
+    /\.row\[data-anim="true"\]\s*\{\s*animation:\s*row-in\s+var\(--dur\)\s+var\(--ease\)/.test(
+      read("../src/launcher/launcher.css"),
+    ),
+    '.row[data-anim="true"] 不再挂 row-in：data-anim 成了空开关',
+  );
+}
+
+// ---- how far a thing travels on its way in ----
+// The beat tokens have said "how long" since 1.7.30; "how far" was still typed
+// by hand — layer 4 px, row 3 px, every notice 6 px, each hard-coded inside its
+// own keyframe. Three numbers with one meaning per family, so a skin that wants
+// a shorter travel (or a denser one) has a place to say so.
+const RISE = { "--rise-layer": 4, "--rise-row": 3, "--rise-notice": 6 };
+for (const [tok, px] of Object.entries(RISE)) {
+  const got = themeCss.match(new RegExp(`${tok}:\\s*(\\d+)px`))?.[1];
+  assert.equal(got, String(px), `theme.css 的 ${tok} 不是 ${px}px（读到 ${got}）`);
+}
+// Entrances only: an exit is a fade with a small nudge, not an arrival, so
+// `toast-out` keeps its own 4 px push and is deliberately out of this scan.
+let entranceFrames = 0;
+for (const [p, css] of [
+  ["../src/shared/theme.css", themeCss],
+  ["../src/launcher/launcher.css", read("../src/launcher/launcher.css")],
+  ["../src/settings/settings.css", read("../src/settings/settings.css")],
+  ["../src/settings/styles.css", read("../src/settings/styles.css")],
+]) {
+  for (const m of css.matchAll(/@keyframes\s+([\w-]+)\s*\{([\s\S]*?)\n\}/g)) {
+    const [, name, body] = m;
+    if (!/(?:-in|-up)$/.test(name)) continue;
+    entranceFrames++;
+    const bare = body.match(/translate[XY]?\([^)]*?\d+(?:\.\d+)?px/);
+    assert.ok(
+      !bare,
+      `${p} 的 @keyframes ${name} 里写了裸位移 ${bare?.[0]}，改 --rise-* 时它会留在原地`,
+    );
+  }
+}
+assert.ok(entranceFrames >= 12, `只扫到 ${entranceFrames} 个入场关键帧，正则没匹配上`);
+
 // Press acknowledgement, family by family. A control that only changes colour
 // under the pointer reads as unresponsive when its mark is a 20 px glyph.
 for (const [p, sel] of [
@@ -484,5 +550,6 @@ console.log(
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
     `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环；` +
     `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈；` +
-    `一次性提示 4 处走 hint-in/spot-in，按键级表面零占用`,
+    `一次性提示 4 处走 hint-in/spot-in，按键级表面零占用；` +
+    `行入场只在到达时播 1 次（${entranceFrames} 个入场关键帧位移全部走 --rise-*）`,
 );

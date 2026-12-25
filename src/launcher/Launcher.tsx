@@ -262,6 +262,22 @@ export default function Launcher() {
 
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
+  // Rows animate when a list is *reached*, never when it is edited. `listKey`
+  // names the list on screen — the idle home list, the results of a search, or
+  // one of the panels — so it changes when a different list arrives and stays
+  // put while a query is being typed. Before this, every keystroke remounted
+  // the rows and replayed the whole 190 ms stagger: measured at +165 ms after
+  // one character, 40 row animations were running and the twelfth visible row
+  // sat at 0.19 opacity. At typing speed the list never settled, which is the
+  // same "flicker, not news" failure the one-shot notice rule exists to stop.
+  const listKey = mode === "search" ? (query.trim() ? "results" : "idle") : mode;
+  const [seenListKey, setSeenListKey] = useState(listKey);
+  const arriving = seenListKey !== listKey;
+  // Adjusting state during render is the documented way to react to a changed
+  // input without an extra commit: React re-renders this component before the
+  // children see `arriving`, so no frame ever paints a row that is about to
+  // start fading.
+  if (arriving) setSeenListKey(listKey);
   // The installed-app catalogue, loaded once per open of the browser.
   const [apps, setApps] = useState<AppEntry[]>([]);
   // Recents travel with it: the browser pins the programs opened from the
@@ -1751,6 +1767,7 @@ export default function Launcher() {
       key={h.id}
       hit={h}
       idx={i}
+      anim={arriving}
       selected={i === selected}
       icon={h.path ? icons[h.path] : undefined}
       singleClick={settings?.singleClickOpen ?? true}
@@ -1992,6 +2009,7 @@ export default function Launcher() {
                         key={h.id}
                         hit={h}
                         idx={qsDirN + i}
+                        anim={arriving}
                         selected={qsDirN + i === selected}
                         icon={h.path ? icons[h.path] : undefined}
                         singleClick={settings?.singleClickOpen ?? true}
@@ -2655,6 +2673,8 @@ function Row(props: {
   hit: SearchHit;
   idx: number;
   selected: boolean;
+  /** True only when this list was just reached, not while a query is being typed. */
+  anim: boolean;
   icon?: string;
   /** Single click opens at once; when off, a click only selects the row. */
   singleClick: boolean;
@@ -2664,7 +2684,7 @@ function Row(props: {
   onOpen: () => void;
   onMenu: () => void;
 }) {
-  const { hit, idx, selected, icon, singleClick, className, onHover, onOpen, onMenu } = props;
+  const { hit, idx, selected, anim, icon, singleClick, className, onHover, onOpen, onMenu } = props;
   // The row clips both lines at the tail, and for a file the tail of the path
   // is usually the only part that tells two same-named rows apart, so the full
   // value has to stay reachable: hover shows it.
@@ -2682,13 +2702,18 @@ function Row(props: {
     <div
       data-idx={idx}
       data-selected={selected}
-      data-anim={idx < 40}
+      data-anim={anim && idx < 40}
       className={className ? `row ${className}` : "row"}
       // The stagger is a flavour of the layer's arrival, not a second, slower
       // arrival of its own: 4 ms per row with a 48 ms cap keeps the last visible
       // row inside `--dur` (190 ms) plus a quarter of a beat, instead of the
       // 7 ms/160 ms spread that used to run to 350 ms — half again the layer's
       // own beat, which is why a long list looked like it was still loading.
+      // `anim` is what keeps that beat an arrival: a query being typed changes
+      // the same list many times a second, and that many arrivals a second is a
+      // flicker. Only the mount of a different list (or the first results after
+      // an idle screen) may play it. The delay stays declared either way — with
+      // no animation to delay it is inert.
       style={{ animationDelay: `${Math.min(idx * 4, 48)}ms` }}
       onMouseMove={onHover}
       onClick={() => {

@@ -1585,7 +1585,7 @@ textarea.input {
   border-radius: 6px;
 }
 @keyframes undo-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(var(--rise-layer)); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1606,7 +1606,7 @@ textarea.input {
   z-index: 50;
 }
 @keyframes toast-in {
-  from { opacity: 0; transform: translate(-50%, 6px); }
+  from { opacity: 0; transform: translate(-50%, var(--rise-notice)); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 /* Same dismissal rule as the launcher's toast: `data-out` first, node removed

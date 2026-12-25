@@ -709,7 +709,7 @@
 @keyframes row-in {
   from {
     opacity: 0;
-    transform: translateY(3px);
+    transform: translateY(var(--rise-row));
   }
 }
 
@@ -770,7 +770,7 @@
 @keyframes preview-in {
   from {
     opacity: 0;
-    transform: translateX(6px);
+    transform: translateX(var(--rise-notice));
   }
 }
 
@@ -797,7 +797,7 @@
 @keyframes preview-up {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(var(--rise-notice));
   }
 }
 
@@ -1135,7 +1135,7 @@
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: scale(0.96) translateY(6px);
+    transform: scale(0.96) translateY(var(--rise-notice));
   }
 }
 
@@ -1465,7 +1465,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 6px);
+    transform: translate(-50%, var(--rise-notice));
   }
 }
 
