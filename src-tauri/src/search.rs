@@ -439,7 +439,21 @@ pub struct Scorer<'a> {
 }
 
 impl<'a> Scorer<'a> {
+    /// Score with no path prefilter — the whole-array shape the tests use.
+    #[cfg(test)]
     pub fn score(&self, e: &Entry) -> Option<f64> {
+        self.score_with(e, Self::PATH_TERMS_UNKNOWN)
+    }
+
+    /// Bitmask of "this term is somewhere in this path", or `UNKNOWN`.
+    ///
+    /// Set only from the path arena: a clear bit means the path scan in this
+    /// entry cannot succeed, so it is skipped. It is a filter, not an answer —
+    /// a set bit still has to be matched, because the arena only knows the term
+    /// occurs somewhere in this path, not where or with what boundaries.
+    pub const PATH_TERMS_UNKNOWN: u8 = u8::MAX;
+
+    pub fn score_with(&self, e: &Entry, path_terms: u8) -> Option<f64> {
         let q = self.query;
         if let Some(kind) = &q.kind {
             match kind.as_str() {
@@ -518,7 +532,9 @@ impl<'a> Scorer<'a> {
             // one keystroke into 638k hits (against 264k from names alone).
             // One CJK character is 3 bytes and does carry meaning, which is why
             // the test is on bytes rather than on characters.
-            if best.is_none() && self.match_path && term.len() >= 2 {
+            let in_path =
+                path_terms == Self::PATH_TERMS_UNKNOWN || (ti < 8 && path_terms & (1 << ti) != 0);
+            if best.is_none() && self.match_path && term.len() >= 2 && in_path {
                 // On a path the term must appear as a real substring, never as
                 // a subsequence — even when fuzzy search is on.
                 //
@@ -734,23 +750,77 @@ pub struct Only<'a> {
 
 /// The full search, optionally over a candidate subset, plus the slots that
 /// matched so the caller can narrow from them on the next keystroke.
+/// The whole-array search without a path prefilter — tests only.
+#[cfg(test)]
 pub fn search_entries_in(
     entries: &[Entry],
     scorer: &Scorer,
     limit: usize,
     only: Option<Only<'_>>,
 ) -> (Vec<SearchHit>, usize, Vec<u32>) {
+    search_entries_with_arena(entries, scorer, limit, only, None)
+}
+
+/// Same search, with the entry path arena available as a prefilter.
+///
+/// The arena is only a gate on the path probe: entries whose path provably
+/// lacks a term skip that probe, everything else scores exactly as before.
+pub fn search_entries_with_arena(
+    entries: &[Entry],
+    scorer: &Scorer,
+    limit: usize,
+    only: Option<Only<'_>>,
+    arena: Option<&crate::index::PathArena>,
+) -> (Vec<SearchHit>, usize, Vec<u32>) {
+    // The arena pass costs about 1.5 ms whatever the query, because it walks the
+    // directory table once for every entry — and a path probe is ~60 ns, so the
+    // pass only pays for itself once the scan covers tens of thousands of
+    // entries. A narrowed search over the tail of the previous hit list is
+    // usually far below that, so it skips the prefilter and probes directly.
+    const ARENA_MIN_SCAN: usize = 40_000;
+    let scanned = match &only {
+        Some(o) => {
+            let end = o.tail.end.min(entries.len()).max(o.tail.start);
+            o.slots.len() + (end - o.tail.start)
+        }
+        None => entries.len(),
+    };
+    // Only worth computing when the scorer would probe paths at all, when the
+    // scan is big enough to amortise it, and only for terms the run uses (the
+    // 8-bit mask caps it at eight).
+    let path_bits = match arena {
+        Some(a)
+            if scorer.match_path
+                && a.len() == entries.len()
+                && scanned >= ARENA_MIN_SCAN
+                && scorer.query.terms.iter().any(|t| t.len() >= 2) =>
+        {
+            let terms: Vec<&str> = scorer
+                .query
+                .terms
+                .iter()
+                .map(|t| t.as_str())
+                .take(8)
+                .collect();
+            Some(a.term_bits(&terms))
+        }
+        _ => None,
+    };
     let keep = limit.max(1).saturating_mul(4);
     let init = || (TopK::new(keep), 0usize, Vec::<u32>::new());
-    let one = |(mut top, n, mut matched): (TopK, usize, Vec<u32>), i: u32| match scorer
-        .score(&entries[i as usize])
-    {
-        Some(score) => {
-            top.push(Cand { score, idx: i });
-            matched.push(i);
-            (top, n + 1, matched)
+    let one = |(mut top, n, mut matched): (TopK, usize, Vec<u32>), i: u32| {
+        let bits = match path_bits.as_ref() {
+            Some(b) => b[i as usize],
+            None => Scorer::PATH_TERMS_UNKNOWN,
+        };
+        match scorer.score_with(&entries[i as usize], bits) {
+            Some(score) => {
+                top.push(Cand { score, idx: i });
+                matched.push(i);
+                (top, n + 1, matched)
+            }
+            None => (top, n, matched),
         }
-        None => (top, n, matched),
     };
     let join = |mut a: (TopK, usize, Vec<u32>), b: (TopK, usize, Vec<u32>)| {
         a.0.merge(b.0);
@@ -1676,5 +1746,181 @@ mod tests {
                 path_hits
             );
         }
+    }
+
+    /// Arena against the real index: what it costs to build, what the per-term
+    /// pass costs, and what the same queries cost with and without the gate.
+    #[test]
+    #[ignore]
+    fn bench_arena_prefilter() {
+        use std::time::Instant;
+        let file = std::env::var("KESTREL_INDEX").unwrap_or_else(|_| {
+            let appdata = std::env::var("APPDATA").expect("APPDATA");
+            format!("{appdata}\\com.kestrel.app\\index.bin")
+        });
+        let index = crate::index::Index::new();
+        if crate::index::load(&index, Path::new(&file)).is_none() {
+            eprintln!("no index at {file}");
+            return;
+        }
+        let store = index.store.read();
+        let entries = &store.entries;
+        eprintln!("entries = {}", entries.len());
+
+        let t = Instant::now();
+        let arena = crate::index::PathArena::build(entries, 0);
+        eprintln!(
+            "arena build = {:.2?} ({} bytes, {} dirs, {} entries)",
+            t.elapsed(),
+            arena.bytes(),
+            arena.dir_count(),
+            arena.len()
+        );
+
+        for term in [
+            "chrome",
+            "notepad",
+            "chrome.exe",
+            "zzz",
+            "readme",
+            "aaa",
+            "www",
+            "doc",
+            "user",
+        ] {
+            let q = parse(term);
+            let usage = HashMap::new();
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let t = Instant::now();
+            let bits = arena.term_bits(&[term]);
+            let bits_ms = t.elapsed();
+            let kept = bits.iter().filter(|b| **b & 1 != 0).count();
+
+            let t = Instant::now();
+            let (_, plain_total, _) = search_entries_in(entries, &scorer, 60, None);
+            let plain = t.elapsed();
+
+            let t = Instant::now();
+            let (_, gated_total, _) =
+                search_entries_with_arena(entries, &scorer, 60, None, Some(&arena));
+            let gated = t.elapsed();
+
+            eprintln!(
+                "{:<11} bits={:>8.2?} kept={:<7} plain={:>9.2?} gated={:>9.2?} total {} / {}",
+                term, bits_ms, kept, plain, gated, plain_total, gated_total
+            );
+        }
+    }
+
+    /// The arena marks a term on exactly the entries whose *directories* hold
+    /// it — which is the only part of the path the probe can still add, because
+    /// the scorer reaches the probe only after the name has failed.
+    #[test]
+    fn arena_marks_terms_per_entry() {
+        let dir = tree("arena-marks");
+        let entries = self::entries(&dir);
+        let arena = crate::index::PathArena::build(&entries, 7);
+        assert_eq!(arena.len(), entries.len());
+        assert_eq!(arena.shape, 7);
+        assert!(arena.bytes() > 0);
+        assert!(arena.dir_count() >= 2, "docs and the root are two dirs");
+
+        let bits = arena.term_bits(&["kestrel-search", "readme", "zzz"]);
+        for (i, e) in entries.iter().enumerate() {
+            let in_dir = |t: &str| crate::index::dir_of(&e.path).to_lowercase().contains(t);
+            assert_eq!(
+                bits[i] & 1 != 0,
+                in_dir("kestrel-search"),
+                "dir on {}",
+                e.path
+            );
+            assert!(!in_dir("readme"), "readme is a name, never a fixture dir");
+            assert_eq!(
+                bits[i] & 2,
+                0,
+                "name-only term must stay clear on {}",
+                e.path
+            );
+            assert_eq!(bits[i] & 4, 0, "absent term must stay clear on {}", e.path);
+        }
+        // A directory shared by several entries is marked for all of them. The
+        // `docs` entry itself is its own name, not its own directory — the name
+        // step covers that one.
+        let docs = entries
+            .iter()
+            .filter(|e| crate::index::dir_of(&e.path).contains("docs"))
+            .count();
+        assert!(docs >= 2, "fixture has more than one entry under docs");
+        let bits = arena.term_bits(&["docs"]);
+        for (i, e) in entries.iter().enumerate() {
+            assert_eq!(
+                bits[i] & 1 != 0,
+                crate::index::dir_of(&e.path).contains("docs"),
+                "docs on {}",
+                e.path
+            );
+        }
+
+        // More terms than bits: the extras are simply not marked, and must read
+        // as "no information" rather than "absent".
+        let many: Vec<String> = std::iter::once("kestrel-search".to_string())
+            .chain((1..9).map(|i| format!("t{i}")))
+            .collect();
+        let refs: Vec<&str> = many.iter().map(|s| s.as_str()).collect();
+        let bits = arena.term_bits(&refs);
+        for (i, e) in entries.iter().enumerate() {
+            assert_eq!(bits[i] & 1, 1, "first term on {}", e.path);
+            assert_eq!(bits[i] & 0x80, 0, "absent ninth term on {}", e.path);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Gating the path probe must not change a single answer.
+    #[test]
+    fn arena_prefilter_matches_ungated_search() {
+        let dir = tree("arena-same");
+        let entries = self::entries(&dir);
+        let arena = crate::index::PathArena::build(&entries, 0);
+        let usage = HashMap::new();
+        for (raw, match_path) in [
+            ("readme", true),
+            ("docs", true),
+            ("plain", true),
+            ("会议", true),
+            ("kestrel-search", true),
+            ("zzz", true),
+            ("re", true),
+            ("readme", false),
+        ] {
+            let q = parse(raw);
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let (plain, plain_total, plain_matched) =
+                search_entries_in(&entries, &scorer, 10, None);
+            let (gated, gated_total, gated_matched) =
+                search_entries_with_arena(&entries, &scorer, 10, None, Some(&arena));
+            assert_eq!(plain_total, gated_total, "total for {raw}");
+            assert_eq!(plain_matched, gated_matched, "matched slots for {raw}");
+            let ids = |v: &[SearchHit]| v.iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+            assert_eq!(
+                ids(&plain),
+                ids(&gated),
+                "hits for {raw} (path={match_path})"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

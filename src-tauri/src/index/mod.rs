@@ -163,6 +163,140 @@ fn letter_mask(parts: &[&str]) -> u32 {
     m
 }
 
+/// Every *directory* in the index, lowercased, in one allocation — plus which
+/// directory each entry sits in.
+///
+/// The per-entry path scan is the last big cost left in a search: a query that
+/// passes the letter mask asks ~300k entries whether their path contains the
+/// term, and each path is its own heap allocation, so the scan is 80 MB of
+/// *scattered* reads for ~0.2% yield (`aaa` on 665k entries: 724 path hits out
+/// of 307k probes).
+///
+/// The whole path is rarely what is being tested, though. The scorer only
+/// reaches the path probe once the name, its lowercase copy and its pinyin all
+/// failed, and those cover the name — which is the tail of the path. So at that
+/// point "the term is in this path" can only mean "the term is in one of the
+/// directories above it". Directories are also shared: 665k entries sit in
+/// ~61k of them, so the same information costs 7 MB deduplicated instead of
+/// 80 MB expanded, and one contiguous pass answers it for every entry sharing
+/// that directory.
+///
+/// No separator between directories: a match straddling two of them can only
+/// add a false positive, never hide a real one, and a false positive costs one
+/// probe that would have failed anyway.
+pub struct PathArena {
+    dirs: Vec<u8>,
+    /// Start offset of each directory; one extra slot holds the total length.
+    dir_offs: Vec<u32>,
+    /// Directory id per entry, in entry order.
+    entry_dir: Vec<u32>,
+    /// Slot shape the arena was built from.
+    pub shape: u64,
+}
+
+impl PathArena {
+    pub fn len(&self) -> usize {
+        self.entry_dir.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entry_dir.is_empty()
+    }
+
+    /// Bytes held by the directory table — reported in the audit, not the UI.
+    pub fn bytes(&self) -> usize {
+        self.dirs.len() + self.dir_offs.len() * 4 + self.entry_dir.len() * 4
+    }
+
+    pub fn dir_count(&self) -> usize {
+        self.dir_offs.len().saturating_sub(1)
+    }
+
+    /// Build from the entries the caller is about to search.
+    pub fn build(entries: &[Entry], shape: u64) -> Self {
+        let mut ids: HashMap<&str, u32> = HashMap::with_capacity(entries.len() / 8 + 16);
+        let mut dirs = Vec::with_capacity(entries.len() * 8);
+        let mut dir_offs = Vec::with_capacity(entries.len() / 8 + 2);
+        let mut entry_dir = Vec::with_capacity(entries.len());
+        for e in entries {
+            let dir = e.dir();
+            let id = *ids.entry(dir).or_insert_with(|| {
+                let id = dir_offs.len() as u32;
+                dir_offs.push(dirs.len() as u32);
+                dirs.extend(dir.bytes().map(|b| b.to_ascii_lowercase()));
+                id
+            });
+            entry_dir.push(id);
+        }
+        dir_offs.push(dirs.len() as u32);
+        Self {
+            dirs,
+            dir_offs,
+            entry_dir,
+            shape,
+        }
+    }
+
+    /// For each entry, a bit per term: is that term in one of its directories?
+    ///
+    /// Bit `i` set means "maybe" — never "certainly not" — so a scorer may use
+    /// it to skip a probe but must still match. Terms past the eighth bit are
+    /// left unmarked, which reads as "no information" rather than "absent".
+    pub fn term_bits(&self, terms: &[&str]) -> Vec<u8> {
+        let mut bits = vec![0u8; self.len()];
+        if self.is_empty() || self.dirs.is_empty() {
+            return bits;
+        }
+        let used = terms.iter().take(8).filter(|t| !t.is_empty()).count();
+        if used == 0 {
+            return bits;
+        }
+        let mut dir_bits = vec![0u8; self.dir_count()];
+        let threads = rayon::current_num_threads().clamp(1, 16);
+        let chunk = self.dir_count().div_ceil(threads).max(1);
+        let ranges: Vec<(usize, usize)> = (0..self.dir_count())
+            .step_by(chunk)
+            .map(|s| (s, (s + chunk).min(self.dir_count())))
+            .collect();
+        use rayon::prelude::*;
+        let parts: Vec<(usize, Vec<u8>)> = ranges
+            .into_par_iter()
+            .map(|(start, end)| {
+                let mut local = vec![0u8; end - start];
+                let base = self.dir_offs[start] as usize;
+                let span = &self.dirs[base..self.dir_offs[end] as usize];
+                for (ti, term) in terms.iter().enumerate().take(8) {
+                    if term.is_empty() {
+                        continue;
+                    }
+                    let needle: Vec<u8> = term.bytes().map(|b| b.to_ascii_lowercase()).collect();
+                    let finder = memchr::memmem::Finder::new(&needle);
+                    // Hits come back in order, so one forward cursor over the
+                    // directory starts is enough to place each of them.
+                    let mut d = start;
+                    for pos in finder.find_iter(span) {
+                        let at = base + pos;
+                        while d + 1 < end && self.dir_offs[d + 1] as usize <= at {
+                            d += 1;
+                        }
+                        local[d - start] |= 1 << ti;
+                    }
+                }
+                (start, local)
+            })
+            .collect();
+        for (start, local) in parts {
+            dir_bits[start..start + local.len()].copy_from_slice(&local);
+        }
+        // Expand to one byte per entry: 665k lookups, cheaper than making every
+        // scorer call walk the id table.
+        for (i, id) in self.entry_dir.iter().enumerate() {
+            bits[i] = dir_bits[*id as usize];
+        }
+        bits
+    }
+}
+
 #[derive(Default)]
 pub struct Store {
     pub entries: Vec<Entry>,
@@ -206,6 +340,12 @@ pub struct Index {
     /// append does not, because appends never move an existing slot — the new
     /// tail is scanned alongside the cached candidates instead.
     pub shape: AtomicU64,
+    /// The lowercased path arena, rebuilt when the slot shape changes.
+    ///
+    /// Held apart from `store` so the search can keep the entry list on a read
+    /// lock and still hand the arena to the workers; a rebuild happens under
+    /// the same read lock, from a snapshot that cannot move while it runs.
+    arena: RwLock<Option<Arc<PathArena>>>,
 }
 
 impl Index {
@@ -222,7 +362,50 @@ impl Index {
             current: RwLock::new(String::new()),
             ready: AtomicBool::new(false),
             shape: AtomicU64::new(0),
+            arena: RwLock::new(None),
         })
+    }
+
+    /// The path arena for this exact entry list, building it if needed.
+    ///
+    /// Keyed on the slot shape and the entry count: an append only extends the
+    /// arena (new bytes, new offsets), anything that rewrites or moves a slot
+    /// rebuilds it. Callers hold the store's read lock, so the entries cannot
+    /// change while this runs.
+    pub fn arena_for(&self, entries: &[Entry], shape: u64) -> Option<Arc<PathArena>> {
+        if entries.is_empty() {
+            return None;
+        }
+        let mut slot = self.arena.write();
+        if let Some(a) = slot.as_ref() {
+            if a.shape == shape && a.len() == entries.len() {
+                return Some(a.clone());
+            }
+        }
+        let built = Arc::new(PathArena::build(entries, shape));
+        *slot = Some(built.clone());
+        Some(built)
+    }
+
+    /// Build the arena ahead of the first keystroke.
+    ///
+    /// One pass over 659k paths costs ~50 ms; paying it here, on the background
+    /// thread that already waits for the index load, keeps it off the query
+    /// that a user typed within a second of launch.
+    pub fn warm_arena(&self) {
+        let store = self.store.read();
+        if store.entries.is_empty() {
+            return;
+        }
+        let shape = self.shape();
+        if let Some(a) = self.arena_for(&store.entries, shape) {
+            crate::debug_log::qs_log(&format!(
+                "index: path arena ready: {} dirs, {} KB, {} entries",
+                a.dir_count(),
+                a.bytes() / 1024,
+                a.len()
+            ));
+        }
     }
 
     pub fn count(&self) -> usize {

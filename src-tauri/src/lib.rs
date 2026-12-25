@@ -305,6 +305,10 @@ pub fn run() {
                     if loaded.is_none() || st.index.count() == 0 {
                         commands::index::spawn_rebuild(h.clone(), st.clone());
                     } else {
+                        // Same reason as `run::warm`: the path arena is one pass
+                        // over every path, and the first keystroke should not be
+                        // the thing that pays for it.
+                        st.index.warm_arena();
                         commands::index::restart_watcher(&h, &st);
                         // The window was created before the index finished
                         // loading, so its first `index_status` call returned 0

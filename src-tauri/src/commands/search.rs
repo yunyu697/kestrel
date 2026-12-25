@@ -599,8 +599,18 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
                 tail: p.base_len.min(base_len)..base_len,
             })
         });
-        let (file_hits, total, matched) =
-            search::search_entries_in(&store.entries, &scorer, max, only.clone());
+        // The lowercased path arena lets the scan skip the path probe for the
+        // entries whose path cannot contain the term — 99.8% of them on a real
+        // index. Built (or extended) here, under the same read lock as the
+        // entries it describes.
+        let arena = st.index.arena_for(&store.entries, shape);
+        let (file_hits, total, matched) = search::search_entries_with_arena(
+            &store.entries,
+            &scorer,
+            max,
+            only.clone(),
+            arena.as_deref(),
+        );
         narrowed_used = only.is_some();
         scan_shape = shape;
         total_matched = total;

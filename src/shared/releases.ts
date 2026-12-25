@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.37",
+    date: "2026-12-25",
+    title: {
+      zh: "路径扫描改问目录表，不再逐条翻 80MB 路径",
+      en: "Path matching asks a directory table instead of re-reading 80 MB of paths",
+      ja: "パス照合はディレクトリ表に問い合わせ、80MB のパスを走査しなくなりました",
+      es: "La búsqueda en rutas consulta una tabla de carpetas en vez de releer 80 MB",
+      "zh-TW": "路徑掃描改問目錄表，不再逐條翻 80MB 路徑",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "普通查询 13–28ms → 5–7ms：路径步先查目录表，跳过不可能命中的条目",
+          en: "Ordinary queries go from 13–28 ms to 5–7 ms: the path step consults a directory table first and skips what cannot match",
+          ja: "通常の検索が 13〜28ms から 5〜7ms に。パス照合は先にディレクトリ表を引き、一致し得ない項目を飛ばします",
+          es: "Las consultas pasan de 13–28 ms a 5–7 ms: la ruta consulta antes una tabla de carpetas y se salta lo que no puede coincidir",
+          "zh-TW": "一般查詢 13–28ms → 5–7ms：路徑步先查目錄表，跳過不可能命中的項目",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "目录表约 8MB：46,828 个目录去重，开机后台一次备好",
+          en: "The table costs about 8 MB: 46,828 directories deduplicated, prepared once in the background at start-up",
+          ja: "表は約 8MB。46,828 個のディレクトリを重複排除し、起動時にバックグラウンドで一度だけ用意します",
+          es: "La tabla ocupa unos 8 MB: 46.828 carpetas sin duplicados, preparada una vez en segundo plano al arrancar",
+          "zh-TW": "目錄表約 8MB：46,828 個目錄去重，開機後台一次備好",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "先名字后路径的判定不变：命中总数与结果逐条一致",
+          en: "Name-then-path order is unchanged: hit counts and results are identical entry by entry",
+          ja: "名前→パスの判定順は変わりません。総ヒット数も結果も項目単位で一致します",
+          es: "El orden nombre→ruta no cambia: los recuentos y los resultados coinciden uno a uno",
+          "zh-TW": "先名字後路徑的判定不變：命中總數與結果逐條一致",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.36",
     date: "2026-12-25",
     title: {

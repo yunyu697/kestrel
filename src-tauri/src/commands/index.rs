@@ -330,6 +330,10 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
             state.index.scanning.store(false, Ordering::SeqCst);
             *state.index.current.write() = String::new();
             LAST_REBUILD_DONE.store(crate::commands::now_ms() as u64, Ordering::Relaxed);
+            // The arena describes the slot shape, and a rebuild replaces it: one
+            // pass over every path here is cheaper than the first keystroke
+            // after the rebuild paying for it.
+            state.index.warm_arena();
 
             if let Some(w) = state.watcher.lock().as_ref() {
                 w.paused.store(false, Ordering::Relaxed);
