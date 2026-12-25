@@ -29,6 +29,9 @@ use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
 pub fn run() {
+    // First statement in the process: every later log line that matters for a
+    // first-query outlier is read against this clock (see `debug_log::boot_ms`).
+    debug_log::mark_boot();
     let args: Vec<String> = std::env::args().collect();
 
     // The public command line, answered before anything is created: `--help`
@@ -296,11 +299,23 @@ pub fn run() {
                 let h = handle.clone();
                 let st = state.clone();
                 std::thread::spawn(move || {
+                    let t0 = std::time::Instant::now();
+                    // Set before the first byte is parsed: the window is already
+                    // typeable, so every query from here until `loaded` is
+                    // answered from an empty list.
+                    st.index
+                        .loading
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                     let loaded = commands::index::load_persisted(&st);
+                    st.index
+                        .loading
+                        .store(false, std::sync::atomic::Ordering::Relaxed);
                     debug_log::qs_log(&format!(
-                        "setup: index loaded={:?} count={}",
+                        "setup: index loaded={:?} count={} in {}ms (boot {}ms)",
                         loaded,
-                        st.index.count()
+                        st.index.count(),
+                        t0.elapsed().as_millis(),
+                        debug_log::boot_ms()
                     ));
                     if loaded.is_none() || st.index.count() == 0 {
                         commands::index::spawn_rebuild(h.clone(), st.clone());

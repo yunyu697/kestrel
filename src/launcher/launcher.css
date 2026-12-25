@@ -1079,7 +1079,8 @@
   background: var(--accent);
   flex: none;
 }
-.foot .dot[data-state="scanning"] {
+.foot .dot[data-state="scanning"],
+.foot .dot[data-state="loading"] {
   animation: pulse var(--dur-loop) var(--ease-in-out) infinite;
 }
 @keyframes pulse {

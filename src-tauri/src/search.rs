@@ -1819,6 +1819,82 @@ mod tests {
         }
     }
 
+    /// Same index, same queries, only the pool size changes: 1 / 2 / 4 / all
+    /// cores. This is the missing half of the 3–4× gap between the in-process
+    /// bench and the real window (116 ns/entry in the window, 30–52 here).
+    ///
+    /// How to read it: a per-entry cost that does not drop as threads are added
+    /// is not parallel-throughput bound; one that drops and then flattens at 2–4
+    /// threads is memory-bound, because both the mask byte and the entry it
+    /// gates are random reads across 8 MB and 300 MB respectively.
+    #[test]
+    #[ignore]
+    fn bench_threading() {
+        use std::time::Instant;
+        let file = std::env::var("KESTREL_INDEX").unwrap_or_else(|_| {
+            let appdata = std::env::var("APPDATA").expect("APPDATA");
+            format!("{appdata}\\com.kestrel.launcher\\index.bin")
+        });
+        let index = crate::index::Index::new();
+        if crate::index::load(&index, Path::new(&file)).is_none() {
+            eprintln!("no index at {file}");
+            return;
+        }
+        let store = index.store.read();
+        let entries = &store.entries;
+        let arena = crate::index::PathArena::build(entries, 0);
+        let cores = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1);
+        eprintln!(
+            "entries = {} arena = {} KB cores = {}",
+            entries.len(),
+            arena.bytes() / 1024,
+            cores
+        );
+
+        let mut sizes: Vec<usize> = vec![1, 2, 4];
+        if !sizes.contains(&cores) {
+            sizes.push(cores);
+        }
+        let usage = HashMap::new();
+        for term in ["chrome", "readme", "doc", "aaa"] {
+            let q = parse(term);
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            for &threads in &sizes {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .expect("pool");
+                let run = || search_entries_with_arena(entries, &scorer, 60, None, Some(&arena));
+                let _ = pool.install(run); // page in whatever the first pass touches
+                let mut best = f64::MAX;
+                let mut total = 0usize;
+                for _ in 0..3 {
+                    let t = Instant::now();
+                    let (_, n, _) = pool.install(run);
+                    best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+                    total = n;
+                }
+                eprintln!(
+                    "{:<9} threads={:<3} {:>7.2}ms  {:>6.1}ns/entry  total={}",
+                    term,
+                    threads,
+                    best,
+                    best * 1e6 / entries.len() as f64,
+                    total
+                );
+            }
+        }
+    }
+
     /// The arena marks a term on exactly the entries whose *directories* hold
     /// it — which is the only part of the path the probe can still add, because
     /// the scorer reaches the probe only after the name has failed.

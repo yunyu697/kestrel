@@ -332,6 +332,15 @@ pub struct Index {
     pub scanned: AtomicUsize,
     pub current: RwLock<String>,
     pub ready: AtomicBool,
+    /// The saved index is being read from disk right now.
+    ///
+    /// The window is up in ~0.95 s and the index is not: 661k entries decompress
+    /// and parse in ~2.4 s, so for about two seconds after the launcher is
+    /// typeable every query scans an empty list and comes back with only apps
+    /// (measured 1.7.38: `index_status` reports `idle`, `count 0`, and a query at
+    /// that moment returns 2 hits out of 0 files). "Idle" was a lie in exactly
+    /// the window where it mattered, so the load gets its own state.
+    pub loading: AtomicBool,
     /// See `shape()`: bumped only when slots move or a slot changes meaning.
     ///
     /// A narrowed search re-uses the previous query's hit list as its candidate
@@ -361,6 +370,7 @@ impl Index {
             scanned: AtomicUsize::new(0),
             current: RwLock::new(String::new()),
             ready: AtomicBool::new(false),
+            loading: AtomicBool::new(false),
             shape: AtomicU64::new(0),
             arena: RwLock::new(None),
         })

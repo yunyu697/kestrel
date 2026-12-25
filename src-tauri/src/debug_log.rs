@@ -114,6 +114,25 @@ pub fn set_verbose(on: bool) {
     VERBOSE.store(on, Ordering::Relaxed);
 }
 
+/// Process start, so a log line can say how far into the boot it ran.
+///
+/// The first query after a summon is the one the user actually sees, and it has
+/// been measured anywhere from 4 ms to 268 ms on the same machine (K-160). A
+/// bare duration cannot tell those apart: the same 6 ms means "already warm" at
+/// boot 12 s and "the whole first key" at boot 900 ms. Anything that explains a
+/// first-query outlier has to be read against this clock.
+static BOOT: OnceLock<std::time::Instant> = OnceLock::new();
+
+/// Stamp the boot clock. Called once, first thing in `run`.
+pub fn mark_boot() {
+    BOOT.get_or_init(std::time::Instant::now);
+}
+
+/// Milliseconds since `mark_boot` (0 when it was never stamped).
+pub fn boot_ms() -> u128 {
+    BOOT.get().map(|t| t.elapsed().as_millis()).unwrap_or(0)
+}
+
 pub fn init_verbose_from_env() {
     let on = std::env::var("KESTREL_DEBUG")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))

@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.38",
+    date: "2026-12-25",
+    title: {
+      zh: "载入索引的两秒有提示了，首查慢也能定位",
+      en: "The two index-loading seconds are now labelled, and a slow first query can be located",
+      ja: "索引読み込み中の二秒に表示が出て、初回検索が遅い原因も特定できます",
+      es: "Los dos segundos de carga del índice ya se muestran, y una primera búsqueda lenta se puede ubicar",
+      "zh-TW": "載入索引的兩秒有提示了，首查慢也能定位",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "索引还在读盘时底栏报「正在载入索引…」，不再报 0 个文件",
+          en: "While the index is still being read the footer says “Loading the index…”, not 0 files",
+          ja: "索引を読み込み中はフッターが「インデックスを読み込み中…」と表示し、0 ファイルとは出しません",
+          es: "Mientras se lee el índice el pie dice «Cargando el índice…» y no 0 archivos",
+          "zh-TW": "索引還在讀取時底欄報「正在載入索引…」，不再報 0 個檔案",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "第一次查询把设置、目录表、线程池、扫描四段写进诊断日志",
+          en: "The first query logs its settings, directory table, thread pool and scan time separately",
+          ja: "初回検索は設定・ディレクトリ表・スレッドプール・走査の四段階をログに残します",
+          es: "La primera búsqueda registra por separado ajustes, tabla de carpetas, hilos y recorrido",
+          "zh-TW": "第一次查詢把設定、目錄表、執行緒池、掃描四段寫進診斷日誌",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "线程档基准入测：1 / 2 / 4 / 全核四档，确认扫描随核数扩展",
+          en: "A thread-count benchmark joins the suite: 1 / 2 / 4 / all cores, confirming the scan scales",
+          ja: "スレッド数ベンチを追加：1 / 2 / 4 / 全コアの四段階で走査の拡張を確認",
+          es: "Se añade una prueba por número de hilos: 1 / 2 / 4 / todos los núcleos, para confirmar el escalado",
+          "zh-TW": "執行緒檔基準入測：1 / 2 / 4 / 全核四檔，確認掃描隨核數擴展",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.37",
     date: "2026-12-25",
     title: {

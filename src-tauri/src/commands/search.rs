@@ -334,11 +334,31 @@ fn hit_from_disk(path: &str, count: u32, lang: &str) -> Option<SearchHit> {
     })
 }
 
+/// True until the first query of this process has been measured.
+///
+/// K-160 is the one open performance item and it is a shape, not a duration:
+/// the first query after a summon was 268 ms once, 4–16 ms on every cold start
+/// since, and nobody could say which phase paid. The four marks below exist so
+/// the next occurrence is a reading instead of a guess — they are only taken on
+/// the first query, so steady-state queries keep costing nothing.
+static FIRST_QUERY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchResponse {
     let started = std::time::Instant::now();
+    let t_settings = std::time::Instant::now();
     let settings = st.settings.read().clone();
+    let settings_ms = t_settings.elapsed().as_secs_f64() * 1000.0;
+    // Mark order is the order the phases run in; each is read once, below.
+    let mut pool_ms = 0.0f64;
+    let mut arena_ms = 0.0f64;
+    let mut scan_ms = 0.0f64;
+    let mut entries_seen = 0usize;
     let max = limit.unwrap_or(settings.max_results as usize).clamp(5, 300);
     let raw = query.trim();
+    // The empty query the launcher runs when it mounts is not a first query: it
+    // takes the early exit below without touching the index, and claiming the
+    // flag there meant the measurement never fired on the press that matters.
+    let first = !raw.is_empty() && FIRST_QUERY.swap(false, std::sync::atomic::Ordering::Relaxed);
     let lower = raw.to_lowercase();
 
     let mut hits: Vec<SearchHit> = Vec::new();
@@ -603,7 +623,18 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
         // entries whose path cannot contain the term — 99.8% of them on a real
         // index. Built (or extended) here, under the same read lock as the
         // entries it describes.
+        let t_arena = std::time::Instant::now();
         let arena = st.index.arena_for(&store.entries, shape);
+        if first {
+            arena_ms = t_arena.elapsed().as_secs_f64() * 1000.0;
+            // Touching the pool here makes its one-off init land in the mark
+            // instead of inside the scan, which is the whole point of splitting
+            // the two: a cold rayon pool and a cold walk are different bugs.
+            let t_pool = std::time::Instant::now();
+            let _ = rayon::current_num_threads();
+            pool_ms = t_pool.elapsed().as_secs_f64() * 1000.0;
+        }
+        let t_scan = std::time::Instant::now();
         let (file_hits, total, matched) = search::search_entries_with_arena(
             &store.entries,
             &scorer,
@@ -611,6 +642,8 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
             only.clone(),
             arena.as_deref(),
         );
+        scan_ms = t_scan.elapsed().as_secs_f64() * 1000.0;
+        entries_seen = store.entries.len();
         narrowed_used = only.is_some();
         scan_shape = shape;
         total_matched = total;
@@ -657,6 +690,27 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>) -> SearchRes
     hits.truncate(max);
 
     let took = started.elapsed().as_secs_f64() * 1000.0;
+    // Only the first query of the process, or a steady-state one that ran long.
+    // `scan` includes the arena prefilter pass; `arena` is the table lookup that
+    // is a cache hit once `warm_arena` has run; `pool` is the one-off rayon
+    // spawn. Splitting them is what turns "the first query was slow" into a
+    // named phase (K-160).
+    if first || took > 80.0 {
+        crate::debug_log::qs_log(&format!(
+            "search: {} {:?} settings={:.1} arena={:.1} pool={:.1} scan={:.1} total={:.1}ms entries={} matched={} narrowed={} boot={}ms",
+            if first { "first" } else { "slow" },
+            raw,
+            settings_ms,
+            arena_ms,
+            pool_ms,
+            scan_ms,
+            took,
+            entries_seen,
+            total_matched,
+            narrowed_used,
+            crate::debug_log::boot_ms()
+        ));
+    }
     SearchResponse {
         hits,
         took_ms: took,

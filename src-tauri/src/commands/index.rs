@@ -41,6 +41,11 @@ pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
             "verifying".into()
         } else if state.index.ready.load(Ordering::Relaxed) {
             "ready".into()
+        } else if state.index.loading.load(Ordering::Relaxed) {
+            // Not "idle": an idle index means "there is nothing to index yet".
+            // While the saved index is being read there is plenty to index, it
+            // just is not answerable yet (see `Index::loading`).
+            "loading".into()
         } else {
             "idle".into()
         },

@@ -2293,13 +2293,15 @@ export default function Launcher() {
               ) : (
                 <span className="stat">
                   <span className="dot" data-state={status.state} />
-                  {status.state === "scanning"
-                    ? t("索引中 {n}", { n: shownCount.toLocaleString() })
-                    : status.state === "rebuilding"
-                      ? t("重建中 {n}", { n: shownCount.toLocaleString() })
-                      : status.state === "verifying"
-                        ? t("核对中 {n}", { n: shownCount.toLocaleString() })
-                        : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  {status.state === "loading"
+                    ? t("正在载入索引…")
+                    : status.state === "scanning"
+                      ? t("索引中 {n}", { n: shownCount.toLocaleString() })
+                      : status.state === "rebuilding"
+                        ? t("重建中 {n}", { n: shownCount.toLocaleString() })
+                        : status.state === "verifying"
+                          ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                          : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
             </>
@@ -2347,13 +2349,15 @@ export default function Launcher() {
               ) : (
                 <span className="stat" title={hint ?? undefined}>
                   <span className="dot" data-state={status.state} />
-                  {status.state === "scanning"
-                    ? t("索引中 {n}", { n: shownCount.toLocaleString() })
-                    : status.state === "rebuilding"
-                      ? t("重建中 {n}", { n: shownCount.toLocaleString() })
-                      : status.state === "verifying"
-                        ? t("核对中 {n}", { n: shownCount.toLocaleString() })
-                        : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  {status.state === "loading"
+                    ? t("正在载入索引…")
+                    : status.state === "scanning"
+                      ? t("索引中 {n}", { n: shownCount.toLocaleString() })
+                      : status.state === "rebuilding"
+                        ? t("重建中 {n}", { n: shownCount.toLocaleString() })
+                        : status.state === "verifying"
+                          ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                          : t("{n} 个文件", { n: shownCount.toLocaleString() })}
                 </span>
               )}
               <button

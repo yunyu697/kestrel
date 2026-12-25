@@ -2377,6 +2377,8 @@ function IndexPane({
                 : t("正在索引：{name}", { name: status?.current || "" })
               : busy
               ? t("正在重建…")
+              : status?.state === "loading"
+              ? t("正在载入索引…")
               : status?.state === "ready"
               ? t("索引就绪")
               : t("空闲")}

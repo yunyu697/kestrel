@@ -193,7 +193,11 @@ export interface IndexStatus {
   /// rebuild: the *previous* index is complete and still answering while the
   /// new one is walked, so neither may be reported as a first build. Only
   /// `scanning` means what is in the index is a part of the disks.
-  state: "idle" | "scanning" | "rebuilding" | "verifying" | "ready";
+  ///
+  /// `loading` is the two seconds right after the window appears: the saved
+  /// index is still being read, so queries are answered from an empty list.
+  /// It must not be shown as `idle` ("nothing to index") nor as `0 个文件`.
+  state: "idle" | "loading" | "scanning" | "rebuilding" | "verifying" | "ready";
   count: number;
   roots: string[];
   scanned: number;

@@ -1148,7 +1148,8 @@ textarea.input {
 .status-dot[data-state="ready"] {
   background: #2ecc71;
 }
-.status-dot[data-state="scanning"] {
+.status-dot[data-state="scanning"],
+.status-dot[data-state="loading"] {
   background: var(--accent);
   animation: pulse var(--dur-loop) var(--ease-in-out) infinite;
 }
