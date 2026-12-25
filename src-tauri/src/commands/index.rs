@@ -384,25 +384,47 @@ pub fn cancel_index(state: State<'_, Arc<AppState>>) {
 /// deflate-compressed (about 20 MB for a full disk), so holding it for the
 /// length of one rebuild is cheap.
 pub fn load_persisted(state: &Arc<AppState>) -> Option<u32> {
-    // Check the version before decoding: a stale file is about to be replaced,
-    // and decoding it first would keep the old index in memory alongside the
-    // rebuild that replaces it.
+    // Only a file from a *newer* build is refused before decoding: its layout is
+    // one this build cannot know. Older layouts are readable (v6/v7 still carry
+    // their single compressed stream), and a format bump must never cost the
+    // user a full disk walk — the 677k-entry rebuild this release exists to
+    // avoid would land right on the start that upgraded.
     if let Some(v) = idx::peek_version(&state.paths.index()) {
-        if v != idx::CURRENT_VERSION {
+        if v > idx::CURRENT_VERSION {
             crate::debug_log::qs_log(&format!(
-                "index: on-disk format v{v} != v{}, rebuilding (old file kept until the new one lands)",
+                "index: on-disk format v{v} is newer than v{}, rebuilding",
                 idx::CURRENT_VERSION
             ));
             return None;
         }
     }
-    let version = idx::load(&state.index, &state.paths.index());
-    if let Some(v) = version {
-        if v != idx::CURRENT_VERSION {
-            return None;
-        }
+    let version = idx::load(&state.index, &state.paths.index())?;
+    if version < idx::CURRENT_VERSION {
+        // Readable but older: rewrite it in the current layout instead of
+        // rebuilding, off the startup path so the window keeps the index it
+        // just decoded. The delay is there to stay out of the first seconds of
+        // use — encoding 677k entries is not free even in parallel.
+        crate::debug_log::qs_log(&format!(
+            "index: loaded v{version}, re-saving as v{} in the background",
+            idx::CURRENT_VERSION
+        ));
+        let st = state.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(6));
+            if st.index.scanning.load(std::sync::atomic::Ordering::Relaxed) {
+                // A rebuild is already going to write the current layout.
+                return;
+            }
+            match idx::save(&st.index, &st.paths.index()) {
+                Ok(()) => crate::debug_log::qs_log(&format!(
+                    "index: re-saved v{version} as v{}",
+                    idx::CURRENT_VERSION
+                )),
+                Err(e) => crate::debug_log::qs_log(&format!("index: re-save failed: {e}")),
+            }
+        });
     }
-    version
+    Some(version)
 }
 
 #[tauri::command]

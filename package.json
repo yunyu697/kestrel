@@ -29,6 +29,7 @@
     "test:styles": "esbuild scripts/test-styles.mjs --bundle --platform=node --format=esm --outfile=.tmp/styles-test.mjs && node .tmp/styles-test.mjs",
     "test:motion": "node scripts/audit-transitions.mjs",
     "perf": "node scripts/perf-smoke.mjs",
+    "test:perfbaseline": "node scripts/test-perf-baseline.mjs",
     "test:installer": "esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm --outfile=.tmp/installer-test.mjs && node .tmp/installer-test.mjs",
     "test:updatejob": "esbuild scripts/test-updatejob.mjs --bundle --platform=node --format=esm --external:@tauri-apps/* --outfile=.tmp/updatejob-test.mjs && node .tmp/updatejob-test.mjs",
     "test:footer": "npm run build && node e2e/probe-footer.mjs",

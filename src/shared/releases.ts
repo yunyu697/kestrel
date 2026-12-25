@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.19.0",
+    date: "2026-12-25",
+    title: {
+      zh: "开机后更快搜到东西",
+      en: "Searchable sooner after a cold start",
+      ja: "起動直後から、より早く検索できる",
+      es: "Se puede buscar antes tras un arranque en frío",
+      "zh-TW": "開機後更快搜到東西",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引改成分段并行解压：开机读取从 1.2 s 压到 0.6 s 以内",
+          en: "The index is now split into segments decoded in parallel: the start-up read drops from 1.2 s to under 0.6 s",
+          ja: "索引を分割して並列に展開するようになり、起動時の読み込みが 1.2 秒から 0.6 秒未満に短縮",
+          es: "El índice ahora se divide en segmentos que se descomprimen en paralelo: la lectura de arranque baja de 1,2 s a menos de 0,6 s",
+          "zh-TW": "索引改成分段平行解壓：開機讀取從 1.2 s 壓到 0.6 s 以內",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引读完之前先把路径表建好，第一次搜索不再多付 70 ms",
+          en: "The path table is built before the index is announced ready, so the first search no longer pays an extra 70 ms",
+          ja: "索引の読み込み完了前にパス表を作るようにし、最初の検索で余分な 70 ミリ秒を払わなくなりました",
+          es: "La tabla de rutas se arma antes de dar el índice por listo, así que la primera búsqueda ya no paga 70 ms extra",
+          "zh-TW": "索引讀完之前先把路徑表建好，第一次搜尋不再多付 70 ms",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "旧版索引文件直接可读，不再为新格式重建整盘索引",
+          en: "An index written by an older build is read as is, instead of rebuilding the whole disk for the new layout",
+          ja: "旧版の索引ファイルはそのまま読め、新しい形式のためにディスク全体を作り直さなくなりました",
+          es: "Un índice escrito por una versión anterior se lee tal cual, sin reconstruir todo el disco por el nuevo formato",
+          "zh-TW": "舊版索引檔直接可讀，不再為新格式重建整盤索引",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "性能读数进基线门禁：比基线慢了门禁就红，不靠事后回想",
+          en: "Performance readings now gate the build: slower than the recorded baseline turns the check red instead of being noticed later",
+          ja: "性能の実測値がゲートの対象になり、記録した基準より遅いとその場で赤くなります",
+          es: "Las mediciones de rendimiento ahora forman parte de la verificación: ir más lento que la referencia registrada la marca en rojo en el momento",
+          "zh-TW": "效能讀數進基線門禁：比基線慢了門禁就紅，不靠事後回想",
+        },
+      },
+    ],
+  },
+  {
     version: "1.18.0",
     date: "2026-12-25",
     title: {

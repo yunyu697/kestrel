@@ -1,0 +1,10 @@
+{
+ "measuredOn": "2026-12-25 / 1.19.0（MS-7B54，官方 CLI 产物，同一个 67.7 万条索引串行跑）",
+ "tolerance": 0.25,
+ "metrics": {
+  "inputReadyMs": 1425,
+  "typedP50Ms": 8.6,
+  "backendP50Ms": 5,
+  "bootLoadedMs": 1543
+ }
+}

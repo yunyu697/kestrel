@@ -309,6 +309,15 @@ pub fn run() {
                         .loading
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                     let loaded = commands::index::load_persisted(&st);
+                    // Build the path arena before the "still loading" flag
+                    // clears. While it is set every query answers from the
+                    // index that is on its way; the moment it clears the user
+                    // can type, and building the arena then would land ~70 ms
+                    // of page-touching on that first query (measured: a cold
+                    // start's first query carried `arena=68.8`, the rest 0.0).
+                    if st.index.count() > 0 {
+                        st.index.warm_arena();
+                    }
                     st.index
                         .loading
                         .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -322,10 +331,6 @@ pub fn run() {
                     if loaded.is_none() || st.index.count() == 0 {
                         commands::index::spawn_rebuild(h.clone(), st.clone());
                     } else {
-                        // Same reason as `run::warm`: the path arena is one pass
-                        // over every path, and the first keystroke should not be
-                        // the thing that pays for it.
-                        st.index.warm_arena();
                         commands::index::restart_watcher(&h, &st);
                         // The window was created before the index finished
                         // loading, so its first `index_status` call returned 0

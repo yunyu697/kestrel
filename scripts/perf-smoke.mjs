@@ -1,6 +1,6 @@
 // 性能冒烟：量「双击 Ctrl 之后到结果上屏」这一条链上的四段。
 //
-//   node scripts/perf-smoke.mjs <exe> [--settle ms] [--burst] [--json]
+//   node scripts/perf-smoke.mjs <exe> [--settle ms] [--burst] [--json] [--check]
 //
 // 四段口径（同一台机器、同一个索引、串行跑）：
 //   1. 可输入：进程启动 → 页面 readyState=complete 且输入框存在且窗口可见
@@ -12,9 +12,12 @@
 //    %LOCALAPPDATA%\Kestrel\qs.log 里读这一轮的后端日志，报告「被取代的扫描」
 //   与最慢一次。这一项量的不是单次快慢，而是并发时谁在等谁。
 //
-// 为什么固化成脚本：这套读数是 release notes 的数字来源，之前每次都要现写
-// 探针、每次口径略有不同（1.7.33 那一组就记了没回头量）。口径写进代码，
-// 换版本只换 exe。
+// 6. 索引就绪：从 qs.log 读这一轮 start 的 `setup: index loaded=… (boot Nms)`
+//    与 `index: load phases read=… decode=…`。这是「开机后多久能搜到东西」——
+//    之前它只活在日志里，没有任何一条读数盯着它。
+//
+// 7. `--check`：把上面的读数与 docs/perf-baseline.json 比，超基线（含容差）
+//    以 exit 1 结束，所以它可以进发版链而不只是「看一眼」。
 import { spawn } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import { readFileSync } from "node:fs";
@@ -24,12 +27,13 @@ const argv = process.argv.slice(2);
 const exe = argv.find((a) => !a.startsWith("--"));
 const asJson = argv.includes("--json");
 const burst = argv.includes("--burst");
+const check = argv.includes("--check");
 const settleArg = argv.indexOf("--settle");
 const settle = settleArg > 0 ? Number(argv[settleArg + 1]) : 2500;
 const PORT = 9223;
 
 if (!exe) {
-  console.error("用法：node scripts/perf-smoke.mjs <exe> [--settle ms] [--burst] [--json]");
+  console.error("用法：node scripts/perf-smoke.mjs <exe> [--settle ms] [--burst] [--json] [--check]");
   process.exit(2);
 }
 
@@ -52,6 +56,9 @@ const logSince = (offset) => {
 };
 
 const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+// Taken before the process exists: everything this run writes about its own
+// start has to be inside the window.
+const bootLogOffset = logSize();
 const t0 = performance.now();
 const child = spawn(exe, [], { env, detached: true, stdio: "ignore" });
 child.unref();
@@ -243,6 +250,27 @@ if (burst) {
   };
 }
 
+// 6) 索引就绪：这一轮 start 自己写下的两行
+let boot = { loadedMs: null, loadMs: null, readMs: null, decodeMs: null, entries: null, bytes: null, saveSegments: null };
+for (const line of logSince(bootLogOffset).split(/\r?\n/)) {
+  const loaded = /setup: index loaded=\S+ count=(\d+) in (\d+)ms \(boot (\d+)ms\)/.exec(line);
+  if (loaded) {
+    boot.entries = Number(loaded[1]);
+    boot.loadMs = Number(loaded[2]);
+    boot.loadedMs = Number(loaded[3]);
+    continue;
+  }
+  const phases = /index: load phases read=(\d+)ms decode=(\d+)ms entries=\d+ bytes=(\d+)/.exec(line);
+  if (phases) {
+    boot.readMs = Number(phases[1]);
+    boot.decodeMs = Number(phases[2]);
+    boot.bytes = Number(phases[3]);
+    continue;
+  }
+  const saved = /index: save phases wait=\d+ms encode=\d+ms segments=(\d+)/.exec(line);
+  if (saved) boot.saveSegments = Number(saved[1]);
+}
+
 const report = {
   exe,
   inputReadyMs,
@@ -254,6 +282,7 @@ const report = {
   backendP95Ms: p95(runs.map((r) => r.backendMs)),
   scroll,
   burst: burstResult,
+  boot,
 };
 
 if (asJson) {
@@ -266,10 +295,43 @@ if (asJson) {
   console.log(`键入→画完       ${ms(report.paintP50Ms)} (p50)`);
   console.log(`后端搜索        ${ms(report.backendP50Ms)} (p50) / ${ms(report.backendP95Ms)} (p95)`);
   console.log(`滚动帧          max ${scroll.maxMs} ms / p95 ${scroll.p95Ms} ms / 长任务 ${scroll.longTasks}`);
+  console.log(
+    `索引就绪        boot ${ms(boot.loadedMs)}（read ${ms(boot.readMs)} / decode ${ms(boot.decodeMs)}，${boot.entries ?? "?"} 条）`,
+  );
   if (burstResult) {
     console.log(`连打 chrome     记进日志的慢扫描 ${burstResult.logged} 次 / 放弃 ${burstResult.aborted} 次`);
     console.log(`              最慢一次 ${burstResult.slowest.toFixed(1)} ms`);
     if (burstResult.abortMs.length) console.log(`              放弃时已跑 ${burstResult.abortMs.map((x) => x.toFixed(1)).join(", ")} ms`);
+  }
+}
+
+// 7) 基线校验
+if (check) {
+  const baseline = JSON.parse(readFileSync(new URL("../docs/perf-baseline.json", import.meta.url), "utf8"));
+  const tolerance = Number(baseline.tolerance);
+  const value = {
+    inputReadyMs: report.inputReadyMs,
+    typedP50Ms: report.typedP50Ms,
+    backendP50Ms: report.backendP50Ms,
+    bootLoadedMs: boot.loadedMs,
+  };
+  let bad = 0;
+  console.log(`\n基线（${baseline.measuredOn}，容差 ${Math.round(tolerance * 100)}%）`);
+  for (const [key, base] of Object.entries(baseline.metrics)) {
+    const got = value[key];
+    if (typeof got !== "number") {
+      console.log(`  ${key}  未量到（基线 ${base}）`);
+      continue;
+    }
+    // 绝对容差 2 ms：8 ms 与 10 ms 的差在计时噪声里，按比例放大只会变噪声门禁。
+    const limit = base * (1 + tolerance) + 2;
+    const ok = got <= limit;
+    if (!ok) bad++;
+    console.log(`  ${ok ? "✓" : "✗"} ${key}  ${got} ms（基线 ${base}，上限 ${limit.toFixed(1)}）`);
+  }
+  if (bad) {
+    console.error(`\n${bad} 项超出基线：先确认是不是回退，再决定改代码还是改基线`);
+    process.exitCode = 1;
   }
 }
 

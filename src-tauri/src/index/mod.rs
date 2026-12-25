@@ -680,8 +680,25 @@ fn drop_slots(
 /// The index file is compressed: the raw MessagePack payload was over 500 MB
 /// for a typical machine, mostly because every entry repeated the same path
 /// fragments. Deflate brings that down by roughly 5×.
+///
+/// v6/v7 wrote one stream (`KST6` + length + payload). v8 writes the same
+/// payload cut into independently compressed segments (`KST8`, see
+/// [`SEGMENT_ENTRIES`]); the old magic stays readable.
 const INDEX_MAGIC: &[u8; 4] = b"KST6";
-const INDEX_VERSION: u32 = 7;
+const INDEX_MAGIC_SEG: &[u8; 4] = b"KST8";
+const INDEX_VERSION: u32 = 8;
+
+/// Entries per compressed segment in the v8 file.
+///
+/// A single deflate stream can only be decoded one byte after another, and
+/// decoding the whole index is what made a cold start wait before the first
+/// query could see any file: 677k entries took 1.1-1.5 s, read end to end with
+/// the inflater and the MessagePack decoder taking turns on one core. Cutting
+/// the payload into segments that are compressed and decoded on their own turns
+/// that into one segment per core. 64k entries is ~2 MB compressed — long
+/// enough that per-segment overhead disappears, short enough that the tail
+/// segment of a small index is not mostly waste.
+const SEGMENT_ENTRIES: usize = 64 * 1024;
 
 /// Version of the index format this build writes. An index persisted with a
 /// different version is stale (different exclusions, different entry layout)
@@ -690,9 +707,18 @@ const INDEX_VERSION: u32 = 7;
 /// v7: the pinyin fields are folded to ASCII (`café` → `cafe`), so every entry
 /// written by v6 carries a truncated `py`/`pyf` that cannot match ASCII input
 /// and has to be rebuilt once.
+///
+/// v8: the same entry layout, cut into independently compressed segments so a
+/// cold start can decode it on every core at once. A v7 file stays readable
+/// (one stream) and is rewritten as v8 by the next save, so no update forces a
+/// full walk of the disk.
 pub const CURRENT_VERSION: u32 = INDEX_VERSION;
 
 /// Borrowed view of what gets written, so saving never clones the index.
+///
+/// Only the pre-v8 single-stream writer used this shape; keeping it makes the
+/// reader that still has to accept those files obvious at a glance.
+#[allow(dead_code)]
 #[derive(Serialize)]
 struct Persist<'a> {
     version: u32,
@@ -709,79 +735,130 @@ struct PersistOwned {
     entries: Vec<Entry>,
 }
 
-pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
+/// Everything in a v8 file that is not an entry.
+#[derive(Serialize)]
+struct PersistMeta<'a> {
+    version: u32,
+    roots: &'a [String],
+    built_at: i64,
+}
+
+#[derive(Deserialize)]
+struct PersistMetaOwned {
+    version: u32,
+    roots: Vec<String>,
+    built_at: i64,
+}
+
+/// MessagePack into a level-1 deflate stream, through a large buffer.
+///
+/// `rmp_serde::encode::write` emits many small writes; feeding each one straight
+/// into the compressor pays its per-call block handling for every field of every
+/// entry (measured: 9.4 s for 593k entries, with the level itself worth 0.2 s).
+fn encode_segment<T: Serialize + ?Sized>(value: &T) -> std::io::Result<Vec<u8>> {
     use flate2::write::DeflateEncoder;
     use flate2::Compression;
+    use std::io::Write as _;
 
-    // Serialise straight into the compressor while holding the read lock.
-    // Both intermediate buffers this used to allocate are gone: the old code
-    // cloned every entry (a 430 MB spike) and then built the whole uncompressed
-    // payload (220 MB) before compressing it.
-    //
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(1));
+    {
+        let mut buf = std::io::BufWriter::with_capacity(256 * 1024, &mut enc);
+        rmp_serde::encode::write(&mut buf, value).map_err(std::io::Error::other)?;
+        buf.flush()?;
+    }
+    enc.finish()
+}
+
+/// One segment back into a value, or `None` if it is not what it claims to be.
+fn decode_segment<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+    use flate2::read::DeflateDecoder;
+    let mut dec = DeflateDecoder::new(bytes);
+    rmp_serde::from_read(&mut dec).ok()
+}
+
+pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
+    save_segmented(index, file, SEGMENT_ENTRIES)
+}
+
+/// Write the index with `segment_entries` entries per compressed segment.
+///
+/// Split out only so a test can force several segments out of a handful of
+/// entries: `save` always uses [`SEGMENT_ENTRIES`], which is what the format is
+/// tuned for.
+fn save_segmented(index: &Index, file: &Path, segment_entries: usize) -> std::io::Result<()> {
+    use rayon::prelude::*;
+
     // Timed in three phases on purpose. "save took 20 s" on an idle machine is
     // otherwise indistinguishable between waiting for the write lock, encoding,
     // and hitting the disk; only the middle one is this function's own cost.
+    //
+    // Encoding straight from the store while holding the read lock, segment by
+    // segment in parallel: the old code cloned every entry (a 430 MB spike) and
+    // built the whole uncompressed payload (220 MB) before compressing it.
     let wait_start = std::time::Instant::now();
-    let compressed = {
+    let segment_size = segment_entries.max(1);
+    let (segments, count) = {
         let store = index.store.read();
         let lock_wait = wait_start.elapsed();
         let roots = index.roots.read();
-        let payload = Persist {
+        let meta = PersistMeta {
             version: INDEX_VERSION,
             roots: &roots,
             built_at: *index.last_built.read(),
-            entries: &store.entries,
         };
         // Level 1, down from 6 (and from 3): the store is a cache that is read
         // once at startup, so a few megabytes on disk are worth far less than
         // the CPU the higher levels burn every five minutes.
-        //
-        // The buffer in front of the compressor is the important part.
-        // `rmp_serde::encode::write` emits many small writes, and feeding each
-        // one straight into `DeflateEncoder` pays the compressor's per-call
-        // block handling for every field of every entry. Measured here: 9.4 s
-        // for 593k entries, and changing the compression level from 3 to 1
-        // moved it by 0.2 s — the level was never the cost, the call pattern
-        // was. A 256 KB buffer separates the two, and the two timings below
-        // now say which half the time actually goes to.
-        let serialize_start = std::time::Instant::now();
-        let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(1));
-        {
-            use std::io::Write as _;
-            let mut buf = std::io::BufWriter::with_capacity(256 * 1024, &mut enc);
-            rmp_serde::encode::write(&mut buf, &payload).map_err(std::io::Error::other)?;
-            buf.flush()?;
-        }
-        let serialize_ms = serialize_start.elapsed().as_millis();
-        let compress_start = std::time::Instant::now();
-        let compressed = enc.finish()?;
+        let encode_start = std::time::Instant::now();
+        let meta_bytes = encode_segment(&meta)?;
+        let segments: Vec<Vec<u8>> = store
+            .entries
+            .par_chunks(segment_size)
+            .map(encode_segment)
+            .collect::<Result<Vec<_>, _>>()?;
         crate::debug_log::qs_log(&format!(
-            "index: save phases wait={}ms serialize={}ms compress={}ms entries={} compressed={}",
+            "index: save phases wait={}ms encode={}ms segments={} (meta {} B) entries={} compressed={}",
             lock_wait.as_millis(),
-            serialize_ms,
-            compress_start.elapsed().as_millis(),
+            encode_start.elapsed().as_millis(),
+            segments.len() + 1,
+            meta_bytes.len(),
             store.entries.len(),
-            compressed.len()
+            meta_bytes.len() + segments.iter().map(|s| s.len()).sum::<usize>(),
         ));
-        compressed
+        (Some(meta_bytes).into_iter().chain(segments).collect::<Vec<_>>(), store.entries.len())
     };
 
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut out = Vec::with_capacity(compressed.len() + 12);
-    out.extend_from_slice(INDEX_MAGIC);
-    out.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
-    out.extend_from_slice(&compressed);
+    // Header: magic, version as a plain u32 (so `peek_version` never has to
+    // decompress anything), segment count, one length per segment.
+    let header = 12 + 8 * segments.len();
+    let total = header + segments.iter().map(|s| s.len()).sum::<usize>();
 
     let write_start = std::time::Instant::now();
     let tmp = file.with_extension("tmp");
-    std::fs::write(&tmp, &out)?;
+    {
+        use std::io::Write as _;
+        let f = std::fs::File::create(&tmp)?;
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+        w.write_all(INDEX_MAGIC_SEG)?;
+        w.write_all(&INDEX_VERSION.to_le_bytes())?;
+        w.write_all(&(segments.len() as u32).to_le_bytes())?;
+        for segment in &segments {
+            w.write_all(&(segment.len() as u64).to_le_bytes())?;
+        }
+        for segment in &segments {
+            w.write_all(segment)?;
+        }
+        w.flush()?;
+    }
     std::fs::rename(tmp, file)?;
     crate::debug_log::qs_log(&format!(
-        "index: save write={}ms bytes={}",
+        "index: save write={}ms bytes={} entries={}",
         write_start.elapsed().as_millis(),
-        out.len()
+        total,
+        count
     ));
     Ok(())
 }
@@ -791,12 +868,16 @@ pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
 /// `load` builds the whole entry vector before the caller can find out the
 /// version is stale, so an update from an older format used to hold both the
 /// old and the new index in memory at the same time. The version is the first
-/// field of the payload, so a handful of decompressed bytes is enough.
+/// field of the payload, so a handful of decompressed bytes is enough — and in
+/// the segmented format it is not even compressed.
 pub fn peek_version(file: &Path) -> Option<u32> {
     use flate2::read::DeflateDecoder;
     use std::io::Read;
 
     let bytes = std::fs::read(file).ok()?;
+    if bytes.len() >= 8 && &bytes[..4] == INDEX_MAGIC_SEG {
+        return Some(u32::from_le_bytes(bytes[4..8].try_into().ok()?));
+    }
     if bytes.len() <= 12 || &bytes[..4] != INDEX_MAGIC {
         return None; // Legacy uncompressed file: let `load` deal with it.
     }
@@ -827,6 +908,66 @@ pub fn peek_version(file: &Path) -> Option<u32> {
     u32::try_from(v).ok()
 }
 
+/// Decode a v8 file: header, then one segment per core.
+///
+/// The meta segment is decoded first (it carries the version, which has to be
+/// judged before the entries are worth building), then the entry segments are
+/// inflated and decoded in parallel — each one is an independent deflate stream
+/// and an independent MessagePack array, so nothing is shared between them.
+/// Segment order is file order, so the entry order the ranking depends on is
+/// preserved exactly.
+fn decode_segmented(bytes: &[u8]) -> Option<PersistOwned> {
+    use rayon::prelude::*;
+
+    if bytes.len() < 12 {
+        return None;
+    }
+    let version = u32::from_le_bytes(bytes[4..8].try_into().ok()?);
+    let segments = u32::from_le_bytes(bytes[8..12].try_into().ok()?) as usize;
+    if segments == 0 {
+        return None;
+    }
+    // Lengths first, then the slices they describe: a truncated or edited file
+    // must come back as `None`, not as a slice panic.
+    let mut offset = 12usize;
+    let mut lengths = Vec::with_capacity(segments);
+    for _ in 0..segments {
+        let end = offset.checked_add(8)?;
+        let len = u64::from_le_bytes(bytes.get(offset..end)?.try_into().ok()?);
+        lengths.push(usize::try_from(len).ok()?);
+        offset = end;
+    }
+    let mut spans = Vec::with_capacity(segments);
+    for len in lengths {
+        let end = offset.checked_add(len)?;
+        if end > bytes.len() {
+            return None;
+        }
+        spans.push(&bytes[offset..end]);
+        offset = end;
+    }
+
+    let meta: PersistMetaOwned = decode_segment(spans[0])?;
+    if meta.version != version {
+        return None;
+    }
+    let parts: Vec<Vec<Entry>> = spans[1..]
+        .par_iter()
+        .map(|span| decode_segment::<Vec<Entry>>(span))
+        .collect::<Option<Vec<_>>>()?;
+    let total: usize = parts.iter().map(|p| p.len()).sum();
+    let mut entries = Vec::with_capacity(total);
+    for part in parts {
+        entries.extend(part);
+    }
+    Some(PersistOwned {
+        version: meta.version,
+        roots: meta.roots,
+        built_at: meta.built_at,
+        entries,
+    })
+}
+
 /// Load a previously persisted index.
 ///
 /// Returns the format version of the loaded index so the caller can tell a
@@ -834,22 +975,36 @@ pub fn peek_version(file: &Path) -> Option<u32> {
 pub fn load(index: &Index, file: &Path) -> Option<u32> {
     use flate2::read::DeflateDecoder;
 
+    let read_start = std::time::Instant::now();
     let bytes = std::fs::read(file).ok()?;
-    let payload = if bytes.len() > 12 && &bytes[..4] == INDEX_MAGIC {
-        // Decode while decompressing, so the 220 MB uncompressed payload never
-        // exists as a buffer of its own.
+    let read_ms = read_start.elapsed().as_millis();
+    let decode_start = std::time::Instant::now();
+    let payload = if bytes.len() >= 12 && &bytes[..4] == INDEX_MAGIC_SEG {
+        decode_segmented(&bytes)?
+    } else if bytes.len() > 12 && &bytes[..4] == INDEX_MAGIC {
+        // v6/v7: one stream, decoded while decompressing so the 220 MB
+        // uncompressed payload never exists as a buffer of its own.
         let mut dec = DeflateDecoder::new(&bytes[12..]);
         rmp_serde::from_read(&mut dec).ok()?
     } else {
         // Legacy index written before compression was introduced.
         rmp_serde::from_slice::<PersistOwned>(&bytes).ok()?
     };
+    let decode_ms = decode_start.elapsed().as_millis();
     if payload.version > INDEX_VERSION {
         return None;
     }
     let version = payload.version;
     let roots = payload.roots;
     let built = payload.built_at;
+    crate::debug_log::qs_log(&format!(
+        "index: load phases read={}ms decode={}ms entries={} bytes={} (boot {}ms)",
+        read_ms,
+        decode_ms,
+        payload.entries.len(),
+        bytes.len(),
+        crate::debug_log::boot_ms()
+    ));
     index.replace(payload.entries, roots);
     *index.last_built.write() = built;
     Some(version)
@@ -1148,6 +1303,43 @@ mod tests {
             .find(|e| e.name.ends_with("中文文件.txt"))
             .expect("cjk");
         assert!(!cjk.pyf.is_empty(), "pinyin was lost");
+        drop(store);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// v8 cuts the payload into independently compressed segments, so the round
+    /// trip has to survive a boundary and keep the order the ranking depends on:
+    /// six entries in segments of two is three entry segments plus the meta one.
+    #[test]
+    fn round_trips_across_segment_boundaries() {
+        let dir = temp("segments");
+        let mut entries = Vec::new();
+        for i in 0..6 {
+            let path = dir.join(format!("f{i}.txt"));
+            std::fs::write(&path, b"x").expect("file");
+            entries.push(entry(&path.to_string_lossy()));
+        }
+        let index = Index::new();
+        index.replace(entries.clone(), vec![dir.to_string_lossy().to_string()]);
+        let file = dir.join("index.bin");
+        save_segmented(&index, &file, 2).expect("save");
+
+        let bytes = std::fs::read(&file).expect("read");
+        assert_eq!(&bytes[..4], INDEX_MAGIC_SEG, "written in the segmented form");
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().expect("segments")),
+            4,
+            "three entry segments plus the meta segment"
+        );
+
+        let loaded = Index::new();
+        assert_eq!(peek_version(&file), Some(INDEX_VERSION));
+        assert_eq!(load(&loaded, &file), Some(INDEX_VERSION));
+        let store = loaded.store.read();
+        let expected: Vec<&str> = entries.iter().map(|e| &*e.path).collect();
+        let got: Vec<&str> = store.entries.iter().map(|e| &*e.path).collect();
+        assert_eq!(got, expected, "segment order must survive the round trip");
         drop(store);
 
         let _ = std::fs::remove_dir_all(&dir);
