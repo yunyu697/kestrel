@@ -349,17 +349,22 @@ assert.ok(motionRules >= 30, `只扫到 ${motionRules} 条过渡/动画，正则
 
 // The toast's exit is CSS; this number only decides when the node may be
 // dropped. If they drift, the toast either blinks away mid-animation or sits
-// parked for a few frames after its own fade.
+// parked for a few frames after its own fade. One copy now lives in
+// shared/toast, and both windows have to keep reading it from there.
 const fastMs = themeCss.match(/--dur-fast:\s*(\d+)ms/)?.[1];
+const toastShared = read("../src/shared/toast.ts");
+assert.equal(
+  toastShared.match(/export const TOAST_EXIT_MS = (\d+);/)?.[1],
+  fastMs,
+  `shared/toast 的 TOAST_EXIT_MS 与 --dur-fast=${fastMs}ms 不一致`,
+);
 for (const [p, label] of [
   ["../src/launcher/Launcher.tsx", "启动器"],
   ["../src/settings/Settings.tsx", "设置页"],
 ]) {
-  const got = read(p).match(/const TOAST_EXIT_MS = (\d+);/)?.[1];
-  assert.equal(
-    got,
-    fastMs,
-    `${label}的 TOAST_EXIT_MS=${got} 与 --dur-fast=${fastMs}ms 不一致`,
+  assert.ok(
+    /from "\.\.\/shared\/toast"/.test(read(p)),
+    `${label}没有从 shared/toast 取提示通道：两个窗口会各自定义停留时长`,
   );
 }
 
@@ -425,7 +430,9 @@ assert.ok(
     "输入框没按「空态 ↔ 结果」的翻转开窗：逐字输入又会整屏重播入场",
   );
   assert.ok(
-    /const enterMode = \(next: Mode \| \(\(prev: Mode\) => Mode\)\) => \{\s*\n\s*arriveRef\.current = true;/.test(tsx),
+    /const enterMode = \(next: Mode \| \(\(prev: Mode\) => Mode\)\) => \{[\s\S]{0,400}?arriveRef\.current = true;\s*\n\s*setMode\(target\);/m.test(
+      tsx,
+    ),
     "切面板没走 enterMode：面板到来了却不播入场，或者有人绕过它直接 setMode",
   );
   assert.ok(
@@ -550,11 +557,149 @@ for (const [p, css] of [
 }
 assert.equal(hintOwners, 4, `只找到 ${hintOwners} 处提示入场，台账值是 3 处 hint-in + 1 处 spot-in`);
 
+// ---- a panel swap has a direction ----
+// Measured in 1.10.0 before this landed: switching to the app browser left
+// `.body` at `transform: none` with zero running animations — every panel swap
+// was a hard cut. The rule is that the incoming panel comes from the side its
+// own rank sits on, so the sign is derived once, from MODE_ORDER, and never
+// typed at a call site.
+assert.ok(
+  /const MODE_ORDER: Mode\[\] = \["search", "apps", "windows", "clipboard", "notes"\]/.test(launcherTsx),
+  "Launcher.tsx 的 MODE_ORDER 不是「search 为首、四面板固定次序」：方向没有唯一定义",
+);
+assert.ok(
+  /modeDirRef\.current =\s*MODE_ORDER\.indexOf\(target\) > MODE_ORDER\.indexOf\(mode\) \? "in" : "back"/.test(
+    launcherTsx,
+  ),
+  "enterMode 没有按 MODE_ORDER 的次序定方向：进退会由调用点各自猜",
+);
+assert.ok(
+  /<div className="body" ref=\{bodyRef\} data-dir=\{modeDirRef\.current\}>/.test(launcherTsx),
+  "`.body` 没挂 bodyRef/data-dir：切换时既重启不了动画也读不到方向",
+);
+assert.ok(
+  launcherSkinCss.includes('data-dir=""') && /first paint/.test(launcherSkinCss),
+  "launcher.css 没写 data-dir 的空值语义（首屏不滑）",
+);
+assert.equal(
+  themeCss.match(/--slide-panel:\s*(\d+)px/)?.[1],
+  "8",
+  "theme.css 的 --slide-panel 不是 8px：面板横移没有单一出处",
+);
+// Axis and sign, per direction. A skin may retune the distance, never the axis
+// or the side — that is what makes the motion readable as "in" / "back".
+const dirFrames = {
+  "mode-side-in": { sign: "", axis: "translateX" },
+  "mode-back-in": { sign: "-1 *", axis: "translateX" },
+};
+for (const [name, want] of Object.entries(dirFrames)) {
+  const body = launcherSkinCss.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+  assert.ok(body, `launcher.css 缺 @keyframes ${name}`);
+  const from = body.match(/from\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.ok(
+    from.includes(`${want.axis}(`) && from.includes("var(--slide-panel)"),
+    `@keyframes ${name} 没走 ${want.axis}(var(--slide-panel))：方向轴被换掉了`,
+  );
+  assert.ok(
+    from.includes(want.sign),
+    `@keyframes ${name} 的符号不是「${want.sign || "正"}」：进退两个方向会滑向同一边`,
+  );
+  const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+  assert.ok(
+    props.every((p) => p === "opacity" || p === "transform"),
+    `${name} 动了合成器搬不动的属性（${[...new Set(props)].join(" / ")}）`,
+  );
+}
+for (const dir of ["in", "back"]) {
+  assert.ok(
+    new RegExp(`\\.body\\[data-dir="${dir}"\\]\\s*\\{\\s*animation:\\s*mode-${dir === "in" ? "side" : "back"}-in var\\(--dur\\) var\\(--ease\\) both`).test(
+      launcherSkinCss,
+    ),
+    `.body[data-dir="${dir}"] 没挂 mode-*-in var(--dur) var(--ease) both`,
+  );
+}
+
+// ---- keyboard navigation moves the list on the highlight's beat ----
+// `scrollIntoView` teleports: measured in 1.10.0, the selected row's tint was
+// still easing (120 ms background transition) while the port had already
+// jumped in the same frame. One gesture, one beat.
+const scrollBeat = read("../src/launcher/scroll-beat.ts");
+assert.ok(
+  !/scrollIntoView/.test(launcherTsx),
+  "Launcher.tsx 还有 scrollIntoView：键盘导航会和 120ms 的高亮各走各的节拍",
+);
+for (const tok of ["--dur-fast", "--ease-soft"]) {
+  assert.ok(scrollBeat.includes(tok), `scroll-beat 没从 ${tok} 取值：滚动时长/曲线绕过了令牌`);
+}
+for (const guard of ["dataset.anim === \"off\"", "prefers-reduced-motion", "cancelAnimationFrame"]) {
+  assert.ok(
+    scrollBeat.includes(guard),
+    `scroll-beat 缺 ${guard}：要么动画关不掉，要么连按 ↓ 会排队漂移`,
+  );
+}
+// The unit is the trap: the computed value of `--dur-fast: 120ms` reads back as
+// `".12s"`, so `parseFloat` alone yields 0.12 and the walk finishes in a tenth of
+// a millisecond (measured on the 1.11.0 build: 39 px in the first frame).
+assert.ok(
+  /m\[2\] === "s" \? n \* 1000/.test(scrollBeat),
+  "scroll-beat 没把 .12s 归一成毫秒：令牌回读成秒时整段节拍会消失",
+);
+assert.equal(
+  (launcherTsx.match(/glideRowIntoView\(/g) || []).length,
+  2,
+  "两个选择器（结果列表、剪贴板/窗口面板）没有都改走 glideRowIntoView",
+);
+
+// ---- one-shot feedback: one channel, three readings ----
+const holds = [...toastShared.matchAll(/(ok|warn|bad): (\d+),/g)].map((m) => [m[1], Number(m[2])]);
+assert.equal(holds.length, 3, "shared/toast 的 TOAST_HOLD 不是三档");
+const holdOf = Object.fromEntries(holds);
+assert.ok(
+  holdOf.bad > holdOf.warn && holdOf.warn > holdOf.ok,
+  `停留时长没有随严重度递增（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}）：失败还是一闪而过`,
+);
+for (const kind of ["ok", "warn", "bad"]) {
+  assert.ok(
+    new RegExp(`${kind}: "(check|info|close)"`).test(toastShared),
+    `shared/toast 没给 ${kind} 一个符号：三条通道只能靠句子区分`,
+  );
+}
+for (const [p, label, tag] of [
+  ["../src/launcher/Launcher.tsx", "启动器", "showToast"],
+  ["../src/settings/Settings.tsx", "设置页", "flashToast"],
+]) {
+  const src = read(p);
+  assert.ok(/data-kind=\{toastKind\}/.test(src), `${label}的 toast 没写 data-kind：三条通道画得一模一样`);
+  assert.ok(/TOAST_HOLD\[kind\]/.test(src), `${label}没用 TOAST_HOLD[kind]：停留时长又写死了`);
+  assert.ok(new RegExp(`${tag}\\([^;\\n]*"bad"\\)`).test(src), `${label}没有一处失败提示标成 bad`);
+}
+assert.ok(
+  /showToast\([^;\n]*"warn"\)/.test(launcherTsx) && /flash(?:Toast)?\([^;\n]*"warn"\)/.test(read("../src/settings/Settings.tsx")),
+  "warn 档没有任何调用点：这一档等于不存在",
+);
+for (const themeName of ["light", "dark"]) {
+  const block = themeCss.match(new RegExp(`:root\\[data-theme="${themeName}"\\]\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+  assert.ok(block.includes("--bad:"), `${themeName} 主题缺 --bad`);
+  assert.ok(block.includes("--warn-fg:") && block.includes("--bad-fg:"), `${themeName} 主题缺提示前景色`);
+}
+for (const [kind, token] of [
+  ["warn", "--warn"],
+  ["bad", "--bad"],
+]) {
+  assert.ok(
+    new RegExp(`\\.toast\\[data-kind="${kind}"\\]\\s*\\{\\s*background:\\s*var\\(${token}\\)`).test(themeCss),
+    `theme.css 的 .toast[data-kind="${kind}"] 没上 var(${token})：失败与确认还是同一个颜色`,
+  );
+}
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
     `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环；` +
     `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈；` +
     `一次性提示 4 处走 hint-in/spot-in，按键级表面零占用；` +
-    `行入场只在到达时播 1 次（${entranceFrames} 个入场关键帧位移全部走 --rise-*）`,
+    `行入场只在到达时播 1 次（${entranceFrames} 个入场关键帧位移全部走 --rise-*）；` +
+    `面板切换按 MODE_ORDER 定方向（横移 ${themeCss.match(/--slide-panel:\s*(\d+)px/)?.[1]}px，首屏不滑）；` +
+    `键盘导航与 120ms 高亮同节拍滚动（scrollIntoView 已清零）；` +
+    `一次性反馈单通道三档（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}ms，各带符号）`,
 );

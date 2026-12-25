@@ -1,0 +1,133 @@
+// Scrolling to the selected row is the second half of one gesture, so it has to
+// travel on the same beat as the tint that moves to it.
+//
+// Measured before this existed (1.10.0, CDP): pressing ↓ moved the selection
+// highlight with a 120 ms background transition, while `scrollIntoView` had
+// already teleported the port in the same frame — the row the user was being
+// told to look at arrived before the mark that pointed at it, and at held-down
+// key speed the two never lined up. `behavior: "smooth"` is not the fix: its
+// duration is the browser's (~300 ms, its own curve) and ignores both the beat
+// tokens and `prefers-reduced-motion`.
+//
+// So the port is walked here over `--dur-fast` with `--ease-soft`, read from the
+// same stylesheet the CSS animations use, and stopped outright when motion is
+// off. Only `scrollTop` is written; no layout is read back inside the frame.
+
+const FALLBACK_MS = 120;
+
+/** The beat token, in ms. A skin may retune `--dur-fast`; keep them in step.
+ *
+ *  The unit matters: the computed value of a custom property is normalised, so
+ *  `--dur-fast: 120ms` reads back as `".12s"`. `parseFloat` alone turns that into
+ *  0.12, i.e. a 0.12 ms walk — measured on the 1.11.0 build, the port jumped 39 px
+ *  in the first frame and the whole beat was invisible. */
+function beatMs(): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue("--dur-fast").trim();
+  const m = /^([\d.]+)\s*(ms|s)?$/.exec(raw);
+  if (!m) return FALLBACK_MS;
+  const n = Number.parseFloat(m[1]);
+  const ms = m[2] === "s" ? n * 1000 : n;
+  return Number.isFinite(ms) && ms > 0 ? ms : FALLBACK_MS;
+}
+
+/** Tokens are cubic-bezier(); solve x → t, then read y. */
+function easing(): (t: number) => number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue("--ease-soft").trim();
+  const m = /cubic-bezier\(([^)]+)\)/.exec(raw);
+  if (!m) return (t) => t;
+  const [x1, y1, x2, y2] = m[1].split(",").map((v) => Number.parseFloat(v));
+  if (![x1, y1, x2, y2].every((v) => Number.isFinite(v))) return (t) => t;
+  const curve = (t: number, a: number, b: number) => {
+    const u = 1 - t;
+    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+  };
+  return (p) => {
+    if (p <= 0) return 0;
+    if (p >= 1) return 1;
+    let lo = 0;
+    let hi = 1;
+    let t = p;
+    for (let i = 0; i < 20; i++) {
+      const x = curve(t, x1, x2);
+      if (Math.abs(x - p) < 1e-4) break;
+      if (x < p) lo = t;
+      else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return curve(t, y1, y2);
+  };
+}
+
+/** Motion is off for either of the two reasons the app already honours. */
+function still(): boolean {
+  return (
+    document.documentElement.dataset.anim === "off" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+let frame = 0;
+
+/**
+ * Walk `port` to `target` over one beat, replacing any walk already in flight.
+ * Holding ↓ fires a step per keypress; queueing one animation per step would
+ * leave the list drifting after the keys stop, so the newest destination wins.
+ */
+export function glideTo(port: HTMLElement, target: number): void {
+  if (frame) {
+    cancelAnimationFrame(frame);
+    frame = 0;
+  }
+  const limit = Math.max(0, port.scrollHeight - port.clientHeight);
+  const to = Math.max(0, Math.min(limit, target));
+  const from = port.scrollTop;
+  const delta = to - from;
+  if (Math.abs(delta) < 0.5) return;
+  if (still()) {
+    port.scrollTop = to;
+    return;
+  }
+  const ms = beatMs();
+  const ease = easing();
+  const start = performance.now();
+  const step = (now: number) => {
+    const p = Math.min(1, (now - start) / ms);
+    port.scrollTop = from + delta * ease(p);
+    if (p < 1) frame = requestAnimationFrame(step);
+    else frame = 0;
+  };
+  frame = requestAnimationFrame(step);
+}
+
+/**
+ * Where `scrollIntoView({ block: "nearest" })` would put the port, plus the
+ * sticky-label budget: a jump that lands a row flush with the port's top edge
+ * puts it under the letter band, which is what the old extra 8 px correction in
+ * the launcher was patching after the fact. Computed before the scroll instead,
+ * so the walk has one destination and never overshoots then snaps back.
+ */
+export function rowIntoView(
+  port: HTMLElement | null,
+  row: HTMLElement | null,
+  band = 0,
+): number | null {
+  if (!port || !row) return null;
+  const p = port.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  const topEdge = p.top + band;
+  let target = port.scrollTop;
+  if (r.top < topEdge) target += r.top - topEdge;
+  else if (r.bottom > p.bottom) target += r.bottom - p.bottom;
+  const limit = Math.max(0, port.scrollHeight - port.clientHeight);
+  return Math.max(0, Math.min(limit, target));
+}
+
+/** Convenience: compute and walk in one call. */
+export function glideRowIntoView(
+  port: HTMLElement | null,
+  row: HTMLElement | null,
+  band = 0,
+): void {
+  const target = rowIntoView(port, row, band);
+  if (target !== null && port) glideTo(port, target);
+}

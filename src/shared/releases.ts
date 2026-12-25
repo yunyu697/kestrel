@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.11.0",
+    date: "2026-12-25",
+    title: {
+      zh: "切换面板有方向，键盘滚动跟上线，失败不再混在确认里",
+      en: "Panels swap in a direction, the list scrolls on the highlight's beat, failures stop looking like confirmations",
+      ja: "パネルの切り替えに方向が付き、キーボードのスクロールが強調と同期し、失敗が確認と同じ見た目でなくなりました",
+      es: "Los paneles cambian con dirección, la lista se desplaza al ritmo del resaltado y los fallos dejan de parecer confirmaciones",
+      "zh-TW": "切換面板有方向，鍵盤捲動跟上線，失敗不再混在確認裡",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "面板切换按固定次序横移进场：往下走从右侧来，返回从左侧来；首屏不滑",
+          en: "Panels now slide in along a fixed order — deeper panels arrive from the right, going back arrives from the left; the first paint does not slide",
+          ja: "パネルは決まった順序で横から入ります。深いパネルは右から、戻るときは左から。初回表示は動きません",
+          es: "Los paneles entran deslizándose según un orden fijo: hacia dentro desde la derecha, al volver desde la izquierda; la primera pintura no se desliza",
+          "zh-TW": "面板切換按固定次序橫移進場：往下走從右側來，返回從左側來；首屏不滑",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "↑↓ 选择：列表与高亮同走 120ms 节拍，不再列表先跳到位",
+          en: "↑↓ now scrolls the list on the same 120 ms beat as the highlight, instead of jumping while the tint is still fading",
+          ja: "↑↓ での選択時、リストと強調が同じ 120ms で動きます。強調がまだ遷移中なのにリストだけ先に飛ぶことはありません",
+          es: "↑↓ desplaza la lista en el mismo pulso de 120 ms que el resaltado, en lugar de saltar mientras el tono aún se desvanece",
+          "zh-TW": "↑↓ 選擇：列表與高亮同走 120ms 節拍，不再列表先跳到",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "一次性提示分确认、提醒、失败三档，各有符号与停留时长，失败停 3.2 秒",
+          en: "One-shot notices now read as confirmation, warning or failure — each with its own glyph and hold time; a failure stays 3.2 s",
+          ja: "一時的な通知を確認・注意・失敗の三種に分け、それぞれ記号と表示時間を持たせました。失敗は 3.2 秒残ります",
+          es: "Los avisos ahora se distinguen en confirmación, advertencia y fallo, cada uno con su símbolo y su tiempo; un fallo permanece 3,2 s",
+          "zh-TW": "一次性提示分確認、提醒、失敗三檔，各有符號與停留時長，失敗停 3.2 秒",
+        },
+      },
+    ],
+  },
+  {
     version: "1.10.0",
     date: "2026-12-25",
     title: {

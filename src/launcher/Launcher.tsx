@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
+import { glideRowIntoView } from "./scroll-beat";
+import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
 import { api } from "../shared/api";
 import { setLang, t, useLang } from "../shared/i18n";
@@ -35,6 +37,16 @@ import type { AppEntry, ClipboardItem, FileInfo, RecentHit, SearchHit, Settings,
 // screen: same list, same keys, but its rows come from the app catalogue
 // instead of a search.
 type Mode = "search" | "clipboard" | "windows" | "notes" | "apps";
+
+/** The launcher's own compass.  The empty search screen is the root; every panel
+ *  hangs off it, and the panels keep a fixed order among themselves so a jump
+ *  between two of them has a direction too.  Index order is the only thing that
+ *  decides which way the body slides — no per-call-site sign to get wrong. */
+const MODE_ORDER: Mode[] = ["search", "apps", "windows", "clipboard", "notes"];
+
+/** Which way the next body arrives: "in" comes from the right, "back" from the
+ *  left, "" is the first paint (nothing to be relative to, so no slide). */
+type ModeDir = "in" | "back" | "";
 
 /**
  * Footer numbers for a search response.
@@ -113,10 +125,8 @@ const PANEL_COMMANDS = new Set(["cmd.clipboard", "cmd.notes", "cmd.apps"]);
 /** How many recently opened programs the app browser pins above the buckets. */
 const RECENT_APPS = 6;
 
-/** How long the toast spends leaving before its node is dropped. Mirrors
- *  `--dur-fast` in theme.css — CSS runs the exit, this only decides when the
- *  element may be unmounted, and `test:styles` fails if the two drift apart. */
-const TOAST_EXIT_MS = 120;
+/** One channel, three readings: hold time and glyph now live in shared/toast so
+ *  the settings window cannot drift from this one. */
 
 /** Extensions the "runas" verb can actually elevate. Anything else makes the
  *  shell answer with an error dialog instead of a UAC prompt, so those hits
@@ -278,14 +288,38 @@ export default function Launcher() {
   // as-is by the commit that mounts the rows, with no timer and no extra render.
   const arriveRef = useRef(true); // the list the launcher opens with does arrive
   const arriving = arriveRef.current;
+  // Direction lives in a ref for the same reason `arriveRef` does: the commit
+  // that mounts the new panel reads it, and a state write at this point has not
+  // landed yet when the body's own effect runs.
+  const modeDirRef = useRef<ModeDir>("");
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   // A panel swap is an arrival too, and every screen switch goes through here so
   // none of the twenty-odd call sites can forget to open the window. It takes
   // the same two shapes `setMode` does, including the functional one the toggles
   // use ("clipboard → search if it is already clipboard").
   const enterMode = (next: Mode | ((prev: Mode) => Mode)) => {
+    const target = typeof next === "function" ? next(mode) : next;
+    if (target !== mode) {
+      // The body slides the way the panel sits relative to the one on screen:
+      // deeper in the order comes from the right, shallower leaves to the left.
+      modeDirRef.current =
+        MODE_ORDER.indexOf(target) > MODE_ORDER.indexOf(mode) ? "in" : "back";
+    }
     arriveRef.current = true;
-    setMode(next);
+    setMode(target);
   };
+  // `.body` is one element shared by every panel, so a mode change does not
+  // remount it and the `animation` shorthand would never restart on its own.
+  // Clearing it for one layout pass and letting the stylesheet put it back is
+  // the whole trick — no second element, no key that would also remount the
+  // preview panel sitting beside the list.
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el || !modeDirRef.current) return;
+    el.style.animation = "none";
+    void el.offsetWidth;
+    el.style.animation = "";
+  }, [mode]);
   // The installed-app catalogue, loaded once per open of the browser.
   const [apps, setApps] = useState<AppEntry[]>([]);
   // Recents travel with it: the browser pins the programs opened from the
@@ -306,6 +340,7 @@ export default function Launcher() {
   });
   const shownCount = status.state === "scanning" || status.state === "rebuilding" ? status.scanned : status.count;
   const [toast, setToast] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quick, setQuick] = useState(false);
@@ -388,15 +423,16 @@ export default function Launcher() {
   // tracked separately because a second message can arrive while the first is
   // still leaving — the hold has to restart from the new text, and the exit
   // timer from that hold, never from the previous message's clock.
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, kind: ToastKind = "ok") => {
     if (toastHold.current) window.clearTimeout(toastHold.current);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     setToastOut(false);
     setToast(msg);
+    setToastKind(kind);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
       toastTimer.current = window.setTimeout(() => setToast(null), TOAST_EXIT_MS);
-    }, 1600);
+    }, TOAST_HOLD[kind]);
   }, []);
 
   // Result-row height. The moving selection highlight is positioned in JS, so
@@ -645,10 +681,10 @@ export default function Launcher() {
       // 1.4.0 decides by where the user came back from, which is invisible on
       // screen: without a word, "we deliberately did not move" and "the jump is
       // broken" look exactly the same.
-      if (e.payload === "other-app") showToast(t("刚才经过了其它程序，所以目录没有跳转"));
+      if (e.payload === "other-app") showToast(t("刚才经过了其它程序，所以目录没有跳转"), "warn");
       // Explorer was in front but its folder could not be read — say so
       // instead of leaving the user with a jump that silently did nothing.
-      else if (e.payload === "no-record") showToast(t("没读到资源管理器里的目录，可以手动输入路径"));
+      else if (e.payload === "no-record") showToast(t("没读到资源管理器里的目录，可以手动输入路径"), "warn");
     });
     const u8 = await win.listen("quickswitch://jump", () => {
       const st = qsRef.current;
@@ -1093,20 +1129,14 @@ export default function Launcher() {
       quick && query === ""
         ? (list.querySelector('.qs-dir[data-selected="true"]') as HTMLElement | null)
         : (list.querySelector(`[data-idx="${selected}"]`) as HTMLElement | null);
-    row?.scrollIntoView({ block: "nearest" });
-    // `nearest` parks an upward jump flush with the scroll port, which is under
-    // the sticky section label. `scroll-margin-top` on the row covers the common
-    // case, but a jump across a hundred rows landed 8px short (measured: row top
-    // 168, label band 150–176), so the last step is done here against the label's
-    // real bottom edge.
-    const port = list.parentElement;
+    // `nearest` parks an upward jump flush with the scroll port, which sits under
+    // the sticky section label, so the label's height is part of the budget —
+    // measured *before* the walk now, not corrected after an instant jump.
+    const port = list.parentElement as HTMLElement | null;
     const label = list.querySelector(".ab-letter") as HTMLElement | null;
-    if (row && port && label) {
-      const portTop = port.getBoundingClientRect().top;
-      const band = label.getBoundingClientRect().bottom - portTop;
-      const top = row.getBoundingClientRect().top - portTop;
-      if (top < band - 1 && port.scrollTop > 0) port.scrollTop -= band - top;
-    }
+    const band =
+      port && label ? Math.max(0, label.getBoundingClientRect().bottom - port.getBoundingClientRect().top) : 0;
+    glideRowIntoView(port, row, band);
   }, [selected, dirSel, hits, quick, query, qsDirN, qsFileHits.length]);
 
   // ---- the two tool panels keep their own cursor ----
@@ -1119,7 +1149,8 @@ export default function Launcher() {
     if (mode !== "clipboard" && mode !== "windows") return;
     const host = mode === "clipboard" ? clipRef.current : winRef.current;
     const sel = host?.querySelector('[data-selected="true"]') as HTMLElement | null;
-    sel?.scrollIntoView({ block: "nearest" });
+    // `.clip-list` is the scroll port itself, so `host` is both container and row parent.
+    glideRowIntoView(host, sel);
   }, [mode, clipSel, winSel, clipboard.length, windows.length]);
 
   /**
@@ -1214,7 +1245,7 @@ export default function Launcher() {
         await api.runCommand(raw, admin);
         if (settings?.closeAfterOpen) api.hideLauncher();
       } catch (err) {
-        showToast(String(err));
+        showToast(String(err), "bad");
       }
     },
     [query, settings?.closeAfterOpen, showToast],
@@ -1623,7 +1654,7 @@ export default function Launcher() {
         runSearch(query);
       }
     } catch {
-      showToast(t("新建文件夹失败"));
+      showToast(t("新建文件夹失败"), "bad");
     }
   };
 
@@ -1682,7 +1713,7 @@ export default function Launcher() {
         api
           .fileHashes(p)
           .then((h) => setHashModal({ path: p, loading: false, ...h }))
-          .catch(() => { setHashModal(null); showToast(t("计算校验和失败")); });
+          .catch(() => { setHashModal(null); showToast(t("计算校验和失败"), "bad"); });
         return;
       case "notepad": await api.spawnProgram("notepad.exe", p); break;
       case "term": await api.openTerminal(p); break;
@@ -1911,7 +1942,7 @@ export default function Launcher() {
           }
         />
 
-        <div className="body">
+        <div className="body" ref={bodyRef} data-dir={modeDirRef.current}>
           {mode === "search" && (
             <>
               {qsHeadText && <div className="qs-head">{qsHeadText}</div>}
@@ -2636,8 +2667,9 @@ export default function Launcher() {
       )}
 
       {toast && (
-        <div className="toast" data-out={toastOut ? "true" : undefined}>
-          {toast}
+        <div className="toast" data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+          <Icon name={TOAST_ICON[toastKind]} size={13} />
+          <span className="msg">{toast}</span>
         </div>
       )}
 

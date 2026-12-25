@@ -368,6 +368,49 @@
   position: relative;
 }
 
+/* ---- a panel taking over the body ---- */
+/* Measured before this existed (1.10.0, CDP): switching to the app browser left
+   `.body` at `transform: none` with zero running animations — every panel swap
+   was a hard cut, so the only thing saying "this is a different screen" was the
+   content itself. The direction comes from MODE_ORDER in Launcher.tsx (the empty
+   search screen is the root, the four panels keep a fixed order), so no call
+   site has to pass a sign.
+
+   The element is shared by every mode, so it is never remounted and the
+   animation cannot restart on its own: `enterMode` clears the shorthand for one
+   layout pass and lets these rules put it back. `data-dir=""` is the first
+   paint — nothing to be relative to, so the launcher opens without a slide
+   (the rows still play their own arrival).
+
+   Only translateX + opacity. The sticky letter band and the preview panel live
+   inside this box; anything that moved layout would re-measure them mid-beat. */
+.body[data-dir="in"] {
+  animation: mode-side-in var(--dur) var(--ease) both;
+}
+.body[data-dir="back"] {
+  animation: mode-back-in var(--dur) var(--ease) both;
+}
+@keyframes mode-side-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--slide-panel));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes mode-back-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--slide-panel)));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* A row caught by the bottom edge was cut straight through its subtitle text,
    which reads as a rendering fault rather than as "the list continues". Twenty
    pixels of surface gradient ends the visible list softly instead of guillotining

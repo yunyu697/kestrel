@@ -7,6 +7,7 @@ import { api } from "../shared/api";
 import { LANGS, setLang, systemLang, t, useLang } from "../shared/i18n";
 import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
+import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { STYLES } from "../shared/styles";
 import {
   MONO_SCHEME_LIST,
@@ -71,10 +72,9 @@ import type {
   WebEngine,
 } from "../shared/types";
 
-/** How long the toast spends leaving before its node is dropped. Mirrors
- *  `--dur-fast` in theme.css — CSS runs the exit, this only decides when the
- *  element may be unmounted, and `test:styles` fails if the two drift apart. */
-const TOAST_EXIT_MS = 120;
+/** Same notice channel as the launcher's: hold time, glyph and the exit window
+ *  come from shared/toast so the two windows cannot answer "how long is a
+ *  failure on screen" differently. */
 
 /** Ready-made combinations for the main shortcut. */
 const HOTKEY_PRESETS = [
@@ -161,6 +161,7 @@ export default function Settings() {
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
   // Editors live at this level so a page switch cannot eat what was typed.
   const [cmdEdit, setCmdEdit] = useState<EditSession<CustomCommand>>(null);
@@ -502,7 +503,7 @@ export default function Settings() {
         () => {
           if (!undoRef.current) flashToast(t("已保存"));
         },
-        () => flashToast(t("保存失败"))
+        () => flashToast(t("保存失败"), "bad")
       );
     }, 350);
   }, []);
@@ -511,18 +512,19 @@ export default function Settings() {
   // exit, and the node is dropped --dur-fast later. The identity check
   // (`cur === msg`) is kept so a message that has already been replaced by a
   // newer one is not torn down by the older message's timer.
-  const flashToast = useCallback((msg: string) => {
+  const flashToast = useCallback((msg: string, kind: ToastKind = "ok") => {
     if (toastHold.current) window.clearTimeout(toastHold.current);
     if (toastExit.current) window.clearTimeout(toastExit.current);
     setToastOut(false);
     setToast(msg);
+    setToastKind(kind);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
       toastExit.current = window.setTimeout(
         () => setToast((cur) => (cur === msg ? null : cur)),
         TOAST_EXIT_MS,
       );
-    }, 1600);
+    }, TOAST_HOLD[kind]);
   }, []);
 
   const update = useCallback(
@@ -863,8 +865,9 @@ export default function Settings() {
       </div>
 
       {toast && (
-        <div className="toast" data-out={toastOut ? "true" : undefined}>
-          {toast}
+        <div className="toast" data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+          <Icon name={TOAST_ICON[toastKind]} size={14} />
+          <span className="msg">{toast}</span>
         </div>
       )}
     </div>
@@ -1087,7 +1090,7 @@ function GeneralPane({
   s: Settings;
   update: Updater;
   updateMany: (patch: Partial<Settings>) => void;
-  flash: (msg: string) => void;
+  flash: (msg: string, kind?: ToastKind) => void;
 }) {
   const [svc, setSvc] = useState<boolean | null>(null);
   const [elevated, setElevated] = useState<boolean | null>(null);
@@ -1696,7 +1699,7 @@ function HotkeysPane({
 }: {
   s: Settings;
   update: Updater;
-  flash: (m: string) => void;
+  flash: (m: string, kind?: ToastKind) => void;
 }) {
   // A refused combination has to stay on screen. The old path raised a toast for
   // 1.6 s on a page the user is still reading: by the time the eye reached the
@@ -1758,7 +1761,7 @@ function HotkeysPane({
             <Toggle
               on={s.doubleCtrl}
               onChange={(v) => {
-                if (!v && !s.hotkeyToggleEnabled) flash(t("两者都关闭时只能从托盘图标呼出"));
+                if (!v && !s.hotkeyToggleEnabled) flash(t("两者都关闭时只能从托盘图标呼出"), "warn");
                 update("doubleCtrl", v);
               }}
             />

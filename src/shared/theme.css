@@ -47,6 +47,12 @@
   --rise-layer: 4px;
   --rise-row: 3px;
   --rise-notice: 6px;
+  /* Sideways travel for a panel taking over the body. Panels sit in a fixed
+     order (search → apps → windows → clipboard → notes), so a switch has a
+     direction the user can learn: the incoming panel slides in from the side it
+     lives on. Further than a layer's 4 px because a horizontal move has no
+     "rising into place" reading of its own — it has to be seen as travel. */
+  --slide-panel: 8px;
 
   --font: "Segoe UI Variable Display", "Segoe UI", -apple-system,
     "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
@@ -136,6 +142,14 @@
      all need the same meaning. */
   --warn: #a86600;
   --warn-soft: rgba(168, 102, 0, 0.09);
+  /* Failure, and the ink that goes on top of each notice colour. `--bad` is a
+     red that survives a white glyph (6.4:1); `--warn-fg` is white because the
+     light-theme amber (#a86600) is dark enough to carry it. Both are semantic
+     like --warn: a failed save must not look branded. */
+  --bad: #b3261e;
+  --bad-soft: rgba(179, 38, 30, 0.09);
+  --warn-fg: #ffffff;
+  --bad-fg: #ffffff;
   --hover: rgba(15, 23, 42, 0.045);
   --active: rgba(15, 23, 42, 0.075);
   /* Extent budget: every window that draws this reserves 18px top / 22px
@@ -207,6 +221,12 @@
   --text-3: #949caa;
   --warn: #e8a33d;
   --warn-soft: rgba(232, 163, 61, 0.13);
+  /* Inverted: on a dark canvas both notice colours are light, so they carry
+     dark ink instead of white. */
+  --bad: #f0837c;
+  --bad-soft: rgba(240, 131, 124, 0.13);
+  --warn-fg: #14161b;
+  --bad-fg: #14161b;
   --hover: rgba(255, 255, 255, 0.055);
   --active: rgba(255, 255, 255, 0.09);
   /* Same shape as the light token, so both themes reserve the same margin. */
@@ -387,6 +407,40 @@ kbd {
     opacity: 1;
     transform: none;
   }
+}
+
+/* One channel, three readings. The launcher and the settings window each own a
+   `.toast`, and both used to paint every message the same: a copy confirmation
+   and a failed save looked identical and stayed for the same 1.6 s. Which of
+   the three a message is belongs to the caller (`data-kind`), while the paint
+   belongs here so the two windows cannot drift apart.
+     ok    the default pill — dark on light canvas, light on dark;
+     warn  something did not go the way the user meant, but nothing failed;
+     bad   it failed, and it is the glyph + the colour + the longer hold
+           (see TOAST_HOLD) that say so before the sentence is read.
+   The glyph is a flex child: without `flex: none` a long path name would
+   squeeze it to nothing in the launcher's capped pill. */
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.toast > svg {
+  flex: none;
+}
+.toast .msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toast[data-kind="warn"] {
+  background: var(--warn);
+  color: var(--warn-fg);
+}
+.toast[data-kind="bad"] {
+  background: var(--bad);
+  color: var(--bad-fg);
 }
 
 /* The one-shot notice. A layer swap is a rhythm the user asked for; an update
