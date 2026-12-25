@@ -15,8 +15,11 @@
 //   npm run gate -- --list       names only
 //   npm run gate -- i18n rust    only steps whose name contains one of these
 //   npm run gate -- --with-e2e   add the window-bound checks
+//   npm run gate -- --all        run the Rust steps even if src-tauri is unchanged
 
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -98,8 +101,57 @@ const run = (step) =>
     child.on("exit", (code) => resolve({ code: code ?? -1 }));
   });
 
+// ---- Rust steps are skipped when nothing under src-tauri changed ----
+// They are 350–480s of the run — 58% of a cold gate, 94% of a version-bump gate
+// — and a release that only touches the changelog, the page copy or this script
+// cannot break them. `cargo` would cache most of that work anyway, but it still
+// pays process start, dependency checks and a full clippy pass.
+//
+// The signature is content-free: file list plus size and mtime under
+// `src-tauri/`, so a rebuild of the same sources skips and any edit does not.
+// A stamp is only written after both Rust steps passed, so a red run always
+// re-runs them.
+const RUST_STEPS = ["rust-test", "rust-clippy"];
+const stampPath = join(root, ".tmp", "gate-rust.stamp");
+
+const rustSignature = () => {
+  const sig = createHash("sha1");
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "target" || entry.name === "node_modules") continue;
+        walk(full);
+      } else if (/\.(rs|toml)$/.test(entry.name) || entry.name === "Cargo.lock") {
+        const st = statSync(full);
+        sig.update(`${full}:${st.size}:${Math.round(st.mtimeMs)}\n`);
+      }
+    }
+  };
+  walk(join(root, "src-tauri"));
+  return sig.digest("hex");
+};
+
+const rustStepsWanted = steps.some((s) => RUST_STEPS.includes(s.name));
+const forceRust = argv.includes("--all");
+let skipRust = false;
+let rustSig = null;
+if (rustStepsWanted && !forceRust) {
+  try {
+    rustSig = rustSignature();
+    skipRust = readFileSync(stampPath, "utf8").trim() === rustSig;
+  } catch {
+    skipRust = false;
+  }
+  if (skipRust) {
+    console.log("src-tauri 自上次门禁全绿后没有改动：跳过 rust-test / rust-clippy（要强跑加 --all）");
+    steps = steps.filter((s) => !RUST_STEPS.includes(s.name));
+  }
+}
+
 const started = Date.now();
 const timings = [];
+const skipped = [];
 
 for (const [i, step] of steps.entries()) {
   const label = `[${i + 1}/${steps.length}] ${step.name}`;
@@ -119,8 +171,22 @@ for (const [i, step] of steps.entries()) {
   console.error(`\x1b[32m✓ ${step.name}\x1b[0m \x1b[2m${took}s\x1b[0m`);
 }
 
+if (skipRust) skipped.push("rust-test", "rust-clippy");
+// Re-read the tree after the run: a step that touched src-tauri has to invalidate
+// the stamp instead of certifying the state it produced.
+if (rustStepsWanted && !forceRust) {
+  const after = rustSignature();
+  if (!skipped.length && after === rustSig) {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(stampPath, `${after}\n`);
+  } else if (after !== rustSig) {
+    console.log("src-tauri 在门禁期间有改动：本次不写 Rust 免跑戳记");
+  }
+}
+
 const total = ((Date.now() - started) / 1000).toFixed(1);
 const slowest = [...timings].sort((a, b) => Number(b.took) - Number(a.took))[0];
+const skippedNote = skipped.length ? `，跳过 ${skipped.join("/")}（src-tauri 未变）` : "";
 console.log(
-  `\n门禁全绿：${timings.length} 项，${total}s（最慢 ${slowest.name} ${slowest.took}s）`,
+  `\n门禁全绿：${timings.length} 项，${total}s（最慢 ${slowest.name} ${slowest.took}s${skippedNote}）`,
 );

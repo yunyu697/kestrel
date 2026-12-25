@@ -212,6 +212,32 @@ impl PathArena {
         self.dir_offs.len().saturating_sub(1)
     }
 
+    /// Read one byte per 4 KB page of every buffer, so the whole arena is
+    /// resident again. Returns how many pages were touched.
+    ///
+    /// `chunks` keeps the reads one page apart without an index walk over 659k
+    /// entries, and the byte that comes back is folded into the return value so
+    /// the pass cannot be dropped as dead code.
+    pub fn touch(&self) -> usize {
+        const PAGE: usize = 4096;
+        let mut sink = 0u8;
+        let mut pages = 0usize;
+        for c in self.dirs.chunks(PAGE) {
+            sink ^= c[0];
+            pages += 1;
+        }
+        for c in self.dir_offs.chunks(PAGE / 4) {
+            sink ^= c[0] as u8;
+            pages += 1;
+        }
+        for c in self.entry_dir.chunks(PAGE / 4) {
+            sink ^= c[0] as u8;
+            pages += 1;
+        }
+        std::hint::black_box(sink);
+        pages
+    }
+
     /// Build from the entries the caller is about to search.
     pub fn build(entries: &[Entry], shape: u64) -> Self {
         let mut ids: HashMap<&str, u32> = HashMap::with_capacity(entries.len() / 8 + 16);
@@ -420,6 +446,33 @@ impl Index {
 
     pub fn count(&self) -> usize {
         self.store.read().entries.len()
+    }
+
+    /// Fault the arena's pages back in, and report how many that was.
+    ///
+    /// The pages are resident when the index loads, but a launcher that sat
+    /// unused for a few minutes gets them trimmed by the memory manager, and the
+    /// swap-in then landed on the first query — measured on this machine as
+    /// 76 ms against 14 ms for the same term right after (K-160). One byte per
+    /// 4 KB page is enough to fault every page in, and the returned page count
+    /// keeps the pass from being optimised away.
+    pub fn touch_arena(&self) -> Option<(usize, u128)> {
+        let store = self.store.read();
+        if store.entries.is_empty() {
+            return None;
+        }
+        let shape = self.shape();
+        let arena = {
+            let slot = self.arena.read();
+            match slot.as_ref() {
+                Some(a) if a.shape == shape && a.len() == store.entries.len() => Some(a.clone()),
+                _ => None,
+            }
+        };
+        let arena = arena?;
+        let t0 = std::time::Instant::now();
+        let pages = arena.touch();
+        Some((pages, t0.elapsed().as_millis()))
     }
 
     /// The slot-shape counter: how often entry *slots* moved, or an existing

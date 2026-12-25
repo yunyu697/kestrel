@@ -51,7 +51,18 @@ Assert ($existingTags.Count -eq 0) "tag v$Version 已存在"
 Assert (Test-Path $TargetDir) "构建目录不存在：$TargetDir（先跑一次 cargo build，或指定 -TargetDir）"
 $current = (Get-Content "$repo\package.json" -Raw | ConvertFrom-Json).version
 Assert ($current -ne $Version) "版本已经是 $Version 了，发版必须换号"
-Ok "当前 $current → 目标 $Version，工作区干净，tag 未占用"
+
+# The changelog has to be in the tree before the build, not after it. Writing it
+# afterwards shipped the first 1.7.39 installers without their own release notes
+# (`releases.ts` is bundled into the exe) and cost a second full `tauri build`.
+$releasesText = [IO.File]::ReadAllText("$repo\src\shared\releases.ts")
+Assert ($releasesText.Contains("version: `"$Version`"")) "src/shared/releases.ts 里还没有 $Version 的条目：先写更新日志再发版"
+$readmeText = [IO.File]::ReadAllText("$repo\README.md")
+Assert ($readmeText.Contains("| $Version |")) "README.md 的版本表里还没有 $Version 一行"
+$releaseCount = ([regex]::Matches($releasesText, "version: `"$([regex]::Escape($Version))`"")).Count
+Assert ($releaseCount -eq 1) "releases.ts 里 $Version 出现了 $releaseCount 次，条目只该有一条"
+
+Ok "当前 $current → 目标 $Version，工作区干净，tag 未占用，更新日志与 README 已就位"
 
 Step "版本三处同步"
 $edits = @(

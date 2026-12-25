@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.8.0",
+    date: "2026-12-25",
+    title: {
+      zh: "状态页的问题能点走了，构建树不再进索引",
+      en: "Problems on the status page are now clickable exits, and build trees stay out of the index",
+      ja: "状態ページの問題はその場から移動でき、ビルドツリーは索引に入りません",
+      es: "Los problemas de la página de estado ya llevan a su ajuste, y los árboles de compilación quedan fuera del índice",
+      "zh-TW": "狀態頁的問題能點走了，建置樹不再進索引",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "运行状态页的红项带出口：一点就到对应的设置页",
+          en: "A red row on the runtime status page now carries an exit: one click lands on the setting that fixes it",
+          ja: "実行状態ページの赤い行に出口が付きました。一度のクリックで該当する設定へ移動します",
+          es: "Una fila en rojo de la página de estado ya tiene salida: un clic lleva al ajuste que la resuelve",
+          "zh-TW": "執行狀態頁的紅項帶出口：一點就到對應的設定頁",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "排除表补上 cargo-target、.pnpm-store 等构建目录",
+          en: "The exclusion list now covers cargo-target, .pnpm-store and the other build trees",
+          ja: "除外リストに cargo-target、.pnpm-store などのビルド用ディレクトリを追加",
+          es: "La lista de exclusiones cubre ahora cargo-target, .pnpm-store y otros árboles de compilación",
+          "zh-TW": "排除表補上 cargo-target、.pnpm-store 等建置目錄",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "唤起时在后台重新触一遍索引页，长时间闲置后首查不再等换页",
+          en: "Every summon re-touches the index pages in the background, so a first query after a long idle no longer waits for the swap-in",
+          ja: "呼び出すたびに索引ページを背後で触り直すため、長時間の放置後の初回検索がページ入替を待ちません",
+          es: "Cada invocación vuelve a tocar las páginas del índice en segundo plano, así la primera búsqueda tras un rato inactivo no espera al intercambio de páginas",
+          "zh-TW": "喚起時在背景重新觸一遍索引頁，長時間閒置後首查不再等換頁",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁在 Rust 没改时跳过 cargo 两项，一次省下好几分钟",
+          en: "The gate skips its two cargo steps when nothing under src-tauri changed, saving minutes per run",
+          ja: "src-tauri に変更がなければゲートは cargo の二項目を飛ばし、実行ごとに数分を節約します",
+          es: "La compuerta omite sus dos pasos de cargo si nada cambió en src-tauri, y ahorra minutos por ejecución",
+          "zh-TW": "門禁在 Rust 沒改時跳過 cargo 兩項，一次省下好幾分鐘",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "发版脚本先查更新日志再打包，不再为补日志重打一次",
+          en: "The release script checks the changelog before it builds, so a missing note no longer costs a second build",
+          ja: "リリーススクリプトは更新履歴を先に確認してからビルドするため、書き忘れで二度ビルドすることがなくなりました",
+          es: "El script de publicación comprueba el registro de cambios antes de compilar, así una nota olvidada ya no cuesta una segunda compilación",
+          "zh-TW": "發版腳本先查更新日誌再打包，不再為補日誌重打一次",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.39",
     date: "2026-12-25",
     title: {

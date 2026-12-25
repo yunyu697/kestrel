@@ -823,7 +823,7 @@ export default function Settings() {
             {active === "features" && <FeaturesPane s={settings} update={update} />}
             {active === "apps" && <AppsPane apps={apps} setApps={setApps} />}
             {active === "dialogs" && <DialogsPane />}
-            {active === "status" && <RuntimePane />}
+            {active === "status" && <RuntimePane go={jumpTo} />}
             {active === "about" && <AboutPane build={build} s={settings} update={update} />}
           </div>
         </main>
@@ -3911,7 +3911,7 @@ const STARTED: Record<string, string> = {
  * `qs.log`), which is exactly backwards: the person who needs the answer is
  * the one looking at this window.
  */
-function RuntimePane() {
+function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }) {
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -3963,6 +3963,13 @@ function RuntimePane() {
             <span className="lr-tag" data-can={idx?.state === "ready" ? "true" : "false"}>
               {t(INDEX_STATE[idx?.state ?? "idle"] ?? "未建立")}
             </span>
+            {idx?.state !== "ready" && (
+              <div className="lr-actions">
+                <button className="btn" data-size="sm" onClick={() => go({ id: "index" })}>
+                  {t("去索引页")}
+                </button>
+              </div>
+            )}
           </div>
           <div className="list-row">
             <div className="lr-body">
@@ -4001,6 +4008,13 @@ function RuntimePane() {
             ) : (
               <span className="lr-tag" data-can="false">{t("未对账")}</span>
             )}
+            {(!rec || !rec.clean) && (
+              <div className="lr-actions">
+                <button className="btn" data-size="sm" onClick={() => go({ id: "index" })}>
+                  {t("去索引页")}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </Section>
@@ -4023,6 +4037,13 @@ function RuntimePane() {
                 {t(status.form === "quoted_self" ? "正常" : "需处理")}
               </span>
             )}
+            {status?.entry && status.form !== "quoted_self" && (
+              <div className="lr-actions">
+                <button className="btn" data-size="sm" onClick={() => go({ id: "general" })}>
+                  {t("去常规页")}
+                </button>
+              </div>
+            )}
           </div>
           {truncates && (
             <div className="list-row" data-tone="warn">
@@ -4036,6 +4057,11 @@ function RuntimePane() {
                     {t("开机时会去打开这个路径，Kestrel 自己不会启动。")}
                   </div>
                 )}
+              </div>
+              <div className="lr-actions">
+                <button className="btn" data-size="sm" onClick={() => go({ id: "general" })}>
+                  {t("去常规页")}
+                </button>
               </div>
             </div>
           )}

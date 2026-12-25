@@ -399,6 +399,23 @@ pub fn show_launcher(app: &AppHandle, state: &Arc<AppState>) {
         }
     }
     crate::debug_log::qs_log_verbose("show: sized");
+    // K-160: the arena's pages are resident after load, but a launcher that sat
+    // unused for minutes gets them trimmed, and the swap-in landed on the first
+    // query (76 ms against 14 ms). Touch them on every summon, off this thread
+    // and after a short delay so the window's own show and first paint are not
+    // competing with a few thousand page faults. A no-op when the arena is not
+    // built yet — the load path warms it in that case.
+    {
+        let idx = std::sync::Arc::clone(&state.index);
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            if let Some((pages, ms)) = idx.touch_arena() {
+                crate::debug_log::qs_log(&format!(
+                    "index: arena re-touched {pages} pages in {ms}ms"
+                ));
+            }
+        });
+    }
     // The grace period has to start *before* the window appears. `show()`,
     // the topmost change and `set_focus()` all reach the window procedure
     // asynchronously, so a focus change can be reported while the show is

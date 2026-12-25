@@ -653,6 +653,16 @@ pub const EXCLUDE_PRESETS: &[ExcludePreset] = &[
     p(".nuget", ExcludeGroup::Dev),
     p(".cargo", ExcludeGroup::Dev),
     p(".rustup", ExcludeGroup::Dev),
+    // Relocated build trees (generation 6). A compiler that writes outside the
+    // project (`CARGO_TARGET_DIR=D:\cargo-target-<repo>`) leaves the project
+    // itself clean while the tree grows to hundreds of thousands of object
+    // files; the name glob is the only way to catch it, because the folder can
+    // sit on any drive. The rest are the same shape for the JS toolchains.
+    p("cargo-target*", ExcludeGroup::Dev),
+    p(".pnpm-store", ExcludeGroup::Dev),
+    p(".next", ExcludeGroup::Dev),
+    p(".turbo", ExcludeGroup::Dev),
+    p(".parcel-cache", ExcludeGroup::Dev),
     // ---- AI tooling ----
     // Numbered scratch trees (editors, generators, sandboxes).
     p("temp_*", ExcludeGroup::Ai),
@@ -727,7 +737,7 @@ pub fn default_excludes() -> Vec<String> {
 
 /// Generation of [`EXCLUDE_PRESETS`], bumped whenever the built-in list
 /// changes so an existing profile can be migrated exactly once.
-pub const DEFAULT_EXCLUDES_VERSION: u32 = 5;
+pub const DEFAULT_EXCLUDES_VERSION: u32 = 6;
 
 /// The 49 presets of generation 3 (1.3.11), the last release that kept them in
 /// the same flat list as user folders.
@@ -891,6 +901,16 @@ pub fn migrate_excludes(dirs: &mut Vec<String>, off: &mut Vec<String>, version: 
         }
         *version = DEFAULT_EXCLUDES_VERSION;
         return nothing_excluded;
+    }
+
+    // Generation 5 kept presets by name and already excluded project-local build
+    // output, but a relocated build tree (`cargo-target*` on another drive) was
+    // invisible to it. Generation 6 adds those names, so an upgraded profile
+    // gains exclusions instead of losing any: nothing to replay into `off`, one
+    // reconcile owed so whatever the old list already indexed there is dropped.
+    if *version == 5 {
+        *version = DEFAULT_EXCLUDES_VERSION;
+        return true;
     }
 
     // A profile whose list is empty never configured exclusions at all: there is
@@ -1109,6 +1129,30 @@ mod exclude_migration_tests {
 
     fn to_vec(set: &[&str]) -> Vec<String> {
         set.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_relocated_build_tree_is_excluded_from_generation_six_on() {
+        // The list has to cover `CARGO_TARGET_DIR`-style trees by name: the
+        // folder can sit on any drive, so only the leaf name is predictable.
+        let effective = Settings::default().effective_excludes();
+        for want in ["cargo-target*", ".pnpm-store", ".next", ".turbo"] {
+            assert!(
+                effective.iter().any(|s| s == want),
+                "{want} missing from the built-in list"
+            );
+        }
+        // An upgraded generation-5 profile gains the new names and asks for a
+        // reconcile; it must not switch anything off on the way.
+        let mut dirs: Vec<String> = Vec::new();
+        let mut off = vec!["AppData".to_string()];
+        let mut version = 5;
+        assert!(
+            migrate_excludes(&mut dirs, &mut off, &mut version),
+            "a longer list owes one reconcile walk"
+        );
+        assert_eq!(off, vec!["AppData".to_string()], "the old choices survive");
+        assert_eq!(version, DEFAULT_EXCLUDES_VERSION);
     }
 
     #[test]
