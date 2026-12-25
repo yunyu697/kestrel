@@ -2620,7 +2620,9 @@ function IndexPane({
               >
                 <span className="acc-name">{g.title}</span>
                 <span className="acc-meta" data-warn={on < rows.length}>
-                  {t("已启用 {m}/{n}", { m: String(on), n: String(rows.length) })}
+                  <span className="acc-meta-v" key={`${on}/${rows.length}`}>
+                    {t("已启用 {m}/{n}", { m: String(on), n: String(rows.length) })}
+                  </span>
                 </span>
                 <span className="spacer" />
                 <span className="acc-chev">
@@ -2670,7 +2672,9 @@ function IndexPane({
           >
             <span className="acc-name">{t("自定义目录")}</span>
             <span className="acc-meta">
-              {t("共 {n} 项", { n: String(s.excludeDirs.length) })}
+              <span className="acc-meta-v" key={s.excludeDirs.length}>
+                {t("共 {n} 项", { n: String(s.excludeDirs.length) })}
+              </span>
             </span>
             <span className="spacer" />
             <span className="acc-chev">
@@ -2879,7 +2883,7 @@ function ListFilter({
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
-  count?: ReactNode;
+  count?: string;
 }) {
   return (
     <>
@@ -2894,7 +2898,13 @@ function ListFilter({
           if (e.key === "Escape") onChange("");
         }}
       />
-      {count && <span className="list-count">{count}</span>}
+      {/* The count used to exist only once a needle was typed (`{count && …}`)
+          and then hard-swapped on every keystroke. It is a strip in the
+          toolbar, so it keeps its node and folds its width; the sentence
+          inside is the value that remounts (`swap-in`). */}
+      <span className="list-count" data-empty={count ? "false" : "true"} aria-hidden={!count}>
+        <span className="list-count-v" key={count ?? "none"}>{count}</span>
+      </span>
     </>
   );
 }

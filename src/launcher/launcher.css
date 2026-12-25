@@ -591,17 +591,48 @@
 
 /* ---------------- favorites strip ---------------- */
 
+/* A strip above the list, so it folds instead of unmounting: its height is what
+   pushes the rows down, and `{n > 0 && …}` moved the whole list by 80 px in one
+   frame on both edges of a query (K-248). `grid-template-rows: 1fr → 0fr` is the
+   one way to animate a content-driven height without pinning a pixel value —
+   the same trick `<Collapse>` uses in the settings window. */
 .fav-block {
   flex: none;
-  padding: var(--sp-2) 0 0;
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
   border-bottom: 1px solid var(--line);
+  transition:
+    grid-template-rows var(--dur) var(--ease-in-out),
+    opacity var(--dur-exit) var(--ease-in-out),
+    border-bottom-color var(--dur-exit) linear,
+    margin-bottom var(--dur) var(--ease-in-out);
   margin-bottom: var(--sp-1);
+}
+.fav-block[data-empty="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  border-bottom-color: transparent;
+  /* The rule itself still occupies 1 px, and the list stayed 1 px lower than the
+     no-strip baseline (75.6 vs 74.6). Border width cannot be animated, so it just
+     flips — 1 px, invisible next to the 190 ms fold. */
+  border-bottom-width: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+.fav-inner {
+  min-height: 0;
+  overflow: hidden;
 }
 .fav-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--sp-4) var(--sp-2);
+  /* The strip's top padding lives here, on the head, not on the collapsing
+     wrapper: a padding on the wrapper is not clipped by `overflow: hidden`, so
+     a folded strip kept 8 px of dead space (measured on the first 1.25.0 build:
+     80 px → 8.8 px, list never came back to its empty-query position). */
+  padding: var(--sp-2) var(--sp-4) var(--sp-2);
   font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -611,6 +642,10 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
+}
+.fav-head .fav-n {
+  display: inline-block;
+  animation: swap-in var(--dur-fast) var(--ease);
 }
 .fav-row {
   display: flex;

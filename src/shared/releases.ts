@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.25.0",
+    date: "2026-12-26",
+    title: {
+      zh: "数一遍，也筛一下",
+      en: "Count it, filter it",
+      ja: "数えて、絞り込む",
+      es: "Contar y filtrar",
+      "zh-TW": "數一遍，也篩一下",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "收藏夹那条不再整条消失：查询开始收起、清空展开，结果列表不再一帧跳 80 px",
+          en: "The favourites strip no longer vanishes: it folds when a query starts and unfolds when cleared, so the list stops jumping 80 px in one frame",
+          ja: "お気に入りの帯は消えなくなりました。検索を始めると畳み、消すと開きます。一覧が一フレームで 80 px 跳ねることはありません",
+          es: "La franja de favoritos ya no desaparece: se recoge al buscar y se despliega al vaciar, así la lista deja de saltar 80 px en un fotograma",
+          "zh-TW": "收藏夾那條不再整條消失：查詢開始收合、清空展開，結果列表不再一幀跳 80 px",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "收藏数量换数时落位，不再数字变了却什么都没动",
+          en: "The favourites count settles when it changes, instead of swapping with nothing moving",
+          ja: "お気に入りの件数は、数が変わると着地します。何も動かず数字だけ入れ替わることはありません",
+          es: "El recuento de favoritos se asienta al cambiar, en vez de intercambiarse sin que nada se mueva",
+          "zh-TW": "收藏數目換數時落位，不再數字變了卻什麼都沒動",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页清单计数常驻筛选行右侧，无筛选词时收起，工具行不再跳",
+          en: "The settings list count keeps its place in the filter row: folded with no needle, so the toolbar stops reflowing",
+          ja: "設定の一覧件数は絞り込み行の右側に常駐します。検索語がなければ畳むので、道具行が跳ねなくなりました",
+          es: "El recuento de la lista en ajustes se queda en la fila de filtro: plegado sin término, la barra deja de reflowear",
+          "zh-TW": "設定頁清單計數常駐篩選行右側，無篩選詞時收合，工具列不再跳",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引页两处计数（已启用 m/n、共 n 项）开关一动也落位",
+          en: "“Enabled m/n” and “n items” on the index page settle when a switch flips",
+          ja: "索引ページの「m/n 有効」「n 件」も、スイッチを動かすと着地します",
+          es: "«Activados m/n» y «n elementos» en la página de índice se asientan al mover un interruptor",
+          "zh-TW": "索引頁兩處計數（已啟用 m/n、共 n 項）開關一動也落位",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "门禁加第八类：横在内容流里的条不得条件渲染，只能常驻收放",
+          en: "A new eighth gate class: strips that sit in the content flow may not be conditionally rendered, only folded in place",
+          ja: "ゲートに第八類を追加：内容の流れに横たわる帯は条件付きレンダリングを禁じ、常駐して畳むことを求めます",
+          es: "Nueva octava clase de puerta: las franjas que viven en el flujo del contenido no pueden renderizarse condicionalmente, solo plegarse en su sitio",
+          "zh-TW": "門禁加第八類：橫在內容流裡的條不得條件渲染，只能常駐收放",
+        },
+      },
+    ],
+  },
+  {
     version: "1.24.0",
     date: "2026-12-26",
     title: {

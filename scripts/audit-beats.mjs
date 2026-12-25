@@ -192,11 +192,18 @@ for (const sel of ['.scrim[data-leaving="true"]', '.upd-panel[data-leaving="true
 // 哪些块算「值块」是写死的清单，不是猜的：清单里每一条都要求（a）JSX 里同
 // className 的元素带 key=，（b）CSS 里有对应选择器的 animation 声明。清单为空、
 // 或者一条都没命中的时候判据自己失败，免得选择器写错后静默通过。
-const REVALUE_CLASSES = ['hero', 'thumb', 'meta', 'qs-head-text', 'stat-live'];
+const REVALUE_CLASSES = ['hero', 'thumb', 'meta', 'qs-head-text', 'stat-live', 'fav-n'];
 // 每个值块自己在哪个标签上，写清楚：列表行里也有一个 `<span className="meta">`
 // （行标题那一排小字），它随整行重挂，不是「原位换值」那个对象。
-const REVALUE_TAG = { hero: 'div', thumb: 'div', meta: 'div', 'qs-head-text': 'span', 'stat-live': 'span' };
-const REVALUE_CSS = ['.preview .hero', '.preview .thumb', '.preview .meta', '.qs-head-text', '.foot .stat-live'];
+const REVALUE_TAG = {
+  hero: 'div',
+  thumb: 'div',
+  meta: 'div',
+  'qs-head-text': 'span',
+  'stat-live': 'span',
+  'fav-n': 'span',
+};
+const REVALUE_CSS = ['.preview .hero', '.preview .thumb', '.preview .meta', '.qs-head-text', '.foot .stat-live', '.fav-head .fav-n'];
 const revalueHits = new Map(REVALUE_CLASSES.map((c) => [c, 0]));
 // className 必须整串就是那个 class，避免把 `meta2` 也算进来。
 const REVALUE_RE = /<(div|span)([^>]*?)className="([a-z0-9-]+)"([^>]*?)>/g;
@@ -210,6 +217,22 @@ for (const m of launcherTsx.matchAll(REVALUE_RE)) {
 }
 for (const [cls, n] of revalueHits) {
   if (n === 0) fail('value-no-beat', 'src/launcher/Launcher.tsx', `一个「${cls}」都没找到，第 7 类判据失去对象`);
+}
+// 1.25.0：同一族在设置窗口里也有，而第七类原先只认启动器的五个 class ——
+// 「条上的数字换了」这种形态在设置页（四处清单计数、已启用 m/n、共 n 项）根本
+// 不在射程内，改了也不会有人报。
+const REVALUE_SETTINGS = ['list-count-v', 'acc-meta-v'];
+const revalueSettingsHits = new Map(REVALUE_SETTINGS.map((c) => [c, 0]));
+for (const m of settings.matchAll(REVALUE_RE)) {
+  if (!REVALUE_SETTINGS.includes(m[3]) || m[1] !== 'span') continue;
+  revalueSettingsHits.set(m[3], revalueSettingsHits.get(m[3]) + 1);
+  const line = settings.slice(0, m.index).split('\n').length;
+  if (!/\skey=/.test(m[2] + m[4])) {
+    fail('value-no-beat', 'src/settings/Settings.tsx', `第 ${line} 行的「${m[3]}」没以值作 key，换内容时是硬替换`);
+  }
+}
+for (const [cls, n] of revalueSettingsHits) {
+  if (n === 0) fail('value-no-beat', 'src/settings/Settings.tsx', `一个「${cls}」都没找到，第 7 类判据在设置页失去对象`);
 }
 if (!/^@keyframes\s+swap-in\s*\{/m.test(theme)) {
   fail('value-no-beat', 'src/shared/theme.css', '缺少 @keyframes swap-in，换值帧没写');
@@ -225,6 +248,59 @@ for (const sel of REVALUE_CSS) {
   );
   if (!ok) {
     fail('value-no-beat', 'src/launcher/launcher.css', `${sel} 没有声明 animation: swap-in`);
+  }
+}
+const settingsCssBare = settingsCss.replace(/\/\*[\s\S]*?\*\//g, '');
+for (const sel of ['.list-count-v', '.acc-meta-v']) {
+  const rules = [...settingsCssBare.matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  const ok = rules.some(
+    ([, sels, body]) => /animation\s*:\s*swap-in/.test(body) && sels.split(',').map((s) => s.trim()).includes(sel),
+  );
+  if (!ok) {
+    fail('value-no-beat', 'src/settings/settings.css', `${sel} 没有声明 animation: swap-in`);
+  }
+}
+
+// --- 8. 「条」必须常驻收放，不许条件渲染 ------------------------------------
+// 第七类管「块里的字换了」，管不到「块本身来去」。可有一类节点既不是浮层也不是
+// 列表行：它横在内容流里，高度/宽度会推开别人 —— 收藏夹那条、快速切换的分组
+// 标题、清单工具栏里的「显示 n / 总数 条」。它们如果是条件渲染，开与关就是一帧
+// 的差：1.24.0 实测查到第一个字时收藏带直接没了，列表整块上移 80 px，清空时又
+// 一帧跳回去。所以这类条必须常驻，空态只改 `data-empty`，CSS 里必须有对应的
+// 折叠规则。第五类管不到它们：inline 的 span 它不判，块级那条又只看得到带
+// animation 的 class。
+const STRIPS = [
+  { cls: 'qs-head', text: launcherTsx, file: 'src/launcher/Launcher.tsx', css: cssBare, cssFile: 'src/launcher/launcher.css' },
+  { cls: 'fav-block', text: launcherTsx, file: 'src/launcher/Launcher.tsx', css: cssBare, cssFile: 'src/launcher/launcher.css' },
+  {
+    cls: 'list-count',
+    text: settings,
+    file: 'src/settings/Settings.tsx',
+    css: settingsCssBare,
+    cssFile: 'src/settings/settings.css',
+  },
+];
+for (const { cls, text, file, css, cssFile } of STRIPS) {
+  let seen = 0;
+  for (const m of text.matchAll(/<([a-z][a-z0-9]*)([^>]*?)>/g)) {
+    const clsAttr = /className="([^"]*)"/.exec(m[2]);
+    if (!clsAttr || !clsAttr[1].split(/\s+/).includes(cls)) continue;
+    seen += 1;
+    if (!/\sdata-empty=/.test(m[0])) {
+      const line = text.slice(0, m.index).split('\n').length;
+      fail('strip-no-fold', file, `第 ${line} 行的「${cls}」没有 data-empty，空态只能靠挂载/卸载，内容会被推开`);
+    }
+    // 有 data-empty 也不够：`{n > 0 && <div className="strip" data-empty=…>}` 仍然
+    // 是挂载/卸载，只改属性等于什么也没改。所以条件渲染本身要判掉。
+    const before = text.slice(0, m.index);
+    if (/\{\s*[^{}\n]{1,90}(?:&&|\?)\s*\(?\s*$/.test(before)) {
+      const line = before.split('\n').length;
+      fail('strip-no-fold', file, `第 ${line} 行的「${cls}」是条件渲染，条必须常驻、只改 data-empty`);
+    }
+  }
+  if (seen === 0) fail('strip-no-fold', file, `一个「${cls}」都没找到，第 8 类判据失去对象`);
+  if (!css.includes(`.${cls}[data-empty="true"]`)) {
+    fail('strip-no-fold', cssFile, `缺少 .${cls}[data-empty="true"]，空态没有折叠规则`);
   }
 }
 

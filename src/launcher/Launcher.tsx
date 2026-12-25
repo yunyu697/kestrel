@@ -2084,12 +2084,21 @@ export default function Launcher() {
                 <span className="qs-head-text" key={qsHeadText}>{qsHeadText}</span>
               </div>
               <div className="list-wrap" onScroll={markStuck}>
-              {/* beat:instant — 收藏带与首页同帧建立，块内 chip 各自入场 */}
-              {favHits.length > 0 && (
-                <div className="fav-block">
+              {/* The favourites strip is a *strip*, not a value: it sits above
+                  the list and its height is what pushes the rows down. Written
+                  as `{favHits.length > 0 && …}` it unmounted the moment a query
+                  started, so the whole list moved up its own height in one
+                  frame — measured on 1.24.0, typing the first character put the
+                  strip from 80 px to gone between two samples, and clearing the
+                  query put it back in one. It keeps its node and folds its
+                  height instead (K-248); only the number inside is a value. */}
+              <div className="fav-block" data-empty={favHits.length === 0} aria-hidden={favHits.length === 0}>
+                <div className="fav-inner">
                   <div className="fav-head">
                     <span>{t("收藏夹")}</span>
-                    <span className="n">{favHits.length}</span>
+                    <span className="n">
+                      <span className="fav-n" key={favHits.length}>{favHits.length}</span>
+                    </span>
                   </div>
                   <div className="fav-row">
                     {favHits.map((h) => (
@@ -2111,7 +2120,7 @@ export default function Launcher() {
                     ))}
                   </div>
                 </div>
-              )}
+              </div>
               {/* Selection is painted by the row itself (`data-selected`).
                   The old absolutely-positioned highlight was placed from
                   `selected * rowH`, which is only true when the list starts

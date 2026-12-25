@@ -857,6 +857,13 @@ textarea.input {
 .acc-meta[data-warn="true"] {
   color: #b06a00;
 }
+/* Same family as the launcher's footer count: the sentence is the value, the
+   wrapper is not. Toggling a group or adding a folder used to swap the number
+   between two frames. */
+.acc-meta-v {
+  display: inline-block;
+  animation: swap-in var(--dur-fast) var(--ease);
+}
 .acc-chev {
   flex: none;
   width: 20px;
@@ -1024,11 +1031,31 @@ textarea.input {
 .list-toolbar + .list {
   margin-top: 0;
 }
+/* A strip in the toolbar, not a value: it keeps its node so the row does not
+   reflow when the first character of a needle appears or the filter is cleared,
+   and folds its own width instead (`{count && …}` used to mount it in one
+   frame). The sentence inside is the value — it remounts on every keystroke. */
 .list-count {
   font-size: 12px;
   color: var(--text-2);
   flex: none;
   font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 22ch;
+  transition:
+    max-width var(--dur-fast) var(--ease-in-out),
+    opacity var(--dur-exit) linear;
+}
+.list-count[data-empty="true"] {
+  max-width: 0;
+  opacity: 0;
+}
+.list-count-v {
+  display: inline-block;
+  animation: swap-in var(--dur-fast) var(--ease);
 }
 .list {
   display: flex;
