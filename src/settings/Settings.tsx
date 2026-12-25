@@ -165,6 +165,7 @@ export default function Settings() {
   const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
   const [toastSeq, setToastSeq] = useState(0);
+  const [toastRenew, setToastRenew] = useState(false);
   // Editors live at this level so a page switch cannot eat what was typed.
   const [cmdEdit, setCmdEdit] = useState<EditSession<CustomCommand>>(null);
   const [webEdit, setWebEdit] = useState<EditSession<WebEngine>>(null);
@@ -172,6 +173,10 @@ export default function Settings() {
   const saveTimer = useRef<number | null>(null);
   const toastHold = useRef<number | null>(null);
   const toastExit = useRef<number | null>(null);
+  // What is on screen right now, for `flashToast`: a message arriving on a
+  // settled pill replaces it, one arriving mid-exit starts a fresh arrival.
+  const toastUp = useRef(false);
+  const toastLeaving = useRef(false);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
   const markRef = useRef<HTMLSpanElement | null>(null);
@@ -557,20 +562,29 @@ export default function Settings() {
   const flashToast = useCallback((msg: string, kind: ToastKind = "ok") => {
     if (toastHold.current) window.clearTimeout(toastHold.current);
     if (toastExit.current) window.clearTimeout(toastExit.current);
+    // A settled pill plus a new message is a replacement: it re-arrives from
+    // 0.55 (`toast-renew`) instead of remounting at opacity 0, which measured
+    // 0.99 → 0 on one frame and read as a flicker.
+    const replacing = toastUp.current && !toastLeaving.current;
+    setToastRenew(replacing);
+    toastUp.current = true;
+    toastLeaving.current = false;
     setToastOut(false);
     setToast(msg);
     setToastKind(kind);
-    // Keyed by message count so a second message remounts and replays
-    // `toast-in`: reusing the node only replaced the text, and the pill stayed
+    // Keyed by message count so a second message remounts and replays an
+    // entrance: reusing the node only replaced the text, and the pill stayed
     // fully opaque through the swap (`cur === msg` alone cannot catch
     // 「已保存」twice in a row either).
     setToastSeq((n) => n + 1);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
-      toastExit.current = window.setTimeout(
-        () => setToast((cur) => (cur === msg ? null : cur)),
-        TOAST_EXIT_MS,
-      );
+      toastLeaving.current = true;
+      toastExit.current = window.setTimeout(() => {
+        setToast((cur) => (cur === msg ? null : cur));
+        toastUp.current = false;
+        toastLeaving.current = false;
+      }, TOAST_EXIT_MS);
     }, TOAST_HOLD[kind]);
   }, []);
 
@@ -917,7 +931,7 @@ export default function Settings() {
       </div>
 
       {toast && (
-        <div className="toast" key={toastSeq} data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={14} />
           <span className="msg">{toast}</span>
         </div>

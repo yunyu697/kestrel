@@ -859,6 +859,33 @@ for (const [p, label] of [
     /setToastSeq\(\(n\) => n \+ 1\)/.test(src),
     `${label}没有推进 toastSeq：key 是常量，重挂永远不会发生`,
   );
+  assert.ok(
+    /data-renew=\{toastRenew \? "true" : undefined\}/.test(src),
+    `${label}的 toast 没标出「这是替换而非首次到达」：重挂只能从 0 重放`,
+  );
+  assert.ok(
+    /const replacing = toastUp\.current && !toastLeaving\.current/.test(src),
+    `${label}没区分「替换」与「退场中途再来一条」：两种情况都按同一种入场播`,
+  );
+}
+// A replacement must not blank the pill: remounting at opacity 0 from a settled
+// pill is a 1 → 0 frame (measured 1.14.0: 0.99 → 0), a flicker rather than a
+// beat. The renewal keyframe starts at 0.55 with a 3 px nudge.
+for (const [p, label] of [
+  ["../src/launcher/launcher.css", "启动器"],
+  ["../src/settings/settings.css", "设置页"],
+]) {
+  const css = read(p);
+  const renew = css.match(/@keyframes\s+toast-renew\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.ok(renew, `${label}缺 @keyframes toast-renew：替换消息只能重放整段入场`);
+  assert.ok(
+    /opacity:\s*0?\.55/.test(renew),
+    `${label}的 toast-renew 不是从 0.55 起：替换那一刻提示条会整块消失一帧`,
+  );
+  assert.ok(
+    /\.toast\[data-renew="true"\]\s*\{\s*animation:\s*toast-renew\s+var\(--dur-fast\)\s+var\(--ease\)/.test(css),
+    `${label}的 toast-renew 没按 data-renew 挂上，或没走 --dur-fast 节拍`,
+  );
 }
 
 // ---- the settings rail says where the current page sits ----
@@ -912,6 +939,6 @@ console.log(
     `行退场走 --dur-exit 塌陷+淡出（剪贴板/窗口面板，churn 不参与）；` +
     `吸顶边界 1px 淡入（滚动时出现）；` +
     `设置页切页滚动恢复与入场同节拍；` +
-    `toast 退场走 --ease-in-out、每条按 toastSeq 重挂（第二条也有入场）；` +
+    `toast 退场走 --ease-in-out、替换消息从 0.55 重入（不闪成一帧空白）；` +
     `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）`,
 );

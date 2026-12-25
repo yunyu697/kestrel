@@ -343,10 +343,13 @@ export default function Launcher() {
   const [toastKind, setToastKind] = useState<ToastKind>("ok");
   const [toastOut, setToastOut] = useState(false);
   // Counts messages, not milliseconds: the toast node is keyed by it so a second
-  // message *remounts* and replays `toast-in`. Reusing the node only swapped the
+  // message *remounts* and replays an entrance. Reusing the node only swapped the
   // text — the pill sat fully opaque through the change, so a quick second
   // confirmation read as "nothing happened, the first one is still up".
   const [toastSeq, setToastSeq] = useState(0);
+  // Which entrance that remount plays: a replacement dips from 0.55 instead of
+  // starting at 0, because 1 → 0 in one frame is a flicker (see `toast-renew`).
+  const [toastRenew, setToastRenew] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [quick, setQuick] = useState(false);
   const [qsDirs, setQsDirs] = useState<string[]>([]);
@@ -411,6 +414,11 @@ export default function Launcher() {
   const seq = useRef(0);
   const toastTimer = useRef<number | null>(null);
   const toastHold = useRef<number | null>(null);
+  // What is on screen right now, for the callback below: a message arriving
+  // while the pill is settled *replaces* it (short re-arrival), while one
+  // arriving after it started leaving is a fresh arrival.
+  const toastUp = useRef(false);
+  const toastLeaving = useRef(false);
   const qsTimer = useRef<number | null>(null);
   // Notes are saved after typing pauses, not on every keystroke: each save
   // rewrites the whole settings file, and a paragraph is a few hundred writes.
@@ -434,13 +442,23 @@ export default function Launcher() {
   const showToast = useCallback((msg: string, kind: ToastKind = "ok") => {
     if (toastHold.current) window.clearTimeout(toastHold.current);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    // Settled pill + new message = replacement, not arrival.
+    const replacing = toastUp.current && !toastLeaving.current;
+    setToastRenew(replacing);
+    toastUp.current = true;
+    toastLeaving.current = false;
     setToastOut(false);
     setToast(msg);
     setToastKind(kind);
     setToastSeq((n) => n + 1);
     toastHold.current = window.setTimeout(() => {
       setToastOut(true);
-      toastTimer.current = window.setTimeout(() => setToast(null), TOAST_EXIT_MS);
+      toastLeaving.current = true;
+      toastTimer.current = window.setTimeout(() => {
+        setToast(null);
+        toastUp.current = false;
+        toastLeaving.current = false;
+      }, TOAST_EXIT_MS);
     }, TOAST_HOLD[kind]);
   }, []);
 
@@ -2738,7 +2756,7 @@ export default function Launcher() {
       )}
 
       {toast && (
-        <div className="toast" key={toastSeq} data-kind={toastKind} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={13} />
           <span className="msg">{toast}</span>
         </div>

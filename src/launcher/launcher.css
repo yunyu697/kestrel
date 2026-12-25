@@ -1575,6 +1575,22 @@
   }
 }
 
+/* A second message while one is up is a replacement, not a new pill: the words
+   change under the reader's eyes, and only the change needs a beat. Replaying
+   the full `toast-in` here would take the pill from opacity 1 to 0 — measured
+   on 1.14.0 as a 0.99 → 0 frame, which reads as a flicker, i.e. the same class
+   of defect the exit curve just fixed. So the pill keeps its body and the
+   *content* re-arrives: a short dip and a 3 px nudge, one beat of --dur-fast. */
+.toast[data-renew="true"] {
+  animation: toast-renew var(--dur-fast) var(--ease) both;
+}
+@keyframes toast-renew {
+  from {
+    opacity: 0.55;
+    transform: translate(-50%, var(--rise-row));
+  }
+}
+
 /* Dismissal is a dismissal, not a disappearance. `data-out` is set first and
    the node is removed exactly --dur-fast later, so the toast leaves the way it
    arrived instead of blinking off at the end of its 1.6 s hold.

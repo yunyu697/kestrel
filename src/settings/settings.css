@@ -1635,6 +1635,16 @@ textarea.input {
   from { opacity: 0; transform: translate(-50%, var(--rise-notice)); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
+/* A second message while one is up replaces the words, not the pill: replaying
+   `toast-in` would take opacity 1 → 0 in one frame (measured on 1.14.0: a
+   0.99 → 0 flicker). The content re-arrives instead — 0.55 → 1 with a 3 px
+   nudge, one beat of --dur-fast, same rule as the launcher's toast. */
+.toast[data-renew="true"] {
+  animation: toast-renew var(--dur-fast) var(--ease) both;
+}
+@keyframes toast-renew {
+  from { opacity: 0.55; transform: translate(-50%, var(--rise-row)); }
+}
 /* Same dismissal rule as the launcher's toast: `data-out` first, node removed
    --dur-fast later. Leaving is shorter than arriving so a re-fired toast never
    looks like it is still closing.
