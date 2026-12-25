@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
-import { exitRow, glideRowIntoView } from "../shared/motion";
+import { exitRow, glideRowIntoView, still } from "../shared/motion";
+import { useLayerState } from "../shared/layerState";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
 import { api } from "../shared/api";
@@ -358,7 +359,11 @@ export default function Launcher() {
   // Which entrance that remount plays: a replacement dips from 0.55 instead of
   // starting at 0, because 1 → 0 in one frame is a flicker (see `toast-renew`).
   const [toastRenew, setToastRenew] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // Every one of the seven overlays below shares the same fate: it is opened by
+  // a click or a key and closed by Escape, by the dimmed plane or by 取消. The
+  // close writes `null` through `useLayerState`, which holds the node on stage
+  // for one `--dur-exit` so the scrim can fade instead of blinking out.
+  const [menuOpen, setMenuOpen, menuLeaving, menuReset] = useLayerState<boolean>(false);
   const [quick, setQuick] = useState(false);
   const [qsDirs, setQsDirs] = useState<string[]>([]);
   const [dirSel, setDirSel] = useState(0);
@@ -368,10 +373,9 @@ export default function Launcher() {
   const [qsFolder, setQsFolder] = useState<string | null>(null);
   const [qsHome, setQsHome] = useState("");
   const [qsKids, setQsKids] = useState<string[]>([]);
-  const [hashModal, setHashModal] = useState<
+  const [hashModal, setHashModal, hashLeaving] = useLayerState<
     | { path: string; loading: true }
     | { path: string; loading: false; md5: string; sha1: string; sha256: string; size: number }
-    | null
   >(null);
   // Live snapshot for event listeners that must read current state.
   const qsRef = useRef({ quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" });
@@ -392,14 +396,14 @@ export default function Launcher() {
   qsRef.current = { quick, query, qsDirs, dirSel, hits, selected, qsFolder, pathTarget: "" };
   if (mode === "search" && !quick) lastQueryRef.current = query;
 
-  const [action, setAction] = useState<{ hit: SearchHit; items: ReturnType<typeof buildActions>; idx: number } | null>(null);
-  const [renameModal, setRenameModal] = useState<{ path: string; name: string } | null>(null);
-  const [newFolderModal, setNewFolderModal] = useState<{ parent: string; name: string } | null>(null);
+  const [action, setAction, actionLeaving, actionReset] = useLayerState<{ hit: SearchHit; items: ReturnType<typeof buildActions>; idx: number }>(null);
+  const [renameModal, setRenameModal, renameLeaving] = useLayerState<{ path: string; name: string }>(null);
+  const [newFolderModal, setNewFolderModal, folderLeaving] = useLayerState<{ parent: string; name: string }>(null);
   // Destructive actions get an in-panel sheet rather than a native dialog:
   // a native one steals the foreground, and the launcher hides on focus loss,
   // so the confirmation could outlive the window it belongs to.
-  const [confirmSheet, setConfirmSheet] = useState<
-    { title: string; body: string; ok: string; run: () => void } | null
+  const [confirmSheet, setConfirmSheet, confirmLeaving] = useLayerState<
+    { title: string; body: string; ok: string; run: () => void }
   >(null);
 
   const [clipboard, setClipboard] = useState<ClipboardItem[]>([]);
@@ -409,7 +413,7 @@ export default function Launcher() {
   // Rows on their way out of a panel. They stay in their list until the exit
   // beat finishes; dropping them first made everything below jump up a row.
   const [leaving, setLeaving] = useState<string[]>([]);
-  const [winMenu, setWinMenu] = useState<{ info: WindowInfo; items: { id: string; label: string; icon: string; act: () => void }[]; idx: number } | null>(null);
+  const [winMenu, setWinMenu, winLeaving] = useLayerState<{ info: WindowInfo; items: { id: string; label: string; icon: string; act: () => void }[]; idx: number }>(null);
   const [notes, setNotes] = useState("");
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -489,6 +493,10 @@ export default function Launcher() {
   const [updateFound, setUpdateFound] = useState<FoundUpdate | null>(null);
   // The banner stays a one-line strip until the user asks for the actions.
   const [updOpen, setUpdOpen] = useState(false);
+  // Closing the strip is an exit like any other: the node has to stay on stage
+  // for one beat (see `dismissUpdate`).
+  const [updLeaving, setUpdLeaving] = useState(false);
+  const updRef = useRef<HTMLDivElement>(null);
   // The job is the backend's, not this card's: the same transfer is shown by the
   // Quick Switch card and by the settings page, and it survives the launcher
   // being hidden and shown again (that is what `useUpdateJob` is for).
@@ -512,10 +520,25 @@ export default function Launcher() {
     // only place its progress and its 取消 button are shown. Rust refuses to
     // forget it for the same reason.
     if (updJob?.status === "downloading") return;
-    clearFoundUpdate();
-    setUpdateFound(null);
-    setUpdOpen(false);
-    void dismissUpdateJob();
+    // The strip is a bar that pushes the whole list down, so closing it has the
+    // same problem a deleted settings row has: `setUpdateFound(null)` in one
+    // commit and everything below jumps up by the bar's height, with nothing on
+    // screen saying why. Collapse it on the exit beat first — measured on the
+    // 1.22.0 build, the banner is 40 px and the list moved 40 px in 0 ms.
+    const el = updRef.current;
+    const finish = () => {
+      clearFoundUpdate();
+      setUpdateFound(null);
+      setUpdOpen(false);
+      setUpdLeaving(false);
+      void dismissUpdateJob();
+    };
+    if (!el || still()) {
+      finish();
+      return;
+    }
+    setUpdLeaving(true);
+    exitRow(el, finish);
   }, [updJob?.status]);
 
   // A job that appears — started here, in Quick Switch, in the settings window,
@@ -617,8 +640,10 @@ export default function Launcher() {
       else if (settingsRef.current?.clearQueryOnHide) setQuery("");
       enterMode("search");
       setQuick(false);
-      setMenuOpen(false);
-      setAction(null);
+      // Reset, not a dismissal: the window is parked and about to be shown, so
+      // the layers have to be gone before the first painted frame.
+      menuReset(false);
+      actionReset();
       // Leave Quick Switch mode in the same recalc as the pose flip, so the
       // launcher's enter transition applies from the parked state instead of
       // being suppressed by `.shell[data-qs="true"]` for one commit.
@@ -646,8 +671,8 @@ export default function Launcher() {
       if (e.payload === "quickSwitch") {
         setQuick(true);
         enterMode("search");
-        setMenuOpen(false);
-        setAction(null);
+        menuReset(false);
+        actionReset();
         setTimeout(() => inputRef.current?.focus(), 30);
       }
     });
@@ -679,8 +704,8 @@ export default function Launcher() {
       enterMode("search");
       setQuery("");
       setHits([]);
-      setAction(null);
-      setMenuOpen(false);
+      actionReset();
+      menuReset(false);
       setQsDirs(Array.isArray(e.payload) ? e.payload : []);
       setDirSel(0);
       // A new dialog means a new location — drop the old one so relative
@@ -742,8 +767,8 @@ export default function Launcher() {
       // as the box blinking on every round trip.
       setQuick(true);
       enterMode("search");
-      setMenuOpen(false);
-      setAction(null);
+      menuReset(false);
+      actionReset();
       if (Array.isArray(e.payload)) setQsDirs(e.payload);
       loadQsContext();
       // Same reason as `quickswitch://show`: the mode attribute lands with the
@@ -759,8 +784,8 @@ export default function Launcher() {
       // on the Rust side; give it a beat before stealing focus inside the page,
       // otherwise the webview has not taken the focus yet and the caret lands
       // nowhere.
-      setMenuOpen(false);
-      setAction(null);
+      menuReset(false);
+      actionReset();
       setTimeout(() => {
         inputRef.current?.focus();
         const n = inputRef.current?.value.length ?? 0;
@@ -1945,7 +1970,7 @@ export default function Launcher() {
             running even when the release record is gone, because the transfer
             outlives the 「发现新版本」 state it was started from. */}
         {(updateFound || updJob) && (
-          <div className="upd-panel">
+          <div className="upd-panel" ref={updRef} data-leaving={updLeaving ? "true" : undefined}>
             <div className="upd-bar">
               <button
                 className="upd-bar-main"
@@ -2034,7 +2059,7 @@ export default function Launcher() {
               <Icon name="corner-down-left" size={13} />{t("快速切换")}</span>
           )}
           <div className="bar-right">
-            <button className="icon-btn" data-active={menuOpen} onClick={() => setMenuOpen((v) => !v)} title={t("更多")}>
+            <button className="icon-btn" data-active={menuOpen} onClick={() => setMenuOpen(!menuOpen)} title={t("更多")}>
               <Icon name="layers" size={18} />
             </button>
           </div>
@@ -2594,7 +2619,7 @@ export default function Launcher() {
       </div>
 
       {menuOpen && (
-        <div className="scrim" data-soft="true" onMouseDown={(e) => { e.preventDefault(); setMenuOpen(false); }}>
+        <div className="scrim" data-soft="true" data-leaving={menuLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setMenuOpen(false); }}>
           <div className="actions menu-pop" onMouseDown={(e) => e.stopPropagation()}>
             <div className="head">
               <div className="ico"><Icon name="layers" size={18} /></div>
@@ -2616,7 +2641,7 @@ export default function Launcher() {
       )}
 
       {action && (
-        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setAction(null); }}>
+        <div className="scrim" data-leaving={actionLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setAction(null); }}>
           <div className="actions" onMouseDown={(e) => e.stopPropagation()}>
             <div className="head">
               <div className="ico">{action.hit.path && icons[action.hit.path] ? <img src={icons[action.hit.path]} alt="" /> : <Icon name={glyphFor(action.hit)} size={18} />}</div>
@@ -2641,7 +2666,7 @@ export default function Launcher() {
       )}
 
       {winMenu && (
-        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setWinMenu(null); }}>
+        <div className="scrim" data-leaving={winLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setWinMenu(null); }}>
           <div className="actions" onMouseDown={(e) => e.stopPropagation()}>
             <div className="head">
               <div className="ico"><Icon name="window" size={18} /></div>
@@ -2663,7 +2688,7 @@ export default function Launcher() {
       )}
 
       {newFolderModal && (
-        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setNewFolderModal(null); }}>
+        <div className="scrim" data-leaving={folderLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setNewFolderModal(null); }}>
           <div className="hash-modal rename-modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="hm-head">
               <Icon name="plus" size={15} />
@@ -2699,7 +2724,7 @@ export default function Launcher() {
       )}
 
       {renameModal && (
-        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setRenameModal(null); }}>
+        <div className="scrim" data-leaving={renameLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setRenameModal(null); }}>
           <div className="hash-modal rename-modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="hm-head">
               <Icon name="pen" size={15} />
@@ -2740,7 +2765,7 @@ export default function Launcher() {
       )}
 
       {confirmSheet && (
-        <div className="scrim" onMouseDown={(e) => { e.preventDefault(); setConfirmSheet(null); }}>
+        <div className="scrim" data-leaving={confirmLeaving ? "true" : undefined} onMouseDown={(e) => { e.preventDefault(); setConfirmSheet(null); }}>
           <div className="hash-modal confirm-modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="hm-head">
               <Icon name="info" size={15} />
@@ -2784,8 +2809,8 @@ export default function Launcher() {
 
       {hashModal && (
         <>
-          <div className="scrim" onMouseDown={() => setHashModal(null)} />
-          <div className="hash-modal" onMouseDown={(e) => e.stopPropagation()}>
+          <div className="scrim" data-leaving={hashLeaving ? "true" : undefined} onMouseDown={() => setHashModal(null)} />
+          <div className="hash-modal" data-leaving={hashLeaving ? "true" : undefined} onMouseDown={(e) => e.stopPropagation()}>
             <div className="hm-head">
               <Icon name="hash" size={15} />
               <span className="t">{t("校验和")}</span>

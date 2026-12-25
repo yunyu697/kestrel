@@ -1228,9 +1228,11 @@
   overflow: hidden;
   animation: pop-in var(--dur-fast) var(--ease) both;
 }
+/* The panel never carries its own opacity: it lives inside the scrim, and the
+   scrim is already fading. Two 190 ms fades in series multiply — the panel
+   would read 0.62 while the backdrop reads 0.79 (K-227, at the other end). */
 @keyframes pop-in {
   from {
-    opacity: 0;
     transform: scale(0.96) translateY(var(--rise-notice));
   }
 }
@@ -1320,6 +1322,71 @@
 }
 .actions.menu-pop {
   width: min(320px, 100%);
+}
+
+/* ---- a layer being put away ---- */
+/* Every overlay above arrived on its own entrance (`fade-in` on the scrim,
+   `pop-in` on the panel). Leaving had no frame at all: the state went null, the
+   scrim and its panel disappeared in the same commit, and the only thing the
+   eye got was "it was there, now it is not" — the same cut the settings page
+   folding had before 1.21.0, at the other end of a layer's life.
+   `useLayerState` holds the node for one `--dur-exit` (see
+   src/shared/layerState.ts) and this rule plays the mirror of the entrance:
+   the scrim loses its dim, the panel loses its scale — the direction it came in
+   from, not a new one. `pointer-events: none` from the first frame, so a second
+   Escape or a click on the fading plane cannot land on a dead layer. */
+.scrim[data-leaving="true"] {
+  animation: fade-out var(--dur-exit) var(--ease-in-out) both;
+  pointer-events: none;
+}
+.scrim[data-leaving="true"] .actions {
+  animation: pop-out var(--dur-exit) var(--ease-in-out) both;
+}
+/* The checksum card is a sibling of its scrim, not a child, so it carries the
+   flag itself — and it is the one layer here that does need its own opacity.
+   Its `from` frame has to repeat the centering translate: the keyframe replaces
+   the element's whole `transform`, and dropping `translate(-50%, -50%)` would
+   throw the card half its own size down and to the right on the way out. */
+.hash-modal[data-leaving="true"] {
+  animation: card-out var(--dur-exit) var(--ease-in-out) both;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pop-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: scale(0.96) translateY(var(--rise-notice));
+  }
+}
+@keyframes card-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+/* The update strip is not a layer but a bar: it pushes the whole list down while
+   it is up, so putting it away is a height beat, not a fade. `exitRow` measures
+   the bar and writes `max-height` back — the height is content-dependent (40 px
+   for a finding, taller while the card is open) and no token can stand in. */
+.upd-panel[data-leaving="true"] {
+  overflow: hidden;
+  margin-block: 0;
+  pointer-events: none;
+  transition:
+    max-height var(--dur-exit) var(--ease-in-out),
+    opacity var(--dur-exit) var(--ease-in-out),
+    margin var(--dur-exit) var(--ease-in-out);
+  opacity: 0;
 }
 
 /* Sidebar placeholder: keeps the panel on screen when nothing is selected. */

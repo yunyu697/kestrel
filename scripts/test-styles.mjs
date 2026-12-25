@@ -671,8 +671,8 @@ assert.ok(
   "exitRow 没量高度或没用 --dur-exit：塌陷要么不做，要么走错节拍",
 );
 assert.ok(
-  /import { exitRow, glideRowIntoView } from "\.\.\/shared\/motion"/.test(launcherTsx),
-  "Launcher.tsx 没从 shared/motion 取 exitRow",
+  /import \{ exitRow, glideRowIntoView, still \} from "\.\.\/shared\/motion"/.test(launcherTsx),
+  "Launcher.tsx 没从 shared/motion 取 exitRow / still",
 );
 assert.ok(
   /const leaveRow = useCallback\(/.test(launcherTsx),

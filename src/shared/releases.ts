@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.23.0",
+    date: "2026-12-25",
+    title: {
+      zh: "浮层关掉时也有节拍",
+      en: "Layers leave on a beat too",
+      ja: "層を閉じる時にも拍を",
+      es: "Las capas también salen con ritmo",
+      "zh-TW": "浮層關掉時也有節拍",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "七个浮层关闭走退场：遮罩淡出、面板回缩再卸载",
+          en: "All seven overlays now play an exit beat: the scrim fades, the panel shrinks back, and only then is it unmounted",
+          ja: "7 つのオーバーレイは閉じる時も退場します。幕が淡く消え、パネルが縮んでから外れます",
+          es: "Las siete capas ahora tienen salida: el velo se desvanece y el panel se encoge antes de desmontarse",
+          "zh-TW": "七個浮層關閉走退場：遮罩淡出、面板回縮再卸載",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "更新条关闭先收高度，列表逐帧上移而不是一帧跳 40 px",
+          en: "Closing the update strip folds its height first, so the list moves up frame by frame instead of jumping 40 px",
+          ja: "更新バーを閉じる時は高さを先に畳み、一覧は 1 フレームで 40 px 飛ばずに追従します",
+          es: "Cerrar la franja de actualización pliega su altura: la lista sube fotograma a fotograma en lugar de saltar 40 px",
+          "zh-TW": "更新條關閉先收高度，列表逐幀上移而不是一幀跳 40 px",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "关闭通道统一：Esc、点遮罩、取消与执行后收场同一条退场",
+          en: "One exit path for every way of closing: Escape, a click on the dimmed plane, 取消 and the close after a command all take it",
+          ja: "閉じ方は一つに統一。Esc、幕のクリック、キャンセル、実行後の終了が同じ退場を通ります",
+          es: "Una sola salida para todos los cierres: Escape, el clic en el velo, Cancelar y el cierre tras un comando",
+          "zh-TW": "關閉通道統一：Esc、點遮罩、取消與執行後收場同一條退場",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "节拍判据加第六类：浮层与挤压内容的条缺退场通道直接红",
+          en: "The beat audit gained a sixth class: an overlay or a pushing bar without an exit channel now fails the gate",
+          ja: "拍の監査に第 6 分類を追加。オーバーレイや押し出すバーに退場経路が無いと失敗します",
+          es: "La auditoría de ritmo suma una sexta clase: una capa o franja que empuja sin canal de salida falla",
+          "zh-TW": "節拍判據加第六類：浮層與擠壓內容的條缺退場通道直接紅",
+        },
+      },
+    ],
+  },
+  {
     version: "1.22.0",
     date: "2026-12-25",
     title: {

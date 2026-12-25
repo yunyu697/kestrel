@@ -152,6 +152,36 @@ for (const file of mountFiles) {
   }
 }
 
+// --- 6. 浮层与「挤压内容的条」关掉时必须有退场 ------------------------------
+// 第五类只问「来」：条件渲染有没有归属。它放过了另一半——`{x && (
+// <div className="scrim">)}` 的关闭路径是 `setX(null)`，一次提交节点就没了，入场
+// 的 `fade-in` / `pop-in` 在画面上找不到对手（1.22.0 实测：Escape 关菜单，遮罩与
+// 面板同帧消失，零中间帧；更新条同理，列表一下上移 40 px）。所以判据落在元素
+// 本身，而不是它所在的块：任何一个 `scrim` / `upd-panel` 的标签里都必须有
+// `data-leaving`（JS 侧由 `useLayerState` / `exitRow` 驱动），CSS 里必须有对应
+// 的退场帧，两者缺一都算没做完。
+const launcherTsx = read('src/launcher/Launcher.tsx');
+const EXIT_LAYER_CLASSES = new Set(['scrim', 'upd-panel']);
+let exitLayers = 0;
+for (const m of launcherTsx.matchAll(/<div[^>]*className="([^"]*)"[^>]*>/g)) {
+  // 按 class 词比，不按子串：`upd-panel-body` 只是条里的内容，不是条本身。
+  if (!m[1].split(/\s+/).some((c) => EXIT_LAYER_CLASSES.has(c))) continue;
+  exitLayers += 1;
+  const line = launcherTsx.slice(0, m.index).split('\n').length;
+  if (!/data-leaving=/.test(m[0])) {
+    fail('layer-no-exit', 'src/launcher/Launcher.tsx', `第 ${line} 行的「${m[1]}」没有 data-leaving，关掉时是硬切`);
+  }
+}
+if (exitLayers === 0) {
+  // 判据自己也要有人验证：选择器写错时这里会静默通过。
+  fail('layer-no-exit', 'src/launcher/Launcher.tsx', '一个 scrim / upd-panel 都没找到，第 6 类判据失去对象');
+}
+for (const sel of ['.scrim[data-leaving="true"]', '.upd-panel[data-leaving="true"]', '@keyframes fade-out', '@keyframes pop-out']) {
+  if (!launcherCss.includes(sel)) {
+    fail('layer-no-exit', 'src/launcher/launcher.css', `缺少 ${sel}，退场帧没写`);
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
