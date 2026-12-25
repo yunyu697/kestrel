@@ -32,7 +32,7 @@
 
 迁移实测（首启读 v7）：`load phases read=13ms decode=952ms` → `loaded v7, re-saving as v8 in the background` → `save phases encode=101ms segments=12` → `save write=10ms` → `re-saved v7 as v8`，全程无重建；再启 `loaded=Some(8) … in 552ms`。
 
-坑台账：本批入库三条，编号以 `pitfall.ps1` 顺延后为准（记录在 `audit-ledger.md` K-223 / K-224 / K-225 行）。
+坑台账：本批入库三条 **DT-2229**（格式升版即重建）/ **DT-2230**（加载慢在解码不在读）/ **DT-2231**（预热落进可用窗口），另 **WT-718**（断连会话里 CDP 截图恒空白、PrintWindow 全黑，本轮因此没有机侧原图）。
 
 ## 批 O · 1.18.0 性能读数与连打（2 项改 + 1 个量具固化）
 
