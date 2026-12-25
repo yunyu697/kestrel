@@ -31,7 +31,7 @@
 
 判据反证：把校验和遮罩上的 `data-leaving={hashLeaving …}` 删掉 → `[layer-no-exit] 第 2812 行的「scrim」没有 data-leaving`、exit 1，写回即绿。另有两处只有上机才看得见的偏差，都按读数改掉：面板透明度与遮罩相乘（T3 前 `peerOpacity` 逐帧等于遮罩 opacity）、校验和卡片的 `pop-out` 起帧 `transform: none` 会抹掉居中位移（T4）。
 
-坑台账：本批入库 **DT-2249**（「浮层关掉要有节拍」不能只查 CSS——`{x && <div>}` 的关闭路径在 React 侧，CSS 里写多少 `fade-out` 都不会被触发，判据要落到「节点上有没有 `data-leaving`」）、**DT-2250**（同一个动画里 `transform` 是整值替换：起帧写 `none` 会把元素原本的 `translate(-50%,-50%)` 一起抹掉，居中卡片于是在退场时跳半张牌；读矩形才看得出，读 `transform` 只能看到 `matrix(1,0,0,1,0,0)` 这种「看起来没动」的值）。
+坑台账：本批入库 **DT-2273**（「浮层关掉要有节拍」不能只查 CSS——`{x && <div>}` 的关闭路径在 React 侧，CSS 里写多少 `fade-out` 都不会被触发，判据要落到「节点上有没有 `data-leaving`」）、**DT-2274**（同一个动画里 `transform` 是整值替换：起帧写 `none` 会把元素原本的 `translate(-50%,-50%)` 一起抹掉，居中卡片于是在退场时跳半张牌；读矩形才看得出，读 `transform` 只能看到 `matrix(1,0,0,1,0,0)` 这种「看起来没动」的值）。
 
 ## 批 S · 1.22.0 列表行的进出节拍（3 项改 + 1 类判据补洞）
 
