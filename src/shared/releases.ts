@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.36",
+    date: "2026-12-25",
+    title: {
+      zh: "运行行不再每次按键去翻整条 PATH",
+      en: "The run row stops walking the whole PATH on every keystroke",
+      ja: "実行行がキー入力のたびに PATH 全体を走査しなくなりました",
+      es: "La fila de ejecución deja de recorrer todo el PATH en cada pulsación",
+      "zh-TW": "執行列不再每次按鍵去翻整條 PATH",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "普通文件查询 82–105ms → 15–30ms：运行行改读 PATH 清单",
+          en: "Ordinary file queries go from 82–105 ms to 15–30 ms: the run row reads a PATH listing instead of probing each directory",
+          ja: "通常のファイル検索が 82〜105ms から 15〜30ms に。実行行は PATH の一覧を使い、ディレクトリごとの拡張子試行をやめました",
+          es: "Las consultas de archivos pasan de 82–105 ms a 15–30 ms: la fila de ejecución lee un listado del PATH en vez de sondear cada carpeta",
+          "zh-TW": "一般檔案查詢 82–105ms → 15–30ms：執行列改用 PATH 目錄清單，不再逐目錄試副檔名",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "`App Paths` 命中留 30 秒，`notepad` 不再每次读注册表",
+          en: "`App Paths` lookups are kept for 30 s, so names like `notepad` stop re-reading the registry",
+          ja: "`App Paths` の結果を 30 秒保持し、`notepad` などの名前でレジストリを読み直しません",
+          es: "Los resultados de `App Paths` se guardan 30 s: nombres como `notepad` dejan de leer el registro",
+          "zh-TW": "`App Paths` 的命中結果保留 30 秒，`notepad` 這類常見名字不再每次讀登錄檔",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "清单在启动时后台建好，第一次按键不承担这 24ms",
+          en: "The listing is built in the background at startup, so the first keystroke does not pay its 24 ms",
+          ja: "一覧は起動時にバックグラウンドで作成され、最初の入力が 24ms を負担しません",
+          es: "El listado se arma en segundo plano al arrancar y la primera tecla no paga sus 24 ms",
+          "zh-TW": "清單在啟動時背景建好，第一次按鍵不承擔這 24ms",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "新装的程序最多 30 秒内出现在运行行，期间搜索照常",
+          en: "A newly installed program shows up in the run row within 30 s; search keeps working meanwhile",
+          ja: "新しく入れたプログラムは 30 秒以内に実行行へ現れます（検索は通常どおり）",
+          es: "Un programa recién instalado aparece en la fila de ejecución en 30 s; la búsqueda sigue igual",
+          "zh-TW": "新裝的程式最多 30 秒內出現在執行列，期間搜尋照常",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.35",
     date: "2026-12-25",
     title: {

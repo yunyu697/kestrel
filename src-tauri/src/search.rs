@@ -1582,4 +1582,99 @@ mod tests {
             );
         }
     }
+
+    /// Where a short query's milliseconds go, term by term.
+    ///
+    /// The panel reports 13 ms for `chrome` and 86 ms for `zzz` on the same
+    /// index with the same code, so the cost is a property of the *term*, not of
+    /// the machine. This splits the scan into its three per-entry steps — the
+    /// mask AND, the name match, the path match — and times each one alone, so a
+    /// fix can target the step that actually carries the time instead of the one
+    /// that looks expensive.
+    #[test]
+    #[ignore]
+    fn bench_query_shape() {
+        use std::time::Instant;
+        let appdata = std::env::var("APPDATA").expect("APPDATA");
+        let file = Path::new(&appdata)
+            .join("com.kestrel.launcher")
+            .join("index.bin");
+        if !file.exists() {
+            eprintln!("no index at {}", file.display());
+            return;
+        }
+        let index = crate::index::Index::new();
+        let _ = crate::index::load(&index, &file);
+        let store = index.store.read();
+        let entries = &store.entries;
+        eprintln!("entries = {}", entries.len());
+
+        for term in [
+            "chrome",
+            "notepad",
+            "chrome.exe",
+            "zzz",
+            "readme",
+            "aaa",
+            "www",
+            "doc",
+            "user",
+        ] {
+            let q = parse(term);
+            let usage = HashMap::new();
+            let scorer = Scorer {
+                query: &q,
+                usage: &usage,
+                match_path: true,
+                pinyin: true,
+                fuzzy: true,
+                wildcard: false,
+            };
+            let tmask = term.bytes().fold(0u32, |m, b| m | 1 << (b - b'a'));
+            let mut pass = 0u64;
+            for e in entries.iter() {
+                if e.mask & tmask == tmask {
+                    pass += 1;
+                }
+            }
+            let _ = search_entries_in(entries, &scorer, 60, None);
+            let t = Instant::now();
+            let (_, total, _) = search_entries_in(entries, &scorer, 60, None);
+            let full = t.elapsed();
+
+            // The name step alone: every entry where the mask lets it through.
+            let t = Instant::now();
+            let mut name_hits = 0u64;
+            for e in entries.iter() {
+                if e.mask & tmask == tmask
+                    && find_ci(e.lower().as_bytes(), term.as_bytes()).is_some()
+                {
+                    name_hits += 1;
+                }
+            }
+            let name_step = t.elapsed();
+
+            // The path step alone: the scan `score` runs when the name misses.
+            let t = Instant::now();
+            let mut path_hits = 0u64;
+            for e in entries.iter() {
+                if find_ci(e.path.as_bytes(), term.as_bytes()).is_some() {
+                    path_hits += 1;
+                }
+            }
+            let path_step = t.elapsed();
+
+            eprintln!(
+                "{:<11} full={:>9.2?} total={:<7} maskPass={:<7} name={:>9.2?}({}) path={:>9.2?}({})",
+                term,
+                full,
+                total,
+                pass,
+                name_step,
+                name_hits,
+                path_step,
+                path_hits
+            );
+        }
+    }
 }

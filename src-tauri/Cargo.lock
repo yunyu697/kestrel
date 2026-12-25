@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "kestrel"
-version = "1.7.35"
+version = "1.7.36"
 dependencies = [
  "anyhow",
  "arboard",

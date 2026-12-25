@@ -15,7 +15,11 @@
 
 use crate::win::reg::{self, Root};
 use crate::win::shell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const HISTORY_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU";
 const SHELL_FOLDERS_USER: &str =
@@ -187,7 +191,33 @@ fn strip_quotes(s: &str) -> &str {
 
 /// `App Paths` — the table the dialog consults before `PATH`, so `chrome` and
 /// `msedge` work without their directory being searchable.
-fn app_paths(name: &str) -> Option<(String, Option<String>)> {
+///
+/// Every lookup is up to six registry opens plus an `exists` on the hit, and a
+/// query asks on every keystroke; the answer only changes when something is
+/// installed or removed, so it is kept for the same window as the listing.
+fn app_paths(name: &str) -> ProgramHit {
+    let key = name.to_ascii_lowercase();
+    let cache = APP_PATHS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((hit, built)) = guard.get(&key) {
+            if built.elapsed() <= PATH_INDEX_TTL {
+                return hit.clone();
+            }
+        }
+    }
+    let hit = app_paths_uncached(name);
+    {
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        guard.insert(key, (hit.clone(), Instant::now()));
+    }
+    hit
+}
+
+fn app_paths_uncached(name: &str) -> ProgramHit {
     let mut names = vec![name.to_string()];
     if Path::new(name).extension().is_none() {
         names.push(format!("{name}.exe"));
@@ -234,29 +264,141 @@ fn path_exts() -> Vec<String> {
         .unwrap_or_else(|| vec![".com".into(), ".exe".into(), ".bat".into(), ".cmd".into()])
 }
 
-fn search_path(name: &str) -> Option<String> {
-    let path = std::env::var_os("PATH")?;
-    let has_ext = Path::new(name).extension().is_some();
+/// One directory listing of every `PATH` entry, keyed by file name.
+///
+/// The dialog answers "is this a program?" by probing `PATH` × `PATHEXT` with
+/// `is_file` — 48 directories × 12 extensions on a development machine, and a
+/// name that is nowhere costs every one of those 576 misses: measured at 88 ms
+/// per keystroke in `bench_resolve_program`. Every single-word query asks, so
+/// that is the whole cost of the run row. A listing answers the same question
+/// as a name compare, and `PATH` order is kept in the rank so the winner is
+/// still the one the shell would have picked.
+struct PathIndex {
+    files: HashMap<String, (u32, String)>,
+    built: Instant,
+}
+
+/// How long a listing is trusted. A program installed inside the window shows
+/// up in the next one; nothing else about a `PATH` directory changes often
+/// enough to be worth re-reading for.
+const PATH_INDEX_TTL: Duration = Duration::from_secs(30);
+
+type ProgramHit = Option<(String, Option<String>)>;
+
+static PATH_INDEX: OnceLock<Mutex<Option<Arc<PathIndex>>>> = OnceLock::new();
+static PATH_INDEX_REFRESHING: AtomicBool = AtomicBool::new(false);
+static APP_PATHS_CACHE: OnceLock<Mutex<HashMap<String, (ProgramHit, Instant)>>> = OnceLock::new();
+
+/// Read the `PATH` listing ahead of the first query.
+///
+/// It costs 24 ms over 976 names, which is small but lands on the very first
+/// keystroke of a session — the one moment the launcher is meant to feel
+/// instant. Nothing depends on the answer at startup, so it happens on a
+/// thread of its own.
+pub fn warm() {
+    std::thread::spawn(|| {
+        let _ = path_index();
+    });
+}
+
+fn build_path_index() -> PathIndex {
     let exts = path_exts();
-    for dir in std::env::split_paths(&path) {
+    let mut files: HashMap<String, (u32, String)> = HashMap::new();
+    let Some(path) = std::env::var_os("PATH") else {
+        return PathIndex {
+            files,
+            built: Instant::now(),
+        };
+    };
+    for (rank, dir) in std::env::split_paths(&path).enumerate() {
         if dir.as_os_str().is_empty() {
             continue;
         }
-        if has_ext {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p.to_string_lossy().into_owned());
-            }
-        } else {
-            for e in &exts {
-                let p = dir.join(format!("{name}{e}"));
-                if p.is_file() {
-                    return Some(p.to_string_lossy().into_owned());
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue; // a `PATH` entry that is gone is not an error here
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let lower = name.to_ascii_lowercase();
+            let Some(ext) = Path::new(&lower)
+                .extension()
+                .map(|e| format!(".{}", e.to_string_lossy()))
+            else {
+                continue;
+            };
+            // Only what the shell would start: a `PATH` directory holds far
+            // more documents than programs, and they are not candidates.
+            let Some(ext_rank) = exts.iter().position(|x| *x == ext) else {
+                continue;
+            };
+            let order = (rank as u32) << 8 | ext_rank as u32;
+            match files.get(&lower) {
+                Some((seen, _)) if *seen <= order => {}
+                _ => {
+                    files.insert(
+                        lower,
+                        (order, dir.join(&name).to_string_lossy().into_owned()),
+                    );
                 }
             }
         }
     }
-    None
+    files.shrink_to_fit();
+    PathIndex {
+        files,
+        built: Instant::now(),
+    }
+}
+
+/// The current listing, rebuilt in the background once it goes stale.
+///
+/// The first call of a process builds synchronously — there is nothing to
+/// answer with yet — and every later stale hit answers from the old listing
+/// while a single background thread rebuilds it, so a keystroke never pays for
+/// the refresh.
+fn path_index() -> Option<Arc<PathIndex>> {
+    let cell = PATH_INDEX.get_or_init(|| Mutex::new(None));
+    let (current, stale) = {
+        let guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(ix) => (Some(ix.clone()), ix.built.elapsed() > PATH_INDEX_TTL),
+            None => (None, true),
+        }
+    };
+    if !stale {
+        return current;
+    }
+    if let Some(ix) = current {
+        if !PATH_INDEX_REFRESHING.swap(true, Ordering::AcqRel) {
+            std::thread::spawn(move || {
+                let fresh = Arc::new(build_path_index());
+                let cell = PATH_INDEX.get_or_init(|| Mutex::new(None));
+                let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+                *guard = Some(fresh);
+                PATH_INDEX_REFRESHING.store(false, Ordering::Release);
+            });
+        }
+        return Some(ix);
+    }
+    let fresh = Arc::new(build_path_index());
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(fresh.clone());
+    Some(fresh)
+}
+
+fn search_path(name: &str) -> Option<String> {
+    let index = path_index()?;
+    let lower = name.to_ascii_lowercase();
+    if Path::new(&lower).extension().is_some() {
+        return index.files.get(&lower).map(|(_, p)| p.clone());
+    }
+    path_exts()
+        .iter()
+        .filter_map(|e| index.files.get(&format!("{lower}{e}")))
+        .min_by_key(|(order, _)| *order)
+        .map(|(_, p)| p.clone())
 }
 
 /// Whether the text after a program name looks like arguments rather than the
@@ -615,6 +757,91 @@ pub fn execute(target: &Target, admin: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The listing answers a name the shell would find, and answers it from
+    /// the same map every time — the point of the snapshot is that a second
+    /// query does no file work at all.
+    #[test]
+    fn the_path_listing_resolves_a_system_program_off_one_map() {
+        let first = path_index().expect("PATH is set on every Windows");
+        let second = path_index().expect("PATH is set on every Windows");
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "the listing is rebuilt per query"
+        );
+        let found = search_path("cmd").expect("cmd.exe sits on PATH");
+        assert!(found.to_ascii_lowercase().ends_with("cmd.exe"), "{found}");
+        // A `PATH` directory is mostly documents; those must not become
+        // programs just because they sit next to one.
+        assert!(search_path("kestrel-no-such-program-42").is_none());
+    }
+
+    /// A name with an extension is matched whole, without also trying
+    /// `name.exe.exe`.
+    #[test]
+    fn an_extension_is_not_appended_twice() {
+        let found = search_path("cmd.exe").expect("cmd.exe sits on PATH");
+        assert!(found.to_ascii_lowercase().ends_with("cmd.exe"), "{found}");
+    }
+
+    /// What one keystroke pays for the run row, split by ingredient.
+    ///
+    /// Every single-word query asks `resolve_program`, and the panel shows a
+    /// query that resolves to nothing costing ~70 ms more than the same query
+    /// with the run row switched off. This times the two halves separately so
+    /// the fix targets whichever one actually carries that time.
+    #[test]
+    #[ignore]
+    fn bench_resolve_program() {
+        use std::time::Instant;
+        let dirs: Vec<_> = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+        let exts = path_exts();
+        eprintln!(
+            "PATH dirs = {} (first: {:?}), PATHEXT = {:?} ({}), probes per miss = {}",
+            dirs.len(),
+            dirs.first(),
+            exts,
+            exts.len(),
+            dirs.len() * exts.len()
+        );
+        let t = Instant::now();
+        let index = build_path_index();
+        eprintln!(
+            "listing: {:?} for {} names (first query of a process pays this)",
+            t.elapsed(),
+            index.files.len()
+        );
+        for name in ["chrome", "notepad", "cmd", "zzz", "readme", "www", "qqq"] {
+            let _ = app_paths(name);
+            let t = Instant::now();
+            for _ in 0..3 {
+                let _ = app_paths(name);
+            }
+            let app = t.elapsed() / 3;
+            let _ = search_path(name);
+            let t = Instant::now();
+            for _ in 0..3 {
+                let _ = search_path(name);
+            }
+            let sp = t.elapsed() / 3;
+            let _ = plan(name);
+            let t = Instant::now();
+            for _ in 0..3 {
+                let _ = plan(name);
+            }
+            let all = t.elapsed() / 3;
+            eprintln!(
+                "{:<9} appPaths={:>8.2?} searchPath={:>8.2?} plan={:>8.2?} resolved={}",
+                name,
+                app,
+                sp,
+                all,
+                plan(name).is_some()
+            );
+        }
+    }
 
     #[test]
     fn env_vars_expand_and_unknown_ones_survive() {

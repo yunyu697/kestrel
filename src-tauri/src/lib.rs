@@ -254,6 +254,10 @@ pub fn run() {
             // directory would grow by one 10 MB copy per release.
             std::thread::spawn(install::cleanup_stale);
 
+            // The run row reads `PATH` once per session; doing it here keeps
+            // the 24 ms off the first keystroke.
+            crate::run::warm();
+
             commands::settings::apply_side_effects(&handle, &state);
             debug_log::qs_log("setup: side effects ok");
             // A tray icon can be refused during sign-in (Explorer not ready
