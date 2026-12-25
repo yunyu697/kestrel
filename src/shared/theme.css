@@ -49,6 +49,9 @@
   --rise-layer: 4px;
   --rise-row: 3px;
   --rise-notice: 6px;
+  /* Replacing a block's content in place: the block never left, so it travels
+     less than a row — a tick under the new value, not an arrival. */
+  --rise-swap: 2px;
   /* Sideways travel for a panel taking over the body. Panels sit in a fixed
      order (search → apps → windows → clipboard → notes), so a switch has a
      direction the user can learn: the incoming panel slides in from the side it
@@ -447,6 +450,26 @@ kbd {
 @keyframes rise-in {
   from {
     transform: translateY(var(--rise-row));
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* Replacing the content of a block that stays where it is: the preview panel's
+   identity block when the selection moves to the next row, the section head
+   when the quick-switch dialog changes what it is listing, the footer count
+   when the query is typed one more letter.
+   Displacement only, and deliberately two pixels' worth of a row rather than a
+   full `--rise-row`: the block never left, so it must not read as arriving.
+   No opacity half for two reasons — the preview panel plays `preview-in` at the
+   same time as its own children on first paint (K-240: two ramps on the same
+   pixels multiply), and a value being replaced is not something the eye should
+   have to re-acquire through 60 % grey text on every keystroke. `--dur-fast`
+   because this is an acknowledgement, not a walk. */
+@keyframes swap-in {
+  from {
+    transform: translateY(var(--rise-swap));
   }
   to {
     transform: none;

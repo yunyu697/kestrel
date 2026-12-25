@@ -182,11 +182,57 @@ for (const sel of ['.scrim[data-leaving="true"]', '.upd-panel[data-leaving="true
   }
 }
 
+// --- 7. 同一个位置换了一份内容，必须有换值帧 --------------------------------
+// 前六类问的都是「有没有东西来 / 有没有东西走」。它们全都放过了第三种变化：
+// 块没动、没来也没走，只是里面的字换了。预览面板的姓名/类型/大小/路径、底部
+// 计数、快速切换的分组标题都是这一类 —— 用 ↓ 换一行，一帧之内整块内容变成另一
+// 份（1.24.0 基线实测：`.hero` / `.meta` / `.meta .v` 的 animationName 全是
+// none，两个采样点之间文字已经换掉了）。CSS 侧无从判断「字变了」，所以判据落
+// 在机制上：这些块必须以值作 key，换值即重挂，重挂即播 `swap-in`。
+// 哪些块算「值块」是写死的清单，不是猜的：清单里每一条都要求（a）JSX 里同
+// className 的元素带 key=，（b）CSS 里有对应选择器的 animation 声明。清单为空、
+// 或者一条都没命中的时候判据自己失败，免得选择器写错后静默通过。
+const REVALUE_CLASSES = ['hero', 'thumb', 'meta', 'qs-head-text', 'stat-live'];
+// 每个值块自己在哪个标签上，写清楚：列表行里也有一个 `<span className="meta">`
+// （行标题那一排小字），它随整行重挂，不是「原位换值」那个对象。
+const REVALUE_TAG = { hero: 'div', thumb: 'div', meta: 'div', 'qs-head-text': 'span', 'stat-live': 'span' };
+const REVALUE_CSS = ['.preview .hero', '.preview .thumb', '.preview .meta', '.qs-head-text', '.foot .stat-live'];
+const revalueHits = new Map(REVALUE_CLASSES.map((c) => [c, 0]));
+// className 必须整串就是那个 class，避免把 `meta2` 也算进来。
+const REVALUE_RE = /<(div|span)([^>]*?)className="([a-z0-9-]+)"([^>]*?)>/g;
+for (const m of launcherTsx.matchAll(REVALUE_RE)) {
+  if (!REVALUE_CLASSES.includes(m[3]) || REVALUE_TAG[m[3]] !== m[1]) continue;
+  revalueHits.set(m[3], revalueHits.get(m[3]) + 1);
+  const line = launcherTsx.slice(0, m.index).split('\n').length;
+  if (!/\skey=/.test(m[2] + m[4])) {
+    fail('value-no-beat', 'src/launcher/Launcher.tsx', `第 ${line} 行的「${m[3]}」没以值作 key，换内容时是硬替换`);
+  }
+}
+for (const [cls, n] of revalueHits) {
+  if (n === 0) fail('value-no-beat', 'src/launcher/Launcher.tsx', `一个「${cls}」都没找到，第 7 类判据失去对象`);
+}
+if (!/^@keyframes\s+swap-in\s*\{/m.test(theme)) {
+  fail('value-no-beat', 'src/shared/theme.css', '缺少 @keyframes swap-in，换值帧没写');
+}
+// 注释先剥掉，否则注释里的选择器会被当成规则的一部分拼进选择器列表。
+const cssBare = launcherCss.replace(/\/\*[\s\S]*?\*\//g, '');
+for (const sel of REVALUE_CSS) {
+  // 选择器可以写成组（`.preview .hero, .preview .thumb, ... { ... }`），所以按
+  // 「规则块的选择器列表里有没有这一条 + 块体里是不是 swap-in」判，不按整行文本。
+  const rules = [...cssBare.matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  const ok = rules.some(
+    ([, sels, body]) => /animation\s*:\s*swap-in/.test(body) && sels.split(',').map((s) => s.trim()).includes(sel),
+  );
+  if (!ok) {
+    fail('value-no-beat', 'src/launcher/launcher.css', `${sel} 没有声明 animation: swap-in`);
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

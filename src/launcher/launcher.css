@@ -183,6 +183,27 @@
   color: var(--text-2);
   opacity: 0.6;
   user-select: none;
+  /* The head is a strip in the panel frame, so it stays mounted and folds its own
+     height instead of being unmounted: with `{text && <div>}` the list under it
+     jumped the full 32 px between two frames when the query started (1.24.0
+     measured, `.list-wrap` top 76 → 44). Folding means the scroller follows the
+     strip frame by frame, the same rule the update bar took in 1.23.0. */
+  overflow: hidden;
+  transition:
+    height var(--dur) var(--ease-in-out),
+    opacity var(--dur-exit) var(--ease-in-out);
+}
+.qs-head[data-empty="true"] {
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Its sentence is replaced in place — "最近访问的目录" becomes "当前目录的子文件夹"
+   the moment the query starts, and a folder walk swaps it back. The key travels on
+   this span, not on `.qs-head`: a remounted strip would skip its height transition
+   and the list would jump again. */
+.qs-head-text {
+  animation: swap-in var(--dur-fast) var(--ease);
 }
 /* A section head that carries a count on its right ("全部应用 · 237"): the
    empty screen and the app browser both label their groups with this one. */
@@ -870,6 +891,18 @@
   }
 }
 
+/* Moving down the list with ↓ replaced the whole identity block — name, type,
+   size, path — between two frames: no beat at all, and the eye read it as "the
+   panel is a static form that happens to have new text in it". The block is
+   keyed on the selected hit in `PreviewPanel`, so a different row remounts it
+   and this keyframe plays; `swap-in` is displacement only because `.preview`
+   is playing `preview-in` on first paint at the same time (K-240). */
+.preview .hero,
+.preview .thumb,
+.preview .meta {
+  animation: swap-in var(--dur-fast) var(--ease);
+}
+
 /* ---- preview docked at the bottom (设置 → 外观 → 预览位置 = 底部) ----
    The panel turns into a short strip under the result list: icon on the left,
    fields flowing to its right, actions pinned to the far right. */
@@ -1149,6 +1182,14 @@
   gap: 6px;
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+/* The counts on the right of the footer are replaced on every keystroke and on
+   every index tick. Left alone they are a number that silently becomes another
+   number, which is exactly the "did it even run again" question the row is
+   there to answer — so the number itself ticks, while the status dot beside it
+   (its own `pulse`) is left out of the remount. */
+.foot .stat-live {
+  animation: swap-in var(--dur-fast) var(--ease);
 }
 /* The dialog's folder can be long; the footer is one fixed row, so it gives
    way from the left and keeps the last segment readable. The direction flip

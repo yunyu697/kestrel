@@ -2077,8 +2077,12 @@ export default function Launcher() {
         <div className="body" ref={bodyRef} data-dir={modeDirRef.current}>
           {mode === "search" && (
             <>
-              {/* beat:instant — 快速切换首帧就带着它，列表同帧建好 */}
-              {qsHeadText && <div className="qs-head">{qsHeadText}</div>}
+              {/* 分组标题是框里的一条，不是列表里的一行：它一直在，空的时候收成 0
+                  高（列表跟着逐帧上移，不再一帧跳 32 px）；句子换了只换里层的文字，
+                  里层以文字作 key 播 swap-in，外层不重挂，否则高度过渡也被重挂吃掉。 */}
+              <div className="qs-head" data-empty={!qsHeadText} aria-hidden={!qsHeadText}>
+                <span className="qs-head-text" key={qsHeadText}>{qsHeadText}</span>
+              </div>
               <div className="list-wrap" onScroll={markStuck}>
               {/* beat:instant — 收藏带与首页同帧建立，块内 chip 各自入场 */}
               {favHits.length > 0 && (
@@ -2538,22 +2542,29 @@ export default function Launcher() {
                 // count the user can act on is "how many rows did I get, out of
                 // how many matches, in how long".
                 <span className="stat" title={hint ?? undefined}>
-                  {resStat.total > resStat.rows
-                    ? t("{a} / {b} 条 · {ms} ms", { a: resStat.rows, b: resStat.total.toLocaleString(), ms: resStat.ms })
-                    : t("{n} 条结果 · {ms} ms", { n: resStat.rows, ms: resStat.ms })}
+                  {/* Replaced on every keystroke: keyed on the numbers so the
+                      sentence remounts and ticks (`.stat-live`), instead of
+                      being a different number that appeared with no beat. */}
+                  <span className="stat-live" key={`${resStat.rows}/${resStat.total}/${resStat.ms}`}>
+                    {resStat.total > resStat.rows
+                      ? t("{a} / {b} 条 · {ms} ms", { a: resStat.rows, b: resStat.total.toLocaleString(), ms: resStat.ms })
+                      : t("{n} 条结果 · {ms} ms", { n: resStat.rows, ms: resStat.ms })}
+                  </span>
                 </span>
               ) : (
                 <span className="stat" title={hint ?? undefined}>
                   <span className="dot" data-state={status.state} />
-                  {status.state === "loading"
-                    ? t("正在载入索引…")
-                    : status.state === "scanning"
-                      ? t("索引中 {n}", { n: shownCount.toLocaleString() })
-                      : status.state === "rebuilding"
-                        ? t("重建中 {n}", { n: shownCount.toLocaleString() })
-                        : status.state === "verifying"
-                          ? t("核对中 {n}", { n: shownCount.toLocaleString() })
-                          : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  <span className="stat-live" key={`${status.state}/${shownCount}`}>
+                    {status.state === "loading"
+                      ? t("正在载入索引…")
+                      : status.state === "scanning"
+                        ? t("索引中 {n}", { n: shownCount.toLocaleString() })
+                        : status.state === "rebuilding"
+                          ? t("重建中 {n}", { n: shownCount.toLocaleString() })
+                          : status.state === "verifying"
+                            ? t("核对中 {n}", { n: shownCount.toLocaleString() })
+                            : t("{n} 个文件", { n: shownCount.toLocaleString() })}
+                  </span>
                 </span>
               )}
               <button
@@ -2980,12 +2991,12 @@ function PreviewPanel(props: {
   if (hit.kind === "web" && hit.meta) {
     return (
       <aside className="preview">
-        <div className="hero">
+        <div className="hero" key={`h-${hit.id}`}>
           <div className="ico" data-glyph><Icon name="globe" size={56} /></div>
           <div className="name">{hit.title}</div>
           <div className="type">{t("网页搜索")}</div>
         </div>
-        <div className="meta">
+        <div className="meta" key={`m-${hit.id}`}>
           <div className="item"><span className="k">{t("地址")}</span><span className="v mono">{hit.subtitle}</span></div>
         </div>
         <div className="quick">
@@ -2997,12 +3008,12 @@ function PreviewPanel(props: {
   if (hit.kind === "command" && hit.meta) {
     return (
       <aside className="preview">
-        <div className="hero">
+        <div className="hero" key={`h-${hit.id}`}>
           <div className="ico" data-glyph><Icon name={(hit.meta.glyph as string) || "gear"} size={56} /></div>
           <div className="name">{hit.title}</div>
           <div className="type">{hit.badge || t("命令")}</div>
         </div>
-        <div className="meta">
+        <div className="meta" key={`m-${hit.id}`}>
           <div className="item"><span className="k">{t("说明")}</span><span className="v">{hit.subtitle}</span></div>
         </div>
         <div className="quick">
@@ -3014,7 +3025,7 @@ function PreviewPanel(props: {
   if (!info) {
     return (
       <aside className="preview">
-        <div className="hero">
+        <div className="hero" key={`h-${hit.id}`}>
           <div className="ico" data-glyph><Icon name={glyphFor(hit)} size={56} /></div>
           <div className="name">{hit.title}</div>
         </div>
@@ -3025,15 +3036,15 @@ function PreviewPanel(props: {
     <aside className="preview">
       {/* beat:instant — 预览换图，面板本身已入场 */}
       {info.thumb ? (
-        <div className="thumb"><img src={info.thumb} alt="" /></div>
+        <div className="thumb" key={`t-${hit.id}`}><img src={info.thumb} alt="" /></div>
       ) : (
-        <div className="hero">
+        <div className="hero" key={`h-${hit.id}`}>
           <div className="ico" data-glyph><Icon name={info.isDir ? "folder" : "file"} size={56} /></div>
           <div className="name">{info.name}</div>
           <div className="type">{info.typeName}</div>
         </div>
       )}
-      <div className="meta">
+      <div className="meta" key={`m-${hit.id}`}>
         {/* beat:instant — 元信息行是值，不是层 */}
         {!info.thumb && <div className="item"><span className="k">{t("类型")}</span><span className="v">{info.typeName}</span></div>}
         {/* beat:instant — 元信息行是值，不是层 */}

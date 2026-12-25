@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.24.0",
+    date: "2026-12-26",
+    title: {
+      zh: "同一个位置，换了一份内容",
+      en: "Same place, new content",
+      ja: "同じ場所で、中身だけ入れ替わる",
+      es: "El mismo sitio, otro contenido",
+      "zh-TW": "同一個位置，換了一份內容",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "用方向键换一行时，预览面板的姓名、类型、大小、路径整块落位，不再一帧变字",
+          en: "Moving down the list replaces the preview's name, type, size and path as a block that settles, not as text that changes between two frames",
+          ja: "カーソルで行を移すと、プレビューの名前・種類・サイズ・パスが一まとまりで着地します。二つのフレームの間で文字だけ入れ替わることはありません",
+          es: "Al cambiar de fila, el nombre, el tipo, el tamaño y la ruta de la vista previa entran como un bloque que se asienta, no como texto que cambia entre dos fotogramas",
+          "zh-TW": "用方向鍵換一行時，預覽面板的名稱、類型、大小、路徑整塊落位，不再一幀變字",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "快速切换的分组标题在换目录、开关查询时同样落位，标题不是屏幕上唯一不动的东西",
+          en: "The quick-switch section head settles the same way when the folder or the query changes, so the caption is no longer the only thing on screen that changes without moving",
+          ja: "クイック切替の見出しも、フォルダや検索語が変わると同じように着地します。画面で唯一動かない文字、ではなくなりました",
+          es: "El encabezado de cambio rápido se asienta igual al cambiar de carpeta o de búsqueda: ya no es lo único que cambia sin moverse",
+          "zh-TW": "快速切換的分組標題在換目錄、開關查詢時同樣落位，標題不是螢幕上唯一不動的東西",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "底栏计数每换一次值轻跳一次：看得出搜索又跑了一遍，而不是数字悄悄变成另一个数字",
+          en: "The footer count ticks every time it is replaced, so the search visibly ran again instead of a number quietly becoming another number",
+          ja: "フッターの件数は値が入れ替わるたびに小さく跳ねます。数字が黙って別の数字になるのではなく、検索がもう一度走ったことが分かります",
+          es: "El contador del pie da un pequeño salto cada vez que cambia: se ve que la búsqueda volvió a correr y no que un número se convirtió en otro",
+          "zh-TW": "底欄計數每換一次值輕跳一次：能看出搜尋真的又跑了一遍，而不是數字悄悄變成另一個數字",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "节拍判据加第七类：值块没以值作 key、CSS 没写换值帧，门禁直接红",
+          en: "The beat audit gained a seventh class: a value block that is not keyed on its value, or a CSS without the swap keyframe, now fails the gate",
+          ja: "拍の監査に第 7 分類を追加。値ブロックが値を key にしていない、または CSS に入れ替えのキーフレームが無いと失敗します",
+          es: "La auditoría de ritmo suma una séptima clase: un bloque de valor sin key por valor, o un CSS sin el fotograma de intercambio, falla",
+          "zh-TW": "節拍判據加第七類：值塊沒以值作 key、CSS 沒寫換值幀，門禁直接紅",
+        },
+      },
+    ],
+  },
+  {
     version: "1.23.0",
     date: "2026-12-25",
     title: {
