@@ -200,9 +200,12 @@ assert.ok(
 // Recents can be longer than the rows the window was sized for; a header
 // inside `.list-wrap` scrolls away exactly when it is needed.
 const css = read("../src/launcher/launcher.css");
+// Match the opening tag, not an exact attribute string: the scroller now also
+// carries onScroll, and a literal comparison went red for the wrong reason.
+const firstListWrap = launcher.search(/<div className="list-wrap"/);
 assert.ok(
-  launcher.indexOf("qsHeadText && <div className=\"qs-head\">") <
-    launcher.indexOf("<div className=\"list-wrap\">"),
+  firstListWrap > 0 &&
+    launcher.indexOf("qsHeadText && <div className=\"qs-head\">") < firstListWrap,
   "QS 组头仍在滚动容器里，长列表时会被滚出视区",
 );
 assert.ok(
