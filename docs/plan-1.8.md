@@ -33,10 +33,14 @@
 
 | ID | 待办 | 出口判据 |
 | --- | --- | --- |
-| B1 | DT-2062：测试的临时目录改用 `Drop` guard，assert 一 panic 不再漏目录 | 故意让一个用例 panic，`%TEMP%` 残留为 0 |
-| B2 | 一条 `npm run gate` 串跑全部 16 条门禁 + `check:rust`，失败即停并打印失败项 | 一次命令跑完，全绿；`test:gates` 认这条脚本 |
-| B3 | `scripts/bench-ab.mjs`：两个 exe 串行跑同一组查询，输出 A/B 表（现在手工 eval 十几次） | 一条命令出表，命中数与耗时逐项对齐手工读数 |
-| B4 | `scripts/release.ps1`：版本三处同步 → build → gate → `npx tauri build` → 便携包 → 截图 → 上传核验 → tag/Release | 下一版用它跑通全链，人工只做审阅与交付 |
+| B1 ✅ | DT-2062：测试的临时目录改用 `Drop` guard，assert 一 panic 不再漏目录 | 故意让一个用例 panic，`%TEMP%` 残留为 0 |
+| B2 ✅ | 一条 `npm run gate` 串跑全部 16 条门禁 + `check:rust`，失败即停并打印失败项 | 一次命令跑完，全绿；`test:gates` 认这条脚本 |
+| B3 ✅ | `scripts/bench-ab.mjs`：两个 exe 串行跑同一组查询，输出 A/B 表（现在手工 eval 十几次） | 一条命令出表，命中数与耗时逐项对齐手工读数 |
+| B4 ✅ | `scripts/release.ps1`：版本三处同步 → build → gate → `npx tauri build` → 便携包 → 截图 → 上传核验 → tag/Release | 下一版用它跑通全链，人工只做审阅与交付 |
+
+批 B 落地读数（1.7.39）：B1 清掉 6 个旧残留后连跑两轮 `cargo test --lib` 247 passed、新增目录 0，回归用例在守卫持有期间 `catch_unwind` 一次失败断言；B2 16 项全绿，冷跑 843s、版本号变更后 373s（Rust 两项占 350s 上下，其余 14 项合计约 20s）；B3 与 B4 在 1.7.39 本身跑通。首跑即刻抓到 1.7.38 的 Release 没带安装包（K-174），以及本机 7897 代理回缓存 API 响应导致门禁假红（K-175）。
+
+B3 的测量纪律（同日晚补）：A/B 首跑读数作废——同时 CPU 100%（另一个项目的 `cargo test --workspace` 与 `flutter_tester` 在跑），「面板 +165.9%」是负载噪声，单查询 min/max 展开达 5 倍。`bench-ab.mjs` 因此加两道门槛：`ready` 后等 status 不再变化再静置 `--settle`（默认 3000ms）；开测前三次 CPU 采样最低值 >25% 直接退出 2（`--force` 可强跑并打告警）。1.7.39 未动搜索热路径，本版不声明性能结论（K-177）。
 
 ### 批 C · 1.7.40 按批 A 的读数动手（2–3 项）
 

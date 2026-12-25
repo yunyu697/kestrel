@@ -28,10 +28,11 @@ const opt = (name, fallback) => {
 const exeA = opt("a");
 const exeB = opt("b");
 const port = Number(opt("port", "9222"));
-const runs = Number(opt("runs", "5"));
+const runs = Number(opt("runs", "7"));
 const limit = Number(opt("limit", "60"));
 const queries = opt("queries", "readme,doc,aaa,config,面板").split(",");
 const readyTimeoutMs = Number(opt("ready-timeout", "60000"));
+const settleMs = Number(opt("settle", "3000"));
 
 if (!exeA || !exeB) {
   console.error("用法: node scripts/bench-ab.mjs --a <旧.exe> --b <新.exe> [--queries a,b,c] [--runs 5]");
@@ -62,6 +63,38 @@ if (already.length) {
   process.exit(2);
 }
 
+/** One CPU sample, in percent. `typeperf` is present on every Windows box this
+ *  repo is built on and needs no module; if it is missing, the check is skipped
+ *  rather than blocking the run. */
+const cpuSample = () => {
+  const out = spawnSync(
+    "typeperf",
+    ["\\Processor(_Total)\\% Processor Time", "-sc", "1"],
+    { encoding: "utf8", timeout: 10000 },
+  ).stdout;
+  const values = out
+    .split(/\r?\n/)
+    .map((l) => l.replace(/"/g, "").split(",")[1])
+    .map((v) => Number(v))
+    .filter((v) => Number.isFinite(v));
+  return values.length ? values[values.length - 1] : null;
+};
+
+// A 100%-busy machine produces 3–10× spread and medians that belong to the
+// machine rather than to the build: the first run of this script reported
+// 「面板」 as +166% purely because a build was finishing in the background.
+const idleSamples = [cpuSample(), cpuSample(), cpuSample()].filter((v) => v !== null);
+const busiest = idleSamples.length ? Math.min(...idleSamples) : null;
+if (busiest !== null && busiest > 25 && !argv.includes("--force")) {
+  console.error(
+    `机器不空：三次采样最低 ${busiest.toFixed(0)}% CPU。负载下测出的差值不可信，先停掉构建/扫描再跑。`,
+  );
+  console.error("确定要在负载下测：加 --force，读数会带一行告警。");
+  process.exit(2);
+}
+const loadNote = busiest === null ? "CPU 未知" : `CPU 最低 ${busiest.toFixed(0)}%`;
+if (busiest !== null && busiest > 25) console.error(`警告：${loadNote}，读数受后台负载影响`);
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const listPages = async () => {
@@ -84,11 +117,7 @@ const waitForPort = async (budgetMs) => {
 };
 
 /** A tiny CDP client, enough for `Runtime.evaluate` round trips. */
-const connect = async (pages) => {
-  // The launcher window is the page that is not the settings window; both are
-  // served from tauri.localhost, so the check has to be negative.
-  const page =
-    pages.find((p) => !/settings/i.test(p.url)) ?? pages[0];
+const connectTo = async (page) => {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((res, rej) => {
     ws.onopen = res;
@@ -119,6 +148,33 @@ const connect = async (pages) => {
   return { evaluate, close: () => ws.close() };
 };
 
+/** The debug port lists a page before its WebView has loaded index.html, and
+ *  evaluating there finds no `__TAURI_INTERNALS__`. Wait for a page that has
+ *  the Tauri bridge, trying each candidate in turn. */
+const connect = async (budgetMs) => {
+  const deadline = Date.now() + budgetMs;
+  let lastErr = null;
+  while (Date.now() < deadline) {
+    // The launcher window is the page that is not the settings window; both are
+    // served from tauri.localhost, so the check has to be negative.
+    const pages = (await listPages())
+      .filter((p) => /tauri\.localhost/.test(p.url) && !/settings/i.test(p.url))
+      .sort((a, b) => Number(/\/$/.test(b.url)) - Number(/\/$/.test(a.url)));
+    for (const page of pages) {
+      try {
+        const cdp = await connectTo(page);
+        const hasBridge = await cdp.evaluate("typeof window.__TAURI_INTERNALS__ !== 'undefined'");
+        if (hasBridge) return cdp;
+        cdp.close();
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    await sleep(300);
+  }
+  throw new Error(`没有找到带 Tauri 桥的启动器页面${lastErr ? `：${lastErr.message}` : ""}`);
+};
+
 const waitForIndex = async (evaluate, budgetMs) => {
   const deadline = Date.now() + budgetMs;
   let last = null;
@@ -147,13 +203,26 @@ const measureOne = async (exe) => {
     throw new Error(`${basename(exe)} 没有打开调试端口 ${port}`);
   }
 
-  const cdp = await connect(pages);
+  const cdp = await connect(readyTimeoutMs);
   const status = await waitForIndex(cdp.evaluate, readyTimeoutMs);
   if (!status || status.state !== "ready") {
     cdp.close();
     child.kill();
     throw new Error(`${basename(exe)} 的索引没到 ready：${JSON.stringify(status)}`);
   }
+
+  // `ready` only means the entries are in memory; the incremental reconcile and
+  // the first paint are still running, and queries issued into that window come
+  // back 3–10× slower. Sit still until the status stops moving, then wait out
+  // the settle window.
+  let prev = JSON.stringify(status);
+  for (let i = 0; i < 20; i++) {
+    await sleep(250);
+    const now = JSON.stringify(await cdp.evaluate("window.__TAURI_INTERNALS__.invoke('index_status')"));
+    if (now === prev) break;
+    prev = now;
+  }
+  await sleep(settleMs);
 
   // One throwaway pass: the first query pays for the lazily built matcher.
   await cdp.evaluate(

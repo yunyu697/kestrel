@@ -27,6 +27,50 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.7.39",
+    date: "2026-12-25",
+    title: {
+      zh: "安装包不再漏传，发版收成两条命令",
+      en: "Installers no longer go missing from a release, and shipping is two commands",
+      ja: "インストーラーがリリースから抜けなくなり、公開作業は二つのコマンドに",
+      es: "Los instaladores ya no faltan en la versión, y publicar son dos comandos",
+      "zh-TW": "安裝包不再漏傳，發版收成兩條命令",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "1.7.38 的更新漏了安装包：更新器拿到空列表。已补传，门禁也会拦",
+          en: "1.7.38 shipped without its installers, so the updater saw an empty asset list; they are restored, and the gate now goes red when they are missing",
+          ja: "1.7.38 にはインストーラーが添付されておらず、更新プログラムは空のアセット一覧を受け取りました。補填し、欠けていればゲートが赤くなります",
+          es: "La 1.7.38 se publicó sin instaladores y el actualizador recibió una lista vacía; ya están repuestos y la compuerta se pone en rojo si faltan",
+          "zh-TW": "1.7.38 的更新漏了安裝包：更新器拿到空清單。已補傳，門禁也會攔",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "发版开销砍半：一条 gate 跑完 16 项，一条脚本出全部产物",
+          en: "The fixed cost of a release is halved: one npm run gate runs all 16 checks, one release.ps1 produces the version bump, installers and portable zip",
+          ja: "リリースの固定作業を半分に：npm run gate が 16 項目をまとめて実行し、release.ps1 が版番号・インストーラー・ポータブル版を作ります",
+          es: "El coste fijo de una versión se reduce a la mitad: npm run gate ejecuta las 16 comprobaciones y release.ps1 genera la versión, los instaladores y el zip portátil",
+          "zh-TW": "發版開銷砍半：一條 gate 跑完 16 項，一條腳本出全部產物",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "任意两版可并排测速：同索引同查询，出 A/B 与差值",
+          en: "Any two builds can be timed side by side: same index, same queries, an A/B table with the difference",
+          ja: "任意の二つの版を並べて計測できます。同じ索引・同じクエリで A/B と差分を出力",
+          es: "Dos compilaciones cualesquiera se pueden medir en paralelo: mismo índice, mismas consultas, tabla A/B con la diferencia",
+          "zh-TW": "任意兩版可並排測速：同索引同查詢，出 A/B 與差值",
+        },
+      },
+
+    ],
+  },
+  {
     version: "1.7.38",
     date: "2026-12-25",
     title: {
