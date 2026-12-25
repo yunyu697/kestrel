@@ -13,6 +13,10 @@
 // 这些都是读代码就能判的，所以进 gate；真实帧序列仍然要跑真机量具（.tmp 里的
 // beat.mjs / cold.mjs 之类），两者互补而不是互相替代。
 //
+// 第五类（1.21.0）：块级条件渲染必须有归属。前四类都在问「写下的动画对不对」，
+// 问不到「有没有动画」—— `{open && <div>}` 在 CSS 里没有可查的过渡，任何一条
+// 判据都射不到它，所以设置页两处折叠一直瞬开瞬收。
+//
 // 用法：node scripts/audit-beats.mjs [--json]
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -64,7 +68,7 @@ if (!restore) {
 
 // --- 3. 整层入场必须有位移 -------------------------------------------------
 for (const [file, text, names] of [
-  ['src/shared/theme.css', theme, ['layer-in', 'spot-in', 'hint-in']],
+  ['src/shared/theme.css', theme, ['layer-in', 'spot-in', 'hint-in', 'rise-in']],
   ['src/launcher/launcher.css', launcherCss, ['mode-side-in', 'mode-back-in', 'preview-in', 'row-in']],
 ]) {
   for (const name of names) {
@@ -96,10 +100,59 @@ for (const [file, text] of [
   }
 }
 
+// --- 5. 块级条件渲染必须有归属 ---------------------------------------------
+// 前三类都在问「写下的动画对不对」，问不到「有没有动画」：`{open && <div>}`
+// 这种挂载在 CSS 里没有可查的过渡，它不在任何一条判据的射程内，于是设置页
+// 的两处折叠一直瞬开瞬收 —— 箭头转 190 ms，本体 0 ms，下面的卡片一帧被推下去
+// 172 px（1.20.0 实测）。这类块的归属只有三种，必须在代码里写明：
+//   beat:mount    自己带入场帧（CSS animation）
+//   beat:collapse 交给 <Collapse>，走高度节拍 — 但那样代码里已经不是条件渲染，
+//                 所以这条只用于「包着 Collapse 的条件渲染」这类转述
+//   beat:instant  瞬时就是对的，后面必须跟一句理由
+// 内联元素（span/img/kbd…）不判：它们跟着所在行的节拍走，本身没有「到来」的语义。
+const INLINE_TAGS = new Set(['span', 'b', 'em', 'i', 'strong', 'code', 'kbd', 'svg', 'br', 'img']);
+const cssPool = [theme, launcherCss, settingsCss, styles, read('src/settings/styles.css')].join('\n');
+const mountFiles = ['src/launcher/Launcher.tsx', 'src/settings/Settings.tsx', 'src/shared/UpdateActions.tsx'];
+const MOUNT_RE = /\{\s*([^{}\n]{1,90}?)\s*(?:&&|\?)\s*\(?\s*\n?\s*<([a-z][a-z0-9]*)([^>]*)/g;
+
+/** 元素上的字面量 class 里，有哪一个在 CSS 里声明了 animation。 */
+function animatedClass(attrs) {
+  const m = /className="([^"]*)"/.exec(attrs);
+  if (!m) return null;
+  for (const cls of m[1].split(/\s+/).filter(Boolean)) {
+    const hit = new RegExp(`\\.${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^{}]*\\{[^}]*animation\\s*:\\s*(?!none)`).test(
+      cssPool,
+    );
+    if (hit) return cls;
+  }
+  return "";
+}
+
+for (const file of mountFiles) {
+  const text = read(file);
+  const lines = text.split('\n');
+  for (const m of text.matchAll(MOUNT_RE)) {
+    const tag = m[2];
+    if (INLINE_TAGS.has(tag)) continue;
+    const line = text.slice(0, m.index).split('\n').length;
+    const above = `${lines[line - 2] ?? ''}\n${lines[line - 1] ?? ''}`;
+    if (/beat:(mount|collapse|instant)/.test(above)) {
+      if (/beat:instant/.test(above) && !/beat:instant[^\n]{0,4}[—:：-]\s*\S{4,}/.test(above)) {
+        fail('mount-no-reason', file, `第 ${line} 行标了 beat:instant 但没写理由`);
+      }
+      continue;
+    }
+    if (animatedClass(m[3])) continue;
+    fail('mount-no-beat', file, `第 ${line} 行 <${tag}> 是条件渲染，却既没有入场帧也没声明 beat:`);
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
-  console.log(`节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重。`);
+  console.log(
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属。`,
+  );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);
   console.log(`\n节拍审计：${findings.length} 项不合格。`);

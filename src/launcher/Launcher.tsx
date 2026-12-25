@@ -1965,6 +1965,7 @@ export default function Launcher() {
               </button>
               {/* Hidden while a transfer runs: the card below carries the 取消
                   button, and closing the strip would hide the only progress. */}
+              {/* beat:instant — 更新条自身已入场，这是条内的关闭按钮 */}
               {updJob?.status !== "downloading" && (
                 <button className="upd-bar-x" onClick={dismissUpdate} title={t("关闭")}>
                   <Icon name="close" size={12} />
@@ -2022,6 +2023,7 @@ export default function Launcher() {
             spellCheck={false}
             autoComplete="off"
           />
+          {/* beat:instant — 搜索框内的清除按钮，跟着字段而不是跟着层 */}
           {query && (mode === "search" || mode === "apps") && (
             <button className="icon-btn" onClick={() => { setQuery(""); inputRef.current?.focus(); }} title={t("清除")}>
               <Icon name="close" size={16} />
@@ -2050,8 +2052,10 @@ export default function Launcher() {
         <div className="body" ref={bodyRef} data-dir={modeDirRef.current}>
           {mode === "search" && (
             <>
+              {/* beat:instant — 快速切换首帧就带着它，列表同帧建好 */}
               {qsHeadText && <div className="qs-head">{qsHeadText}</div>}
               <div className="list-wrap" onScroll={markStuck}>
+              {/* beat:instant — 收藏带与首页同帧建立，块内 chip 各自入场 */}
               {favHits.length > 0 && (
                 <div className="fav-block">
                   <div className="fav-head">
@@ -2248,6 +2252,7 @@ export default function Launcher() {
                   // One box per section: the label sticks inside its own run, so
                   // the next section pushes it out instead of covering it.
                   <div className="ab-group" key={g.key}>
+                    {/* beat:instant — 字母带是分组标签，随分组渲染，不单独到来 */}
                     {g.head ? <div className="ab-letter">{g.head}</div> : null}
                     {g.rows.map((r) => renderRow(r.h, r.i))}
                   </div>
@@ -2306,6 +2311,7 @@ export default function Launcher() {
                   )}
                   {segGroups.map((g) => (
                     <div className="ab-group" key={g.key}>
+                      {/* beat:instant — 字母带是分组标签，随分组渲染，不单独到来 */}
                       {g.head ? <div className="ab-letter">{g.head}</div> : null}
                       {g.rows.map((r) => renderRow(r.h, r.i))}
                     </div>
@@ -2789,6 +2795,7 @@ export default function Launcher() {
                 <Icon name="close" size={14} />
               </button>
             </div>
+            {/* beat:instant — 弹层已入场，这里只是层内换内容 */}
             {hashModal.loading ? (
               <div className="hm-body"><span className="spin-inline">{t("计算中…")}</span></div>
             ) : (
@@ -2990,6 +2997,7 @@ function PreviewPanel(props: {
   }
   return (
     <aside className="preview">
+      {/* beat:instant — 预览换图，面板本身已入场 */}
       {info.thumb ? (
         <div className="thumb"><img src={info.thumb} alt="" /></div>
       ) : (
@@ -3000,8 +3008,11 @@ function PreviewPanel(props: {
         </div>
       )}
       <div className="meta">
+        {/* beat:instant — 元信息行是值，不是层 */}
         {!info.thumb && <div className="item"><span className="k">{t("类型")}</span><span className="v">{info.typeName}</span></div>}
+        {/* beat:instant — 元信息行是值，不是层 */}
         {!info.isDir && <div className="item"><span className="k">{t("大小")}</span><span className="v">{formatBytes(info.size)}</span></div>}
+        {/* beat:instant — 元信息行是值，不是层 */}
         {info.isDir && info.itemCount != null && <div className="item"><span className="k">{t("项目")}</span><span className="v">{info.itemCount} 个</span></div>}
         <div className="item"><span className="k">{t("修改")}</span><span className="v">{formatDate(info.modified)}</span></div>
         <div className="item"><span className="k">{t("路径")}</span><span className="v mono">{info.path}</span></div>

@@ -9,6 +9,7 @@ import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { beatMs, exitMs, layerMs, walkTo } from "../shared/motion";
+import { Collapse } from "../shared/Collapse";
 import { STYLES } from "../shared/styles";
 import {
   MONO_SCHEME_LIST,
@@ -737,6 +738,7 @@ export default function Settings() {
               }
             }}
           />
+          {/* beat:instant — 标题栏内的清除按钮，跟着字段 */}
           {sq && (
             <button type="button" className="tb-x" aria-label={t("清除")} onClick={() => setSq("")}>
               <Icon name="close" size={11} />
@@ -744,12 +746,14 @@ export default function Settings() {
           )}
           {sq.trim() && (
             <div className="tb-pop" role="listbox" aria-label={t("搜索结果")}>
+              {/* beat:instant — 浮层内的扫描提示，随浮层同拍 */}
               {(scan || warming) && (
                 <div className="ss-note">
                   {t("正在搜索全部设置…")}
                   {scan && <span className="ss-prog">{Math.round((scan.done / scan.total) * 100)}%</span>}
                 </div>
               )}
+              {/* beat:instant — 浮层内的 0 命中提示，随浮层同拍 */}
               {!scan && !warming && !hits.length && <div className="ss-note">{t("没有匹配的设置")}</div>}
               {hits.map((h) => (
                 <button
@@ -1063,6 +1067,7 @@ function Row({
         onDoubleClick={onReset}
       >
         <div className="row-label" id={labelId}>{label}</div>
+        {/* beat:instant — 说明文字是行的值，跟着行 */}
         {desc && <div className="row-desc">{desc}</div>}
       </div>
       <div className="row-ctl">
@@ -2571,7 +2576,7 @@ function IndexPane({
                   <Icon name="chevron-right" size={14} />
                 </span>
               </button>
-              {opened && (
+              <Collapse open={opened}>
                 <div className="acc-body">
                   {rows.map((p) => {
                     const isOn = presetOn(p.value);
@@ -2599,7 +2604,7 @@ function IndexPane({
                     );
                   })}
                 </div>
-              )}
+              </Collapse>
             </div>
           );
         })}
@@ -2621,7 +2626,7 @@ function IndexPane({
               <Icon name="chevron-right" size={14} />
             </span>
           </button>
-          {(openGroups.own ?? false) && (
+          <Collapse open={openGroups.own ?? false}>
             <div className="acc-body">
               {s.excludeDirs.map((d) => (
                 <div className="acc-row" data-on={true} key={d}>
@@ -2644,7 +2649,7 @@ function IndexPane({
                 <Icon name="plus" size={13} />{t("添加排除")}
               </button>
             </div>
-          )}
+          </Collapse>
         </div>
       </Section>
     </>
@@ -2741,6 +2746,7 @@ function FavoritesPane({
         >
           <Icon name="external" size={14} />
         </button>
+        {/* beat:instant — 行内动作按钮，跟着行 */}
         {!f.pinned && (
           <button
             className="btn"
@@ -3063,6 +3069,7 @@ function EngineEditor({
         onChange={(e) => onChange({ ...draft, url: e.target.value })}
       />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
+        {/* beat:instant — 诊断提示随页渲染一次，同页不翻转 */}
         {missing && (
           <div className="lr-note" data-tone="warn" style={{ marginTop: 0, marginRight: "auto" }}>
             {missing}
@@ -3360,6 +3367,7 @@ function CommandEditor({
         onChange={(e) => onChange({ ...d, args: e.target.value })}
       />
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
+        {/* beat:instant — 诊断提示随页渲染一次，同页不翻转 */}
         {missing && (
           <div className="lr-note" data-tone="warn" style={{ marginTop: 0, marginRight: "auto" }}>
             {missing}
@@ -3735,6 +3743,7 @@ function AppsPane({
                 : t("{n} 个应用", { n: apps.length })
             }
           />
+          {/* beat:instant — 跳字带随应用列表首帧建立 */}
           {segs.length > 1 && (
             <div className="apps-jump">
               <span className="apps-jump-label">{t("跳到字母")}</span>
@@ -3814,11 +3823,13 @@ function AppsPane({
               </div>
             </div>
           ))}
+          {/* beat:instant — 栅格容器只是外壳，里面那块自己入场 */}
           {shown.length === 0 && apps.length > 0 && (
             <div className="apps-grid">
               <FilterEmpty text={t("没有匹配的应用。")} onClear={() => setAppQuery("")} />
             </div>
           )}
+          {/* beat:instant — 栅格容器只是外壳，里面那块自己入场 */}
           {apps.length === 0 && (
             <div className="apps-grid">
               <div className="lr-empty">{t("尚未扫描到应用。")}</div>
@@ -4039,6 +4050,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
             <span className="lr-tag" data-can={idx?.state === "ready" ? "true" : "false"}>
               {t(INDEX_STATE[idx?.state ?? "idle"] ?? "未建立")}
             </span>
+            {/* beat:instant — 动作行是值，不是层 */}
             {idx?.state !== "ready" && (
               <div className="lr-actions">
                 <button className="btn" data-size="sm" onClick={() => go({ id: "index" })}>
@@ -4071,6 +4083,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
                   ? `${stampText(rec.at * 1000)} · ${t("检查")} ${rec.checked.toLocaleString()} · ${t("用时")} ${(rec.ms / 1000).toFixed(1)}s`
                   : t("本次运行还没有对账")}
               </div>
+              {/* beat:instant — 统计行是值，不是层 */}
               {rec && (
                 <div className="lr-sub">
                   {`${t("新增")} ${rec.added} · ${t("移除")} ${rec.removed} · ${t("删除子树")} ${rec.gone} · ${t("剪除")} ${rec.pruned} · ${t("离线盘")} ${rec.offline}`}
@@ -4084,6 +4097,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
             ) : (
               <span className="lr-tag" data-can="false">{t("未对账")}</span>
             )}
+            {/* beat:instant — 动作行是值，不是层 */}
             {(!rec || !rec.clean) && (
               <div className="lr-actions">
                 <button className="btn" data-size="sm" onClick={() => go({ id: "index" })}>
@@ -4113,6 +4127,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
                 {t(status.form === "quoted_self" ? "正常" : "需处理")}
               </span>
             )}
+            {/* beat:instant — 动作行是值，不是层 */}
             {status?.entry && status.form !== "quoted_self" && (
               <div className="lr-actions">
                 <button className="btn" data-size="sm" onClick={() => go({ id: "general" })}>
@@ -4121,6 +4136,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
               </div>
             )}
           </div>
+          {/* beat:instant — 诊断行随页渲染，不在同页翻转 */}
           {truncates && (
             <div className="list-row" data-tone="warn">
               <div className="lr-body">
@@ -4128,6 +4144,7 @@ function RuntimePane({ go }: { go: (h: { id: string; label?: string }) => void }
                 <div className="lr-sub" title={truncates}>
                   {`${truncates} · ${t(TRUNCATION_KIND[status?.truncation_kind ?? ""] ?? "不存在")}`}
                 </div>
+                {/* beat:instant — 补注文字是行的值 */}
                 {status?.truncation_kind !== "missing" && (
                   <div className="lr-sub">
                     {t("开机时会去打开这个路径，Kestrel 自己不会启动。")}
@@ -4241,7 +4258,7 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
           <span className="rdate">{r.date}</span>
           <Icon name={expanded ? "chevron-down" : "chevron-right"} size={14} />
         </button>
-        {expanded && (
+        <Collapse open={expanded}>
           <ul className="release-items">
             {r.items.map((it, i) => (
               <li key={i} data-kind={it.kind}>
@@ -4250,7 +4267,7 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
               </li>
             ))}
           </ul>
-        )}
+        </Collapse>
       </div>
     );
   };
@@ -4508,6 +4525,7 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
       <Section title={t("发布日志")}>
         <div className="releases">
           {currentRelease && releaseRow(currentRelease, true)}
+          {/* beat:instant — 折条本身是按钮，箭头自己转 */}
           {historyReleases.length > 0 && (
             <button
               className="release-more"
@@ -4521,8 +4539,8 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
               </span>
             </button>
           )}
-          {showHistory &&
-            historyGroups.map((g) => {
+          <Collapse open={showHistory}>
+            {historyGroups.map((g) => {
               // A line with a single release needs no fold: one head plus one
               // row would say the same thing twice.
               if (g.items.length === 1)
@@ -4549,21 +4567,25 @@ function AboutPane({ build, s, update }: { build: BuildInfo | null; s: Settings;
                     </span>
                     <Icon name={gOpen ? "chevron-down" : "chevron-right"} size={14} />
                   </button>
-                  {gOpen && g.items.map((r) => releaseRow(r, false))}
-                  {gOpen && g.items.length > 2 && (
-                    <button
-                      className="release-groupfoot"
-                      onClick={() => setOpenMinor(null)}
-                    >
-                      <Icon name="chevron-up" size={12} />
-                      <span>
-                        {t("收起")} v{g.key}
-                      </span>
-                    </button>
-                  )}
+                  <Collapse open={gOpen}>
+                    {g.items.map((r) => releaseRow(r, false))}
+                    {/* beat:instant — 收尾按钮在折叠体内，跟着高度节拍 */}
+                    {g.items.length > 2 && (
+                      <button
+                        className="release-groupfoot"
+                        onClick={() => setOpenMinor(null)}
+                      >
+                        <Icon name="chevron-up" size={12} />
+                        <span>
+                          {t("收起")} v{g.key}
+                        </span>
+                      </button>
+                    )}
+                  </Collapse>
                 </div>
               );
             })}
+          </Collapse>
         </div>
       </Section>
     </>

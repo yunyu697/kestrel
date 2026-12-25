@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.21.0",
+    date: "2026-12-25",
+    title: {
+      zh: "折叠先给高度，挂载都有归属",
+      en: "Height first when a panel folds, and every mount has its reason",
+      ja: "折りたたみは高さから、出現にはすべて帰属を",
+      es: "Primero la altura al plegar, y cada aparición con su criterio",
+      "zh-TW": "折疊先給高度，掛載都有歸屬",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页折叠按高度开合：展开 167 ms 分 12 帧走完，箭头与高度同拍",
+          en: "Folding sections in settings now grow by height: 12 frames over 167 ms, with the arrow turning in step",
+          ja: "設定画面の折りたたみは高さで開きます。167 ミリ秒で 12 フレーム、矢印も同じ拍で回ります",
+          es: "Las secciones plegables de ajustes crecen por altura: 12 fotogramas en 167 ms, con la flecha girando al mismo ritmo",
+          "zh-TW": "設定頁折疊按高度開合：展開 167 ms 分 12 幀走完，箭頭與高度同拍",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "空态与无结果从下方浮起 3 px，只动位移不叠透明度",
+          en: "Empty and no-result states rise 3 px from below, moving without a second fade",
+          ja: "空の状態と該当なしは下から 3 ピクセル浮き上がり、透明度は重ねません",
+          es: "Los estados vacíos y sin resultados suben 3 px desde abajo, sin apilar otra transparencia",
+          "zh-TW": "空態與無結果從下方浮起 3 px，只動位移不疊透明度",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "五处折叠共用一个容器：高度、裁剪、键盘焦点一起管",
+          en: "Five folding blocks now share one container that owns height, clipping and keyboard focus",
+          ja: "五か所の折りたたみが一つの容器を共有し、高さ・切り取り・キーボードフォーカスをまとめて扱います",
+          es: "Cinco bloques plegables comparten un contenedor que gobierna altura, recorte y foco de teclado",
+          "zh-TW": "五處折疊共用一個容器：高度、裁剪、鍵盤焦點一起管",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "节拍审计加第五类：条件渲染的块必须有归属，瞬时须写理由",
+          en: "The beat audit gained a fifth rule: a conditionally rendered block needs an owner, and an instant one needs a reason",
+          ja: "テンポ監査に第五の規則を追加しました。条件付きで描画される塊には帰属が必要で、即時なら理由を書きます",
+          es: "La auditoría de ritmo suma una quinta regla: todo bloque condicional necesita criterio, y ser instantáneo exige un motivo",
+          "zh-TW": "節拍審計加第五類：條件渲染的區塊必須有歸屬，瞬時須寫理由",
+        },
+      },
+    ],
+  },
+  {
     version: "1.20.0",
     date: "2026-12-25",
     title: {

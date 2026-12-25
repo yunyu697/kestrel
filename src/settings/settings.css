@@ -182,6 +182,9 @@ body.win-settings {
   border-radius: var(--radius-card);
   background: var(--bg);
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  /* A floating layer over a page that is not moving: it may fade, and it should
+     — no second ramp is running underneath it to multiply with. */
+  animation: layer-in var(--dur) var(--ease) both;
 }
 .ss-note {
   display: flex;
@@ -1012,6 +1015,11 @@ textarea.input {
   flex-wrap: wrap;
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
+  /* The filter bar is a mount: three list pages grow it when the funnel button
+     is pressed, and every one of them used to shove the list down by the bar's
+     height in a single frame. It arrives with the list's own rise, no fade —
+     the rows under it are not fading either. */
+  animation: rise-in var(--dur) var(--ease) both;
 }
 .list-toolbar + .list {
   margin-top: 0;
@@ -1180,6 +1188,9 @@ textarea.input {
   flex-direction: column;
   align-items: center;
   gap: 10px;
+  /* Same answer-with-no-rows beat as the launcher's `.empty`: rise, no fade,
+     because the page around it is not fading. */
+  animation: rise-in var(--dur) var(--ease) both;
 }
 
 /* index status */
@@ -2301,9 +2312,19 @@ textarea.input {
   background: var(--hover);
   color: var(--text-2);
 }
-/* Right under the dashed fold strip the head would double the rule. */
-.release-more + .release-group > .release-grouphead {
+/* Right under the dashed fold strip the head would double the rule. The archive
+   now sits inside one `.collapse` wrapper (the fold is a height beat, not a
+   mount), so the strip's neighbour is that wrapper, not the group. */
+.release-more + .collapse > .collapse-in > .release-group:first-child > .release-grouphead {
   border-top: 0;
+}
+/* The groups used to be direct children of `.releases` and took their spacing
+   from its flex gap; inside the wrapper that job belongs to the wrapper's own
+   box, or the archive would read as one continuous wall of rows. */
+.releases > .collapse > .collapse-in {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
 }
 /* The head is a separator, not an entry: it sits a step below the release
    rows in size so the eye reads "band -> entries", not one flat list. */

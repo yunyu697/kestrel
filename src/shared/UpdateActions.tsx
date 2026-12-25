@@ -180,6 +180,7 @@ export default function UpdateActions({
         ))}
         <option value="custom">{t("自定义")}…</option>
       </select>
+      {/* beat:instant — 选了自定义镜像才出现的输入框，跟着字段 */}
       {customOpen && (
         <input
           className="input upd-mirror-custom"
@@ -250,6 +251,7 @@ export default function UpdateActions({
           <span className="upd-done-text">{t("正在安装更新")}</span>
         </div>
         <div className="upd-hint">{t("安装程序已启动，Kestrel 会自动退出")}</div>
+        {/* beat:instant — 路径行是值，不是层 */}
         {path && (
           <div className="upd-path" title={path}>
             {t("已保存到")} {path}
@@ -264,6 +266,7 @@ export default function UpdateActions({
       <div className="upd-done-wrap">
         <div className="upd-done">
           <span className="upd-done-text">{t("下载完成")}</span>
+          {/* beat:instant — 动作行是值，不是层 */}
           {!jobOnly && (
             <div className="upd-actions">
               <button className="btn" data-variant="primary" data-size="sm" onClick={install}>
@@ -275,6 +278,7 @@ export default function UpdateActions({
             </div>
           )}
         </div>
+        {/* beat:instant — 路径行是值，不是层 */}
         {path && (
           <div className="upd-path" title={path}>
             {t("已保存到")} {path}
@@ -318,6 +322,7 @@ export default function UpdateActions({
         <div className="upd-hint">
           {t("「仅下载」会保存到系统的「下载」文件夹，完成后可随时安装")}
         </div>
+        {/* beat:instant — 权限提示是值，跟着已入场的结果块 */}
         {needsElevation && (
           <div className="upd-hint">
             {t("安装需要管理员权限：程序会先退出，随后弹出 UAC 确认，请点「是」")}

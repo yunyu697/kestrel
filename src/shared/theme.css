@@ -387,6 +387,33 @@ kbd {
   transform: translateX(14px);
 }
 
+/* A block that opens where it stands — a preset group, the exclude list, a
+   release's notes, a minor line of the archive. These used to be mounts: the
+   chevron turned over `--dur` while the body arrived in one frame and shoved
+   every card below it down by its own height (1.20.0, settings: 42 px → 304 px
+   in a single write, 0 ms of motion). The height here is a grid track, so
+   the rows inside never re-lay-out mid-beat — the track grows and the inner box
+   clips. `0fr → 1fr` only interpolates when the child can shrink to nothing,
+   hence `min-height: 0` on `.collapse-in`. The symmetric curve, not `--ease`:
+   an opening that snaps to its fastest frame first reads as a jump that was
+   animated backwards. */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur) var(--ease-in-out);
+}
+.collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.collapse > .collapse-in {
+  min-height: 0;
+  /* `clip`, not `hidden`: the release archive folds whole minor lines, and its
+     bands are `position: sticky`. `overflow: hidden` would make this box a
+     scrollport that never scrolls, so every band inside it would stop sticking;
+     `clip` cuts the overflow without creating one. */
+  overflow: clip;
+}
+
 /* The one structural transition: a layer that replaces another layer (a
    launcher panel taking over from the previous mode, a settings page replacing
    the one before it). Only the incoming layer is animated — both surfaces are
@@ -407,6 +434,21 @@ kbd {
   }
   to {
     opacity: 1;
+    transform: none;
+  }
+}
+
+/* Without the fade: for a block that arrives inside something that is already
+   fading in (a panel's empty answer, a list's filter bar, a settings list that
+   has just been answered with 「没有匹配」). Two opacity ramps on the same
+   pixels multiply, and the product is text that is *there* but ghosted for the
+   first third of the beat. Displacement alone says "arrived" and cannot double
+   up with the layer above it. */
+@keyframes rise-in {
+  from {
+    transform: translateY(var(--rise-row));
+  }
+  to {
     transform: none;
   }
 }

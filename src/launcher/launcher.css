@@ -814,6 +814,15 @@
   padding: 24px;
   text-align: center;
 }
+/* An answer with no rows still arrives: "没有匹配的结果", "还没有可跳转的目录".
+   They used to replace the list between one frame and the next while the footer
+   keys around them were already in place. Rise without a fade, and scoped to
+   `.list >`, on purpose — see `rise-in` in theme.css (a panel switch mounts this
+   block in the same frame as the layer that owns it), and the clipboard/window
+   panels each carry an empty block that is already inside an animating layer. */
+.list > .empty {
+  animation: rise-in var(--dur) var(--ease) both;
+}
 .empty .big {
   font-size: var(--fs-title);
   font-weight: 500;
