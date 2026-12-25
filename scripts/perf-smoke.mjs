@@ -220,18 +220,26 @@ if (burst) {
   }
   await sleep(700);
   const chunk = logSince(offset);
-  const scans = [...chunk.matchAll(/search: (\w+) (\[?[^\n]*?\]?) .*?scan=([\d.]+) total=([\d.]+)ms/g)].map((m) => ({
-    kind: m[1],
-    scanMs: Number(m[3]),
-    totalMs: Number(m[4]),
-  }));
-  const aborts = [...chunk.matchAll(/search: aborted .*? after ([\d.]+)ms/g)].map((m) => Number(m[1]));
+  // 日志是一行一件事，逐行读比一条正则从整块里捞稳得多：
+  //   … search: slow "ch" settings=… scan=143.3 total=144.0ms …
+  //   … search: aborted "chro" after 86.5ms
+  const scans = [];
+  const aborts = [];
+  for (const line of chunk.split(/\r?\n/)) {
+    const m = /search: (first|slow) "(.*)" settings=.*?scan=([\d.]+) total=([\d.]+)ms/.exec(line);
+    if (m) {
+      scans.push({ kind: m[1], query: m[2], scanMs: Number(m[3]), totalMs: Number(m[4]) });
+      continue;
+    }
+    const a = /search: aborted "(.*)" after ([\d.]+)ms/.exec(line);
+    if (a) aborts.push({ query: a[1], ms: Number(a[2]) });
+  }
   burstResult = {
     scans,
-    completed: scans.length,
+    logged: scans.length,
     aborted: aborts.length,
     slowest: scans.reduce((a, s) => Math.max(a, s.totalMs), 0),
-    abortMs: aborts,
+    abortMs: aborts.map((a) => a.ms),
   };
 }
 
@@ -259,8 +267,8 @@ if (asJson) {
   console.log(`后端搜索        ${ms(report.backendP50Ms)} (p50) / ${ms(report.backendP95Ms)} (p95)`);
   console.log(`滚动帧          max ${scroll.maxMs} ms / p95 ${scroll.p95Ms} ms / 长任务 ${scroll.longTasks}`);
   if (burstResult) {
-    console.log(`连打 chrome     完整扫描 ${burstResult.completed} 次 / 放弃 ${burstResult.aborted} 次`);
-    console.log(`              最慢一次完整扫描 ${burstResult.slowest.toFixed(1)} ms`);
+    console.log(`连打 chrome     记进日志的慢扫描 ${burstResult.logged} 次 / 放弃 ${burstResult.aborted} 次`);
+    console.log(`              最慢一次 ${burstResult.slowest.toFixed(1)} ms`);
     if (burstResult.abortMs.length) console.log(`              放弃时已跑 ${burstResult.abortMs.map((x) => x.toFixed(1)).join(", ")} ms`);
   }
 }
