@@ -199,6 +199,20 @@
    without its tinted band: 26 buckets each painting a bar over the rows reads
    as striping, not as structure. The panel above it owns the title, so this is
    the only thing separating one letter from the next. */
+/* One box per section. A sticky label is only pushed out when the box it lives in
+   ends; with every label a sibling of every row they all stuck to the port and
+   the one lower in the DOM simply covered the one above it, so a group boundary
+   swapped the heading with zero travel (measured 1.12.0: both labels at top
+   73.9 at the same scroll offset, nothing moving). `gap: inherit` is not used —
+   `.list` has no gap, so the only spacing that has to survive is the 4px between
+   sections, which moves from the label to the box below. */
+.ab-group {
+  display: flex;
+  flex-direction: column;
+}
+.ab-group + .ab-group {
+  margin-top: 4px;
+}
 .ab-letter {
   display: flex;
   align-items: center;
@@ -225,9 +239,9 @@
   z-index: 2;
   background: var(--surface);
 }
-.ab-letter:not(:first-child) {
-  margin-top: 4px;
-}
+/* The 4px between sections now belongs to the section box (`.ab-group + .ab-group`
+   above): the label is its box's first child, so `:not(:first-child)` never
+   matched once the sections got boxes of their own. */
 /* `scrollIntoView({block:"nearest"})` parks a row flush with the scroll port,
    which is where the stuck label is: arrow-up then hid the row it had just
    selected. The margin has to clear the label *plus* the wrap's 8px top padding,

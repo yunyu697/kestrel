@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.13.0",
+    date: "2026-12-25",
+    title: {
+      zh: "分组标题该被推走时就被推走，结果列表不再多一条线",
+      en: "Section heads now ride out with their last rows, and the results list drops a line it never needed",
+      ja: "見出しは最後の行と一緒に押し出され、結果リストからは不要な線が消えました",
+      es: "Los títulos de sección salen empujados con sus últimas filas, y la lista de resultados pierde una línea que no hacía falta",
+      "zh-TW": "分組標題該被推走時就被推走，結果列表不再多一條線",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "每个分区成为独立区块，切到下一组时旧标题被行推上去，不再原地换字",
+          en: "Each section is now its own box, so the outgoing head is pushed up by its last rows instead of being swapped in place",
+          ja: "各セクションが独立したボックスになり、次の組へ移るとき古い見出しは行に押し上げられ、その場で文字が入れ替わらなくなりました",
+          es: "Cada sección es ahora su propia caja, así que el título saliente es empujado hacia arriba por sus últimas filas en lugar de cambiar en el sitio",
+          "zh-TW": "每個分區成為獨立區塊，切到下一組時舊標題被行推上去，不再原地換字",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "结果列表没有字母带，滚动时不再画出一条多余的分界线",
+          en: "The results list carries no letter band, so scrolling it no longer draws a divider that separates nothing",
+          ja: "結果リストには見出し帯がないため、スクロールしても意味のない区切り線が現れなくなりました",
+          es: "La lista de resultados no lleva banda de letras, así que al desplazarla ya no aparece un separador que no separa nada",
+          "zh-TW": "結果列表沒有字母帶，捲動時不再畫出一條多餘的分界線",
+        },
+      },
+    ],
+  },
+  {
     version: "1.12.0",
     date: "2026-12-25",
     title: {

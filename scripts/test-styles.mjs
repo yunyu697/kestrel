@@ -722,6 +722,42 @@ assert.equal(
   2,
   "两个 .list-wrap（结果列表、应用浏览器）没有都接 markStuck",
 );
+// A sticky label is only *pushed out* when its own run ends, and a run is only a
+// box if the render makes one: the sections are rendered as `.ab-group` so the
+// outgoing band rides up with its last rows instead of being covered by the next
+// one (measured 1.12.0 flat list: both labels at top 73.9, zero travel).
+assert.ok(
+  /const segGroups = useMemo\(/.test(launcherTsx),
+  "没有 segGroups：分组头还是平铺的兄弟节点，永远是叠压而不是交接",
+);
+assert.equal(
+  (launcherTsx.match(/segGroups\.map\(\(g\)/g) || []).length,
+  2,
+  "空态首页与应用浏览器没有都按分组渲染",
+);
+assert.equal(
+  (launcherTsx.match(/className="ab-group"/g) || []).length,
+  2,
+  "两处列表没有都套 .ab-group：吸顶带没有自己的盒子，就不会被推出",
+);
+assert.ok(
+  /\.ab-group \{\s*display: flex;\s*flex-direction: column;/.test(launcherCssBody),
+  "launcher.css 缺 .ab-group：分组盒没有成为吸顶带的包含块",
+);
+assert.ok(
+  /\.ab-group \+ \.ab-group \{\s*margin-top: 4px;/.test(launcherCssBody),
+  "节与节之间的 4px 没搬到分组盒上：分组后间距会消失",
+);
+assert.ok(
+  !/\.ab-letter:not\(:first-child\)/.test(launcherCssBody),
+  "还留着 .ab-letter:not(:first-child) 的 4px：标签已是盒子首个子元素，这条只会误导",
+);
+// 1.12.0 shipped a hairline on every scrolled list, including the results list,
+// which has no letter band at all — an edge with nothing to separate.
+assert.ok(
+  /el\.scrollTop > 2 && !!el\.querySelector\("\.ab-letter"\)/.test(launcherTsx),
+  "markStuck 只看 scrollTop：没有吸顶带的列表也会画出一条分界线",
+);
 
 // The settings page restores each page's own offset; that restore is the second
 // half of the same gesture as the pane swapping in, so it travels on the beat

@@ -1064,6 +1064,31 @@ export default function Launcher() {
     // `lang` is a dependency so the labels follow the interface language.
   }, [navHits, mode, lang]);
 
+  /**
+   * The same rows, folded into one box per section.
+   *
+   * A sticky label can only be *pushed out* by the end of its own run if that run
+   * is a box: `position: sticky` is constrained by its containing block, and in a
+   * flat list every label is a sibling of every row, so each one sticks to the
+   * port forever. Measured on 1.12.0: at the 最近打开 → 常用 boundary both labels
+   * sat at top 73.9 with nothing moving — the one on top simply covered the other,
+   * so the heading under the port swapped without a pixel of travel. Wrapping each
+   * section restores the handover: the outgoing label rides up with its last rows
+   * while the incoming one arrives from below.
+   */
+  const segGroups = useMemo(() => {
+    const out: { key: string; head: string; rows: { h: SearchHit; i: number }[] }[] = [];
+    for (const r of segRows) {
+      if (r.head) out.push({ key: r.key, head: r.head, rows: [] });
+      if (r.hit && r.i != null) {
+        // A run with no section of its own still needs a box to live in.
+        if (!out.length) out.push({ key: "head:none", head: "", rows: [] });
+        out[out.length - 1].rows.push({ h: r.hit, i: r.i });
+      }
+    }
+    return out;
+  }, [segRows]);
+
   // Folders claim rows first but not all of them: someone typing the start of a
   // file name should still see a file or two underneath, otherwise matching
   // folders read as "no files at all". Both kinds share the row budget the
@@ -1184,7 +1209,10 @@ export default function Launcher() {
    */
   const markStuck = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    const stuck = el.scrollTop > 2 ? "true" : "false";
+    // Only a list that actually carries labels has an edge to draw: the results
+    // list has no letter bands, and marking it stuck put a hairline across the
+    // top of an ordinary scrolled list for no reason (1.12.0 shipped that).
+    const stuck = el.scrollTop > 2 && !!el.querySelector(".ab-letter") ? "true" : "false";
     if (el.dataset.stuck !== stuck) el.dataset.stuck = stuck;
   }, []);
 
@@ -2178,17 +2206,14 @@ export default function Launcher() {
                     </div>
                   </div>
                 )}
-                {!plan && !qsFolderHits.length && !(quick && query === "") && segRows.map((r) =>
-                  r.head ? (
-                    // The same micro-label the letter buckets wear, not a
-                    // tinted band: ant paints `.qs-head` with a 4% fill, so
-                    // every section head on the empty screen drew a full-width
-                    // grey stripe over the rows it was labelling.
-                    <div className="ab-letter" key={r.key}>{r.head}</div>
-                  ) : (
-                    renderRow(r.hit as SearchHit, r.i as number)
-                  ),
-                )}
+                {!plan && !qsFolderHits.length && !(quick && query === "") && segGroups.map((g) => (
+                  // One box per section: the label sticks inside its own run, so
+                  // the next section pushes it out instead of covering it.
+                  <div className="ab-group" key={g.key}>
+                    {g.head ? <div className="ab-letter">{g.head}</div> : null}
+                    {g.rows.map((r) => renderRow(r.h, r.i))}
+                  </div>
+                ))}
               </div>
             </div>
             </>
@@ -2241,13 +2266,12 @@ export default function Launcher() {
                       <div className="big">{apps.length ? t("没有匹配的应用。") : t("正在读取已安装的应用…")}</div>
                     </div>
                   )}
-                  {segRows.map((r) =>
-                    r.head ? (
-                      <div className="ab-letter" key={r.key}>{r.head}</div>
-                    ) : (
-                      renderRow(r.hit as SearchHit, r.i as number)
-                    ),
-                  )}
+                  {segGroups.map((g) => (
+                    <div className="ab-group" key={g.key}>
+                      {g.head ? <div className="ab-letter">{g.head}</div> : null}
+                      {g.rows.map((r) => renderRow(r.h, r.i))}
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
