@@ -411,11 +411,8 @@ fn write_json<T: serde::Serialize>(path: &PathBuf, value: &T, pretty: bool) {
 mod recent_tests {
     use super::*;
 
-    fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn scratch(name: &str) -> crate::test_support::TempDir {
+        crate::test_support::TempDir::at(std::env::temp_dir().join(name))
     }
 
     /// 最近打开 has to behave like a most-recent-first list: re-opening a file
@@ -424,7 +421,7 @@ mod recent_tests {
     #[test]
     fn recent_keeps_one_row_per_file_newest_first() {
         let dir = scratch("kestrel-recent-test");
-        let st = AppState::new(dir.clone());
+        let st = AppState::new(dir.to_path_buf());
         for i in 0..14 {
             st.record_recent(&format!("C:/f{i}.txt"), &format!("f{i}"), "file");
         }
@@ -448,7 +445,7 @@ mod recent_tests {
         st.record_recent("  ", "nothing", "file");
         assert_eq!(st.recent.read().len(), before);
 
-        let reloaded = load_json::<Vec<crate::model::RecentHit>>(&Paths::new(dir).recent())
+        let reloaded = load_json::<Vec<crate::model::RecentHit>>(&Paths::new(dir.to_path_buf()).recent())
             .expect("recent.json must round-trip");
         assert_eq!(reloaded[0].path, "C:/f5.txt");
     }

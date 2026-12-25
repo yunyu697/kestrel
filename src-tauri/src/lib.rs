@@ -19,6 +19,8 @@ mod restart;
 mod run;
 mod search;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod ui;
 mod watchdog;
 mod win;

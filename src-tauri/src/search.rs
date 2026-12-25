@@ -861,14 +861,14 @@ pub fn search_entries_with_arena(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use crate::test_support::TempDir;
+    use std::path::Path;
 
     /// A tiny tree with the three name shapes that matter: an all-lowercase
     /// name (no lowercase copy is stored), a mixed-case one (a copy is), and a
     /// CJK one (pinyin fields exist).
-    fn tree(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kestrel-search-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn tree(tag: &str) -> TempDir {
+        let dir = TempDir::new(&format!("kestrel-search-{tag}"));
         std::fs::create_dir_all(dir.join("docs")).expect("docs");
         std::fs::write(dir.join("README.TXT"), b"hello").expect("file");
         std::fs::write(dir.join("docs").join("plain.md"), b"hi").expect("file");
@@ -1396,7 +1396,7 @@ mod tests {
     /// even while the setting is on.
     #[test]
     fn the_path_matches_as_a_substring_only_while_names_stay_fuzzy() {
-        let dir = std::env::temp_dir().join(format!("kestrel-path-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-path");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("alphabet")).expect("dir");
         std::fs::write(dir.join("alphabet").join("nope.bin"), b"x").expect("file");
@@ -1428,7 +1428,7 @@ mod tests {
     /// The whole point of narrowing: fewer candidates, the same answer.
     #[test]
     fn a_narrowed_search_agrees_with_a_full_one_on_every_keystroke() {
-        let dir = std::env::temp_dir().join(format!("kestrel-narrow-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-narrow");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("chrome-profile")).expect("dir");
         let names: Vec<String> = (0..40).map(|i| format!("ch{i:02}.txt")).collect();

@@ -461,12 +461,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
     use std::sync::atomic::AtomicUsize;
 
-    fn temp_dir(tag: &str, files: usize) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("kestrel-scan-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+    fn temp_dir(tag: &str, files: usize) -> TempDir {
+        let dir = TempDir::new(&format!("kestrel-scan-{tag}"));
         for i in 0..files {
             std::fs::File::create(dir.join(format!("f{i}.txt"))).expect("temp file");
         }

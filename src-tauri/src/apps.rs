@@ -567,11 +567,8 @@ mod tests {
         assert_eq!(initial_of(""), "#");
     }
 
-    fn probe_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn probe_dir(name: &str) -> crate::test_support::TempDir {
+        crate::test_support::TempDir::at(std::env::temp_dir().join(name))
     }
 
     /// The regression this whole module exists for: a shortcut that appears
@@ -583,7 +580,7 @@ mod tests {
         let hits = Arc::new(AtomicUsize::new(0));
 
         let counter = hits.clone();
-        let watched = dir.clone();
+        let watched = dir.to_path_buf();
         std::thread::spawn(move || {
             watch_loop(vec![watched], move || {
                 counter.fetch_add(1, Ordering::SeqCst);
@@ -614,7 +611,7 @@ mod tests {
         let hits = Arc::new(AtomicUsize::new(0));
 
         let counter = hits.clone();
-        let watched = dir.clone();
+        let watched = dir.to_path_buf();
         std::thread::spawn(move || {
             watch_loop(vec![watched], move || {
                 counter.fetch_add(1, Ordering::SeqCst);

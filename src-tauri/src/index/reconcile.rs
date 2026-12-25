@@ -454,20 +454,18 @@ fn is_hidden(_meta: &std::fs::Metadata) -> bool {
 mod tests {
     use super::*;
     use crate::index::{make_entry, Index};
+    use crate::test_support::TempDir;
     use std::fs;
 
-    fn temp_root(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!(
+    fn temp_root(tag: &str) -> TempDir {
+        TempDir::at(std::env::temp_dir().join(format!(
             "kestrel-reconcile-{tag}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .subsec_nanos()
-        ));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+        )))
     }
 
     /// Index one directory and everything under it, the way the walker does.

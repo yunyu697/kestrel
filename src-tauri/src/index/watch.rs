@@ -552,6 +552,7 @@ fn too_large_remember(path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
     use crate::index::Index;
 
     #[test]
@@ -578,7 +579,7 @@ mod tests {
     /// subtree, so only the recreation's walk can bring the new contents in.
     #[test]
     fn a_directory_that_is_deleted_and_recreated_is_fully_indexed_again() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-del-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch-del");
         let _ = std::fs::remove_dir_all(&base);
         let dir = base.join("config_files");
         std::fs::create_dir_all(dir.join("old-child")).expect("tree");
@@ -640,7 +641,7 @@ mod tests {
     /// found while its parent could.
     #[test]
     fn a_tree_moved_in_becomes_searchable() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-live-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch-live");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).expect("dir");
 
@@ -658,7 +659,7 @@ mod tests {
 
         // Build the tree somewhere else first, then move it in: that is one
         // notification for the folder itself, with no per-child events.
-        let staged = std::env::temp_dir().join(format!("kestrel-stage-{}", std::process::id()));
+        let staged = TempDir::new("kestrel-stage");
         let _ = std::fs::remove_dir_all(&staged);
         std::fs::create_dir_all(staged.join("triune-panel").join("deeper")).expect("tree");
         std::fs::write(
@@ -703,7 +704,7 @@ mod tests {
     /// be walked or its children stay invisible until the next full rebuild.
     #[test]
     fn a_recreated_directory_brings_its_children_back() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch");
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("config_files");
         std::fs::create_dir_all(root.join("triune-panel").join("deeper")).expect("tree");
@@ -731,7 +732,7 @@ mod tests {
     /// re-add everything the user asked to keep out.
     #[test]
     fn the_subtree_walk_honours_excludes() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-ex-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch-ex");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("keep")).expect("dir");
         std::fs::create_dir_all(base.join("node_modules").join("pkg")).expect("dir");
@@ -755,7 +756,7 @@ mod tests {
     /// truncated — a half-indexed tree is exactly the bug being fixed.
     #[test]
     fn an_oversized_subtree_asks_for_a_rebuild() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-big-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch-big");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).expect("dir");
         for i in 0..8 {
@@ -773,7 +774,7 @@ mod tests {
     /// dirty flag has to travel with the handle and actually write.
     #[test]
     fn flushing_a_dirty_watcher_writes_the_index() {
-        let base = std::env::temp_dir().join(format!("kestrel-watch-flush-{}", std::process::id()));
+        let base = TempDir::new("kestrel-watch-flush");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).expect("dir");
         let file = base.join("index.bin");

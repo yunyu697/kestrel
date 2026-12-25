@@ -779,6 +779,7 @@ pub fn history_clear(state: State<'_, Arc<AppState>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
     use std::collections::{HashMap, HashSet};
 
     fn hit(id: &str, kind: &str, path: Option<&str>, score: f64) -> SearchHit {
@@ -836,7 +837,7 @@ mod tests {
 
     #[test]
     fn a_favorite_does_not_repeat_as_a_frequent_row() {
-        let dir = std::env::temp_dir().join(format!("kestrel-frequent-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-frequent");
         let _ = std::fs::remove_dir_all(&dir);
         let fav = dir.join("Downloads");
         std::fs::create_dir_all(&fav).expect("dir");
@@ -873,7 +874,7 @@ mod tests {
 
     #[test]
     fn a_frequent_row_survives_an_index_that_has_not_caught_up() {
-        let dir = std::env::temp_dir().join(format!("kestrel-coldstart-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-coldstart");
         let _ = std::fs::remove_dir_all(&dir);
         let used = dir.join("cold.txt");
         std::fs::create_dir_all(&dir).expect("dir");

@@ -158,11 +158,8 @@ pub fn run() {
 mod tests {
     use super::{remove_flag_in, QUIT_FLAG, STOP_FLAG};
 
-    fn scratch(tag: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!("kestrel-watchdog-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).expect("temp dir");
-        p
+    fn scratch(tag: &str) -> crate::test_support::TempDir {
+        crate::test_support::TempDir::new(&format!("kestrel-watchdog-{tag}"))
     }
 
     #[test]

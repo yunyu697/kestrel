@@ -964,12 +964,10 @@ pub fn make_entry_with(path: &Path, meta: Option<std::fs::Metadata>) -> Option<E
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
 
-    fn temp(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("kestrel-index-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    fn temp(tag: &str) -> TempDir {
+        TempDir::new(&format!("kestrel-index-{tag}"))
     }
 
     fn entry(path: &str) -> Entry {

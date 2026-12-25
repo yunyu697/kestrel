@@ -575,14 +575,10 @@ mod tests {
         classify_install_mode, dest_dir, dismissible, downloads_dir, handover_is_recent,
         normalize_sha256, safe_name, unique_path, update_dir, verify_download, HANDOVER_HOLDS_FOR,
     };
-    use std::path::PathBuf;
+    use crate::test_support::TempDir;
 
-    fn scratch(tag: &str) -> PathBuf {
-        let p =
-            std::env::temp_dir().join(format!("kestrel-update-test-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        p
+    fn scratch(tag: &str) -> crate::test_support::TempDir {
+        crate::test_support::TempDir::new(&format!("kestrel-update-test-{tag}"))
     }
 
     #[test]
@@ -753,7 +749,7 @@ mod tests {
     fn a_package_that_does_not_match_the_release_is_refused() {
         // sha256("hello\n")
         let hex = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
-        let dir = std::env::temp_dir().join(format!("kestrel-verify-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-verify");
         std::fs::create_dir_all(&dir).unwrap();
         let good = dir.join("good.exe");
         std::fs::write(&good, b"hello\n").unwrap();

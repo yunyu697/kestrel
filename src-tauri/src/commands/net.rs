@@ -642,8 +642,7 @@ mod tests {
         // download is caught even though the server answers 200.
         let expected = msi["size"].as_u64().expect("no size");
 
-        let dir = std::env::temp_dir().join("kestrel-download-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDir::new("kestrel-download-ok");
         let dest = dir.join("asset.msi");
         let mut ticks = 0u32;
         let written = download_to_file(asset, &dest, 180_000, |received, total| {
@@ -663,8 +662,7 @@ mod tests {
     #[test]
     #[ignore = "needs network"]
     fn cancels_a_download() {
-        let dir = std::env::temp_dir().join("kestrel-download-test");
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::test_support::TempDir::new("kestrel-download-cancel");
         let dest = dir.join("cancelled.bin");
         let err = download_to_file(
             "https://api.github.com/repos/yunyu697/kestrel/releases/latest",

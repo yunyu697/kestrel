@@ -8,6 +8,7 @@
     "build:info": "node scripts/build-info.mjs",
     "dev": "npm run build:info && vite",
     "build": "npm run build:info && tsc --noEmit && vite build",
+    "gate": "node scripts/gate.mjs",
     "test:palettes": "esbuild scripts/test-palettes.mjs --bundle --platform=node --format=esm --outfile=.tmp/palettes-test.mjs && node .tmp/palettes-test.mjs",
     "test:controls": "node scripts/check-dead-controls.mjs",
     "test:gates": "node scripts/check-gate-hygiene.mjs",

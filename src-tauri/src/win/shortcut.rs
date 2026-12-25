@@ -172,6 +172,7 @@ fn write_link_in_apartment(lnk: &Path, exe: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
 
     #[test]
     fn every_candidate_is_a_kestrel_link() {
@@ -200,7 +201,7 @@ mod tests {
 
     #[test]
     fn writes_a_link_a_reader_can_open() {
-        let dir = std::env::temp_dir().join(format!("kestrel-lnk-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-lnk");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let lnk = dir.join("Kestrel.lnk");
@@ -225,7 +226,7 @@ mod tests {
 
     #[test]
     fn refuses_to_point_at_nothing() {
-        let dir = std::env::temp_dir().join(format!("kestrel-lnk-missing-{}", std::process::id()));
+        let dir = TempDir::new("kestrel-lnk-missing");
         std::fs::create_dir_all(&dir).unwrap();
         let ghost = dir.join("not-installed.exe");
         let err = create(Some(&ghost));
