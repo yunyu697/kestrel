@@ -1541,6 +1541,10 @@
   outline: none;
   font-size: var(--fs-body);
   line-height: var(--lh-relaxed);
+  /* The focus edge answers on the same 120 ms beat as every other field in the app
+     (the settings search box has done this since 1.x); a field that snaps its edge
+     while its neighbour fades reads as two different products. */
+  transition: border-color var(--dur-fast) var(--ease);
 }
 .notes textarea:focus {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -1761,6 +1765,9 @@
   border-radius: var(--field-r);
   outline: none;
   user-select: text;
+  /* Same beat as the notes field and the settings search box: the accent edge comes
+     up rather than switching on. */
+  transition: border-color var(--dur-fast) var(--ease);
 }
 .rename-modal .rename-input:focus { border-color: var(--accent); }
 .rename-modal .rename-foot {

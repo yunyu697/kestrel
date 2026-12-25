@@ -931,6 +931,53 @@ assert.ok(
   "指示块找的不是 data-active 的导航行：它跟的可能是一个没被点亮的项",
 );
 
+// ---- a state flip answers on the beat of the motion it belongs to ----
+// Every rule below was a half-done pair: the thing that moved already had a beat,
+// the thing beside it switched in the first frame. Each assertion pins one half to
+// the same 120 ms colour beat, so a later edit cannot quietly drop it again.
+const navIcCss = settingsPageCss.match(/\.sb-nav-item \.nav-ic svg\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(navIcCss, "settings.css 缺 .sb-nav-item .nav-ic svg：四皮肤各自给图标上色，没有一处公共过渡");
+assert.ok(
+  /transition:\s*color var\(--dur-fast\) var\(--ease\)/.test(navIcCss),
+  "左栏图标的着色没跟行底色同拍（--dur-fast/--ease）：图标先到、文字还在路上",
+);
+const notesCss = launcherCssBody.match(/\.notes textarea\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(notesCss, "launcher.css 缺 .notes textarea");
+assert.ok(
+  /transition:\s*border-color var\(--dur-fast\) var\(--ease\)/.test(notesCss),
+  "便签输入框的焦点边框是硬切：旁边的设置页搜索框早就是 120ms 淡入",
+);
+const renameCss = launcherCssBody.match(/\.rename-modal \.rename-input\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(renameCss, "launcher.css 缺 .rename-modal .rename-input");
+assert.ok(
+  /transition:\s*border-color var\(--dur-fast\) var\(--ease\)/.test(renameCss),
+  "重命名输入框的焦点边框是硬切：与另外两处输入框不同拍",
+);
+// The transition is worthless if the :focus rule it animates to has gone.
+for (const src of [launcherCssBody]) {
+  assert.ok(/\.notes textarea:focus\s*\{[^}]*border-color/.test(src), "便签输入框已经没有焦点边框了");
+  assert.ok(/\.rename-input:focus\s*\{\s*border-color/.test(src), "重命名输入框已经没有焦点边框了");
+}
+const sliderCss = settingsPageCss.match(/\n\.slider \{\n([^}]*)\}/)?.[1] ?? "";
+assert.ok(sliderCss, "settings.css 缺 .slider");
+assert.ok(
+  /filter var\(--dur-fast\) var\(--ease-in-out\)/.test(sliderCss),
+  "总开关关掉时滑块在一帧里变灰：开关在滑、被它管的控件在跳",
+);
+assert.ok(
+  /opacity var\(--dur-fast\) var\(--ease-in-out\)/.test(sliderCss),
+  "总开关关掉时滑块的透明度是硬切",
+);
+const sliderValCss = settingsPageCss.match(/\.slider \.slider-val\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(
+  /transition:\s*color var\(--dur-fast\) var\(--ease-in-out\)/.test(sliderValCss),
+  "滑块的数值颜色没有跟控件同拍变灰",
+);
+assert.ok(
+  /\.slider\[data-off="true"\]\s*\{[^}]*filter:\s*grayscale\(1\)/.test(settingsPageCss),
+  "滑块已经没有 data-off 的静默态了：上面的过渡在保护一条不存在的状态",
+);
+
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
@@ -945,5 +992,6 @@ console.log(
     `吸顶边界 1px 淡入（滚动时出现）；` +
     `设置页切页滚动恢复与入场同节拍；` +
     `toast 退场走 --ease-in-out、替换消息只轻推 3px 不压暗（不会闪出一帧空白）；` +
-    `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）`,
+    `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）；` +
+    `状态切换与所属动作同拍（左栏图标着色、两处焦点边框、滑块静默与数值）`,
 );

@@ -408,6 +408,15 @@ body.win-settings {
   display: grid;
   place-items: center;
 }
+/* The row cross-fades its tint and its label colour over `--dur-fast`; the icon is
+   the one part that used to arrive in the first frame, because every skin paints it
+   with its own `svg { color }` rule and none of them declared a transition — so the
+   glyph switched to the accent while the word beside it was still on its way. One
+   rule here, at the shared level, keeps the glyph on the row's beat in all four
+   skins without any skin having to restate it. */
+.sb-nav-item .nav-ic svg {
+  transition: color var(--dur-fast) var(--ease);
+}
 .sb-nav-item[data-active="true"] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent-text);
@@ -671,6 +680,13 @@ textarea.input {
      groove disappeared and only the thumb and the number were readable.
      A tint of the text colour keeps the same weight on light and dark. */
   --track: color-mix(in srgb, var(--text) 18%, transparent);
+  /* A row's master switch slides; the control it governs used to drop to greyscale
+     in the same frame, which read as a different control appearing rather than the
+     same one going quiet. Both properties ride the colour beat, the same one the
+     switch itself uses. */
+  transition:
+    filter var(--dur-fast) var(--ease-in-out),
+    opacity var(--dur-fast) var(--ease-in-out);
 }
 .slider input[type="range"] {
   flex: 1;
@@ -704,6 +720,8 @@ textarea.input {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   flex: none;
+  /* The number goes quiet on the same beat as the control it belongs to. */
+  transition: color var(--dur-fast) var(--ease-in-out);
 }
 /* A row whose master switch is off: the value stays readable, the control stops
    looking operable. Greyscale, not just dimming: a half-transparent accent still

@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.15.0",
+    date: "2026-12-25",
+    title: {
+      zh: "该跟着一起动的，不再一帧跳到位",
+      en: "The parts that should move along no longer snap into place",
+      ja: "一緒に動くべき部分が、一瞬で切り替わらなくなりました",
+      es: "Las piezas que debían acompañar el movimiento ya no saltan en un fotograma",
+      "zh-TW": "該跟著一起動的，不再一幀跳到位",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "设置页左栏的图标跟行底色同拍变强调色，不再比文字先到",
+          en: "Settings rail icons now reach the accent colour on the same beat as the row label",
+          ja: "設定の左列アイコンは、行の文字と同じテンポでアクセント色になります",
+          es: "Los iconos de la columna de ajustes llegan al color de acento al mismo tiempo que la etiqueta",
+          "zh-TW": "設定頁左欄的圖示跟行底色同拍變成強調色，不再比文字先到",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "重命名框和便签输入框的焦点边框淡入，与设置页搜索框同拍",
+          en: "The rename and notes fields now fade their focus edge in, matching the settings search box",
+          ja: "名前変更欄とメモ欄のフォーカス枠が、設定の検索欄と同じテンポでフェードインします",
+          es: "Los campos de renombrar y de notas ahora atenúan su borde de foco, igual que el buscador de ajustes",
+          "zh-TW": "重新命名框和便箋輸入框的焦點邊框淡入，與設定頁搜尋框同拍",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "总开关关掉时，滑块与它的数值一起变灰，而不是一帧掉色",
+          en: "When a master switch goes off, its slider and value dim together instead of dropping colour in one frame",
+          ja: "大元のスイッチを切ると、スライダーと数値が一緒に沈み、一瞬で色が抜けなくなりました",
+          es: "Al apagar un interruptor principal, su control y su valor se atenúan juntos en lugar de perder color de golpe",
+          "zh-TW": "總開關關掉時，滑桿與它的數值一起變灰，而不是一幀掉色",
+        },
+      },
+    ],
+  },
+  {
     version: "1.14.0",
     date: "2026-12-25",
     title: {
