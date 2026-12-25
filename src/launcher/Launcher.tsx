@@ -262,22 +262,30 @@ export default function Launcher() {
 
   const [selected, setSelected] = useState(0);
   const [mode, setMode] = useState<Mode>("search");
-  // Rows animate when a list is *reached*, never when it is edited. `listKey`
-  // names the list on screen — the idle home list, the results of a search, or
-  // one of the panels — so it changes when a different list arrives and stays
-  // put while a query is being typed. Before this, every keystroke remounted
-  // the rows and replayed the whole 190 ms stagger: measured at +165 ms after
-  // one character, 40 row animations were running and the twelfth visible row
-  // sat at 0.19 opacity. At typing speed the list never settled, which is the
-  // same "flicker, not news" failure the one-shot notice rule exists to stop.
-  const listKey = mode === "search" ? (query.trim() ? "results" : "idle") : mode;
-  const [seenListKey, setSeenListKey] = useState(listKey);
-  const arriving = seenListKey !== listKey;
-  // Adjusting state during render is the documented way to react to a changed
-  // input without an extra commit: React re-renders this component before the
-  // children see `arriving`, so no frame ever paints a row that is about to
-  // start fading.
-  if (arriving) setSeenListKey(listKey);
+  // Rows animate when a list is *reached*, never when it is edited. Before this
+  // every keystroke remounted the rows and replayed the whole 190 ms stagger:
+  // measured at +165 ms after one character, 40 `row-in` animations were running
+  // and the twelfth visible row sat at 0.19 opacity. At typing speed the list
+  // never settled — the same "flicker, not news" failure the one-shot notice
+  // rule exists to stop.
+  //
+  // `arriveRef` is the window in which that arrival is true. It opens when the
+  // screen changes what list it shows (empty ↔ results, or a panel swap) and
+  // closes on the next keystroke inside the same list. A ref, not state, on
+  // purpose: state set during render is re-rendered away before the rows that
+  // need it ever mount — the first attempt at this measured `anim: 0` even on
+  // the home screen. A ref mutated by the handlers that change the list is read
+  // as-is by the commit that mounts the rows, with no timer and no extra render.
+  const arriveRef = useRef(true); // the list the launcher opens with does arrive
+  const arriving = arriveRef.current;
+  // A panel swap is an arrival too, and every screen switch goes through here so
+  // none of the twenty-odd call sites can forget to open the window. It takes
+  // the same two shapes `setMode` does, including the functional one the toggles
+  // use ("clipboard → search if it is already clipboard").
+  const enterMode = (next: Mode | ((prev: Mode) => Mode)) => {
+    arriveRef.current = true;
+    setMode(next);
+  };
   // The installed-app catalogue, loaded once per open of the browser.
   const [apps, setApps] = useState<AppEntry[]>([]);
   // Recents travel with it: the browser pins the programs opened from the
@@ -533,7 +541,7 @@ export default function Launcher() {
       const restore = !settingsRef.current?.clearQueryOnHide && settingsRef.current?.rememberLastQuery ? lastQueryRef.current : "";
       if (restore) setQuery(restore);
       else if (settingsRef.current?.clearQueryOnHide) setQuery("");
-      setMode("search");
+      enterMode("search");
       setQuick(false);
       setMenuOpen(false);
       setAction(null);
@@ -563,7 +571,7 @@ export default function Launcher() {
     const u2 = await win.listen("launcher://mode", (e: any) => {
       if (e.payload === "quickSwitch") {
         setQuick(true);
-        setMode("search");
+        enterMode("search");
         setMenuOpen(false);
         setAction(null);
         setTimeout(() => inputRef.current?.focus(), 30);
@@ -594,7 +602,7 @@ export default function Launcher() {
     });
     const u7 = await win.listen<string[]>("quickswitch://show", (e) => {
       setQuick(true);
-      setMode("search");
+      enterMode("search");
       setQuery("");
       setHits([]);
       setAction(null);
@@ -659,7 +667,7 @@ export default function Launcher() {
       // empty query, a cleared list and a replayed enter animation here read
       // as the box blinking on every round trip.
       setQuick(true);
-      setMode("search");
+      enterMode("search");
       setMenuOpen(false);
       setAction(null);
       if (Array.isArray(e.payload)) setQsDirs(e.payload);
@@ -1218,7 +1226,7 @@ export default function Launcher() {
   const openApps = useCallback(() => {
     setQuery("");
     setSelected(0);
-    setMode("apps");
+    enterMode("apps");
     api.listApps().then(setApps).catch(() => setApps([]));
     // Recents are read alongside the catalogue: a program opened from the
     // launcher a minute ago should be one keystroke away, not 200 rows down.
@@ -1228,8 +1236,8 @@ export default function Launcher() {
   const handleCommand = useCallback(
     async (id: string) => {
       if (id === "cmd.apps") { openApps(); return; }
-      if (id === "cmd.clipboard") { setMode("clipboard"); return; }
-      if (id === "cmd.notes") { setMode("notes"); return; }
+      if (id === "cmd.clipboard") { enterMode("clipboard"); return; }
+      if (id === "cmd.notes") { enterMode("notes"); return; }
       if (id === "cmd.about") { await api.openSettingsWindow(); return; }
       await api.runBuiltin(id);
     },
@@ -1354,7 +1362,7 @@ export default function Launcher() {
       if (mode === "apps" && (e.key === "Escape" || (e.key === "Backspace" && !query))) {
         e.preventDefault();
         if (query) setQuery("");
-        else setMode("search");
+        else enterMode("search");
         return;
       }
 
@@ -1440,13 +1448,13 @@ export default function Launcher() {
         e.preventDefault();
         api.openSettingsWindow();
       } else if (e.key === "1" && e.ctrlKey) {
-        setMode((m) => (m === "clipboard" ? "search" : "clipboard"));
+        enterMode((m) => (m === "clipboard" ? "search" : "clipboard"));
       } else if (e.key === "2" && e.ctrlKey) {
         // Ctrl+1/2/3 are the three panels, in the order the pull-down lists
         // them; the badge on each menu row is only honest because of this.
-        setMode((m) => (m === "windows" ? "search" : "windows"));
+        enterMode((m) => (m === "windows" ? "search" : "windows"));
       } else if (e.key === "3" && e.ctrlKey) {
-        setMode((m) => (m === "notes" ? "search" : "notes"));
+        enterMode((m) => (m === "notes" ? "search" : "notes"));
       }
     },
     [
@@ -1532,7 +1540,7 @@ export default function Launcher() {
   }, [action, confirmSheet, menuOpen, mode]);
 
   const clipKeyDown = async (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }
+    if (e.key === "Escape") { e.preventDefault(); enterMode("search"); return; }
     // `Math.min(s + 1, -1)` is -1: a ↓ pressed while the panel was still
     // asking the backend for its list dropped the cursor below zero, where no
     // row is selected at all and Enter does nothing until a click.
@@ -1588,7 +1596,7 @@ export default function Launcher() {
 
   const winKeyDown = (e: React.KeyboardEvent) => {
     if (winMenu) { winMenuKeyDown(e); return; }
-    if (e.key === "Escape") { e.preventDefault(); setMode("search"); return; }
+    if (e.key === "Escape") { e.preventDefault(); enterMode("search"); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setWinSel((s) => Math.max(0, Math.min(s + 1, windows.length - 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setWinSel((s) => Math.max(0, Math.min(s - 1, windows.length - 1))); }
     else if (e.key === "Enter") { e.preventDefault(); const w = windows[winSel]; if (w) { api.activateWindow(w.hwnd); api.hideLauncher(); } }
@@ -1713,9 +1721,9 @@ export default function Launcher() {
   };
 
   const dropdown = [
-    { id: "clip", label: t("剪贴板历史"), icon: "clipboard", key: "Ctrl 1", act: () => setMode("clipboard") },
-    { id: "win", label: t("窗口切换"), icon: "window", key: "Ctrl 2", act: () => setMode("windows") },
-    { id: "note", label: t("快捷笔记"), icon: "note", key: "Ctrl 3", act: () => setMode("notes") },
+    { id: "clip", label: t("剪贴板历史"), icon: "clipboard", key: "Ctrl 1", act: () => enterMode("clipboard") },
+    { id: "win", label: t("窗口切换"), icon: "window", key: "Ctrl 2", act: () => enterMode("windows") },
+    { id: "note", label: t("快捷笔记"), icon: "note", key: "Ctrl 3", act: () => enterMode("notes") },
     { id: "color", label: t("颜色取色"), icon: "palette", act: async () => { const c = await api.pickColor(); await api.clipboardPushText(c.hex); showToast(t("已复制 {text}", { text: c.hex })); } },
     { id: "settings", label: t("设置…"), icon: "gear", key: "Ctrl ,", act: () => api.openSettingsWindow() },
     {
@@ -1855,10 +1863,15 @@ export default function Launcher() {
             ref={inputRef}
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value);
+              const next = e.target.value;
+              // Only the step between "the home screen" and "a list of results"
+              // changes what is on screen; another character inside the same
+              // list is an edit, and an edit must not replay a 190 ms entrance.
+              arriveRef.current = (next.trim() === "") !== (query.trim() === "");
+              setQuery(next);
               // Typing in the app browser filters the catalogue; it must not
               // yank the user back to the search screen.
-              if (mode !== "search" && mode !== "apps") setMode("search");
+              if (mode !== "search" && mode !== "apps") enterMode("search");
             }}
             onKeyDown={onKeyDown}
             placeholder={
@@ -2405,7 +2418,7 @@ export default function Launcher() {
                   {t("{n} 个应用", { n: appHits.length.toLocaleString() })}
                 </span>
               )}
-              <button className="btn" data-size="sm" onClick={() => { setQuery(""); setMode("search"); }}>{t("返回搜索")}</button>
+              <button className="btn" data-size="sm" onClick={() => { setQuery(""); enterMode("search"); }}>{t("返回搜索")}</button>
             </>
           ) : mode === "windows" ? (
             <>
@@ -2414,7 +2427,7 @@ export default function Launcher() {
               <span className="hint optional"><kbd>↵</kbd>{t("切换 ·")}<kbd>M</kbd>{t("最小化")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
-              <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
+              <button className="btn" data-size="sm" onClick={() => enterMode("search")}>{t("返回搜索")}</button>
             </>
           ) : mode === "clipboard" ? (
             <>
@@ -2428,13 +2441,13 @@ export default function Launcher() {
               <span className="hint optional"><kbd>P</kbd>{clipboard[clipSel]?.pinned ? t("取消固定") : t("固定此项")}</span>
               <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
-              <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
+              <button className="btn" data-size="sm" onClick={() => enterMode("search")}>{t("返回搜索")}</button>
             </>
           ) : (
             <>
               <span className="hint optional"><kbd>Esc</kbd>{t("返回")}</span>
               <span className="grow" />
-              <button className="btn" data-size="sm" onClick={() => setMode("search")}>{t("返回搜索")}</button>
+              <button className="btn" data-size="sm" onClick={() => enterMode("search")}>{t("返回搜索")}</button>
             </>
           )}
         </footer>

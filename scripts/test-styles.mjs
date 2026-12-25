@@ -410,18 +410,23 @@ assert.ok(
 // was *reached*. Measured on the 1.9.0 build: one typed character remounted the
 // rows and restarted 40 `row-in` animations — at +165 ms after the keystroke the
 // twelfth visible row sat at 0.19 opacity, and typing at speed never let the list
-// settle. A list being edited is not arriving; only the mount of a different list
-// (idle ↔ results, or a panel swap) is. These three assertions are that rule:
-// the arrival is named, the row gates on it, and the call site passes it through.
+// settle. A list being edited is not arriving; only the switch between the home
+// screen and a list of results, or a panel swap, is. These assertions are that
+// rule end to end: the window is named, keystrokes close it, screen switches open
+// it, the row gates on it, and the call site passes it through.
 {
   const tsx = read("../src/launcher/Launcher.tsx");
   assert.ok(
-    /const listKey = mode === "search" \? \(query\.trim\(\) \? "results" : "idle"\) : mode;/.test(tsx),
-    "Launcher.tsx 的 listKey 不再是「哪一张列表」，它一旦跟着 query 走，打字又会被当成到达",
+    /const arriveRef = useRef\(true\);/.test(tsx) && /const arriving = arriveRef\.current;/.test(tsx),
+    "Launcher.tsx 丢了到达窗口 arriveRef：行入场会退回按 idx 无条件播放",
   );
   assert.ok(
-    /const arriving = seenListKey !== listKey;/.test(tsx),
-    "Launcher.tsx 丢了到达判定 arriving：行入场会退回按 idx 无条件播放",
+    /arriveRef\.current = \(next\.trim\(\) === ""\) !== \(query\.trim\(\) === ""\);/.test(tsx),
+    "输入框没按「空态 ↔ 结果」的翻转开窗：逐字输入又会整屏重播入场",
+  );
+  assert.ok(
+    /const enterMode = \(next: Mode \| \(\(prev: Mode\) => Mode\)\) => \{\s*\n\s*arriveRef\.current = true;/.test(tsx),
+    "切面板没走 enterMode：面板到来了却不播入场，或者有人绕过它直接 setMode",
   );
   assert.ok(
     /data-anim=\{anim && idx < 40\}/.test(tsx),
