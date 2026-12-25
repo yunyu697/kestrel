@@ -700,11 +700,18 @@ assert.ok(
   ),
   "launcher.css 缺 data-leaving 规则，或塌陷没走 --dur-exit",
 );
+// Exit beats use the symmetric curve. Measured 1.12.0: with `--ease-soft` a
+// 56px collapse put 76% of its travel into the first two frames, so the row
+// still read as vanishing in a jump.
 assert.ok(
-  /\.list-wrap::before\s*\{[\s\S]*?position: sticky;[\s\S]*?height: 1px;[\s\S]*?opacity: 0;[\s\S]*?transition: opacity var\(--dur-exit\)/.test(
+  /data-leaving="true"\][\s\S]{0,420}?max-height var\(--dur-exit\) var\(--ease-in-out\)/.test(launcherCssBody),
+  "行退场又用回了 --ease-soft：前两帧就走完大半，塌陷还是像瞬切",
+);
+assert.ok(
+  /\.list-wrap::before\s*\{[\s\S]*?position: sticky;[\s\S]*?height: 1px;[\s\S]*?opacity: 0;[\s\S]*?transition: opacity var\(--dur-exit\) var\(--ease-in-out\)/.test(
     launcherCssBody,
   ),
-  "吸顶边界没有那 1px：列表滚起来时字母带下面还是没有边",
+  "吸顶边界没有那 1px，或淡入没走 --dur-exit/--ease-in-out",
 );
 assert.ok(
   /\.list-wrap\[data-stuck="true"\]::before\s*\{\s*opacity: 1;/.test(launcherCssBody),
