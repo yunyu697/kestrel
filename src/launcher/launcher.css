@@ -1577,16 +1577,16 @@
 
 /* A second message while one is up is a replacement, not a new pill: the words
    change under the reader's eyes, and only the change needs a beat. Replaying
-   the full `toast-in` here would take the pill from opacity 1 to 0 — measured
-   on 1.14.0 as a 0.99 → 0 frame, which reads as a flicker, i.e. the same class
-   of defect the exit curve just fixed. So the pill keeps its body and the
-   *content* re-arrives: a short dip and a 3 px nudge, one beat of --dur-fast. */
+   the whole `toast-in` here took the pill from 1 to 0 in one frame (measured
+   1.14.0: 0.99 → 0), which reads as a flicker — the same defect class the exit
+   curve just fixed. Even a dip to 0.55 measured as a jump, so this cue moves
+   only: a 3 px nudge back into place on the --dur-fast beat, no opacity change
+   at all. The pill never leaves, so nothing can blink. */
 .toast[data-renew="true"] {
   animation: toast-renew var(--dur-fast) var(--ease) both;
 }
 @keyframes toast-renew {
   from {
-    opacity: 0.55;
     transform: translate(-50%, var(--rise-row));
   }
 }

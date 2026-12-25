@@ -870,7 +870,8 @@ for (const [p, label] of [
 }
 // A replacement must not blank the pill: remounting at opacity 0 from a settled
 // pill is a 1 → 0 frame (measured 1.14.0: 0.99 → 0), a flicker rather than a
-// beat. The renewal keyframe starts at 0.55 with a 3 px nudge.
+// beat. The renewal is a movement only — 3 px back into place, no opacity — so
+// the pill cannot blink out even for one frame.
 for (const [p, label] of [
   ["../src/launcher/launcher.css", "启动器"],
   ["../src/settings/settings.css", "设置页"],
@@ -879,8 +880,12 @@ for (const [p, label] of [
   const renew = css.match(/@keyframes\s+toast-renew\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
   assert.ok(renew, `${label}缺 @keyframes toast-renew：替换消息只能重放整段入场`);
   assert.ok(
-    /opacity:\s*0?\.55/.test(renew),
-    `${label}的 toast-renew 不是从 0.55 起：替换那一刻提示条会整块消失一帧`,
+    /translate\(-50%,\s*var\(--rise-row\)\)/.test(renew),
+    `${label}的 toast-renew 没有 3px 位移：替换那一刻没有任何动作可读`,
+  );
+  assert.ok(
+    !/opacity/.test(renew),
+    `${label}的 toast-renew 动了 opacity：替换时提示条会压暗，读作闪烁`,
   );
   assert.ok(
     /\.toast\[data-renew="true"\]\s*\{\s*animation:\s*toast-renew\s+var\(--dur-fast\)\s+var\(--ease\)/.test(css),
@@ -905,8 +910,8 @@ assert.ok(/width:\s*3px/.test(markCss), ".sb-mark 不是 3px：比左侧边框�
 assert.ok(/background:\s*var\(--accent\)/.test(markCss), ".sb-mark 没用强调色：与容器底色分不开");
 assert.ok(/pointer-events:\s*none/.test(markCss), ".sb-mark 会截获指针：行首一段点不动");
 assert.ok(
-  /transition:\s*top\s+var\(--dur-fast\)\s+var\(--ease\)/.test(markCss),
-  ".sb-mark 位移没走节拍：切页时它会瞬跳，与染色换页不同步",
+  /transition:\s*top\s+var\(--dur-fast\)\s+var\(--ease-in-out\)/.test(markCss),
+  ".sb-mark 位移没走 --ease-in-out：落点是「离开一处、落到另一处」，入场曲线首帧会吃掉大半个距离",
 );
 assert.ok(
   /\.sb-side\[data-mark="true"\]\s+\.sb-mark\s*\{\s*opacity:\s*1/.test(settingsPageCss),
@@ -939,6 +944,6 @@ console.log(
     `行退场走 --dur-exit 塌陷+淡出（剪贴板/窗口面板，churn 不参与）；` +
     `吸顶边界 1px 淡入（滚动时出现）；` +
     `设置页切页滚动恢复与入场同节拍；` +
-    `toast 退场走 --ease-in-out、替换消息从 0.55 重入（不闪成一帧空白）；` +
+    `toast 退场走 --ease-in-out、替换消息只轻推 3px 不压暗（不会闪出一帧空白）；` +
     `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）`,
 );

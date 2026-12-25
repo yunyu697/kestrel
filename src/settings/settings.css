@@ -306,10 +306,15 @@ body.win-settings {
   background: var(--accent);
   opacity: 0;
   pointer-events: none;
+  /* A move between two settled positions, not an arrival: `--ease` puts 58% of
+     the distance in the first frame (measured 1.14.0: 10 → 85 of a 128 px hop in
+     one frame), which reads as a jump with a slow tail. --ease-in-out is the
+     curve for leaving one place and settling in another, same 120 ms beat as the
+     tint it travels with. */
   transition:
-    top var(--dur-fast) var(--ease),
-    height var(--dur-fast) var(--ease),
-    opacity var(--dur-fast) var(--ease);
+    top var(--dur-fast) var(--ease-in-out),
+    height var(--dur-fast) var(--ease-in-out),
+    opacity var(--dur-fast) var(--ease-in-out);
 }
 .sb-side[data-mark="true"] .sb-mark {
   opacity: 1;
@@ -1636,14 +1641,15 @@ textarea.input {
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 /* A second message while one is up replaces the words, not the pill: replaying
-   `toast-in` would take opacity 1 → 0 in one frame (measured on 1.14.0: a
-   0.99 → 0 flicker). The content re-arrives instead — 0.55 → 1 with a 3 px
-   nudge, one beat of --dur-fast, same rule as the launcher's toast. */
+   `toast-in` took opacity 1 → 0 in one frame (measured on 1.14.0: a 0.99 → 0
+   flicker), and even a dip to 0.55 read as a jump. The renewal therefore moves
+   only — a 3 px nudge on the --dur-fast beat, opacity untouched, so the pill
+   never leaves the screen for a single frame. Same rule as the launcher. */
 .toast[data-renew="true"] {
   animation: toast-renew var(--dur-fast) var(--ease) both;
 }
 @keyframes toast-renew {
-  from { opacity: 0.55; transform: translate(-50%, var(--rise-row)); }
+  from { transform: translate(-50%, var(--rise-row)); }
 }
 /* Same dismissal rule as the launcher's toast: `data-out` first, node removed
    --dur-fast later. Leaving is shorter than arriving so a re-fired toast never
