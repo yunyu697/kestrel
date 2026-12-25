@@ -40,11 +40,11 @@ export const RELEASES: Release[] = [
       {
         kind: "improve",
         text: {
-          zh: "连续打字时，被你下一键取代的那次搜索会自己停下，不再和当前这次抢同一个线程池",
-          en: "While you keep typing, a search your next keystroke replaced stops on its own instead of competing with the current one for the same pool",
+          zh: "连续打字时，被下一次按键取代的那次搜索会自己停下，不再和当前这次抢同一个线程池",
+          en: "While typing continues, a search replaced by the next keystroke stops on its own instead of competing with the current one for the same pool",
           ja: "続けて入力すると、次のキーで置き換えられた検索は自分から止まり、今の検索と同じスレッドプールを取り合いません",
-          es: "Al seguir escribiendo, la búsqueda que reemplaza tu siguiente pulsación se detiene sola en lugar de competir con la actual por el mismo grupo de hilos",
-          "zh-TW": "連續打字時，被你下一鍵取代的那次搜尋會自己停下，不再和當前這次搶同一個執行緒池",
+          es: "Al seguir escribiendo, la búsqueda que reemplaza la siguiente pulsación se detiene sola en lugar de competir con la actual por el mismo grupo de hilos",
+          "zh-TW": "連續打字時，被下一次按鍵取代的那次搜尋會自己停下，不再和當前這次搶同一個執行緒池",
         },
       },
       {
@@ -60,7 +60,7 @@ export const RELEASES: Release[] = [
       {
         kind: "new",
         text: {
-          zh: "新增性能冒烟：一条命令量出「可输入 / 键入到出结果 / 后端搜索 / 滚动帧」，换版本只换 exe",
+          zh: "新增性能冒烟：一条命令量出可输入、键入到出结果、后端搜索与滚动帧",
           en: "New performance smoke run: one command measures time-to-input, keystroke-to-result, backend search and scroll frames — a new build is all it takes",
           ja: "性能スモークを追加：「入力可能まで／キーから結果まで／バックエンド検索／スクロールのフレーム」を 1 コマンドで計測",
           es: "Nueva prueba de humo de rendimiento: un comando mide tiempo hasta poder escribir, tecla hasta resultado, búsqueda del backend y fotogramas de desplazamiento",
