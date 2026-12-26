@@ -112,6 +112,7 @@
 4. **AJ3 · 并发代价（两轮读数 + 归因）**：ignored 量具 `bench_sweep_vs_search`（真索引，先空闲 30 轮、再让 `sweep_dirs` 在另一线程跑 3 片同时量）。第一轮 688,959 条：idle p50 14.8 / p95 16.7 ms，片并行 p50 19.0 / p95 25.8 / max 95.4 → **+54.8%**；第二轮 693,727 条：idle 12.2 / 19.1，并行 16.1 / 21.9 / max 27.6 → **+15.2%**。同一量具两次差 3.6 倍，说明比值会被基线抖动带跑。
 5. **AJ3 归因：不是索引锁，是抢核**：补一条不碰锁的对照腿（同样 `symlink_metadata` 只跑 1 / 6 线程）：1 线程 p95 22.1 ms、6 线程 p95 **44.5** ms（max 62.3）。代价出在 `PROBE_THREADS=6` 与搜索抢核抢盘；按绝对值看 p95 21.9 ms、最坏 62 ms 远低于可感知门槛，**结论是不改线程数**（降到 1 会让慢区吞吐再掉一半），原计划「超了就把探测挪出索引锁」的方向作废。
 6. **收口**：版本三处 1.38.0 → 1.39.0，`releases.ts` 顶部加 1.39.0 条目（五语）、README 版本表加一行；文案门禁 148 版 / 498 条 / README 148 行通过，`node scripts\gate.mjs` 19 项全绿 186.5 s（rust-test 120.5 s，260 通过 / 27 ignored，clippy 45.0 s 无警告）；官方 `npx tauri build` 出 exe 10,782,208 B、nsis 2.87 MiB、msi 4.30 MiB。一条 minor、一次出包。
+7. **发版**：commit `8fa9496` → tag `v1.39.0` → push（`未推提交数：0`）→ Release [v1.39.0](https://github.com/yunyu697/kestrel/releases/tag/v1.39.0)（nsis 3,010,691 B / msi 4,505,600 B / 便携 zip 3,995,433 B）；便携包 `https://aka.doubaocdn.com/s/52E9IHFHsU`（GET 200 / `application/zip` / 3,995,433 B / sha256 `532CDC59F49E13C74D7FBCC209824671E9380FC31B1FFFF394B2E27119AC1B96` 双向一致）。
 
 ## 批 AD · 1.33.0 网页那一半，做成开关（1 项设置 + 1 项量具）
 
