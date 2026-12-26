@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
-import { exitRow, glideRowIntoView, still } from "../shared/motion";
+import { arriveFlight, exitRow, glideRowIntoView, lengthOf, still } from "../shared/motion";
 import { useLayerState } from "../shared/layerState";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
@@ -318,16 +318,19 @@ export default function Launcher() {
     setMode(target);
   };
   // `.body` is one element shared by every panel, so a mode change does not
-  // remount it and the `animation` shorthand would never restart on its own.
-  // Clearing it for one layout pass and letting the stylesheet put it back is
-  // the whole trick — no second element, no key that would also remount the
-  // preview panel sitting beside the list.
+  // remount it. Since 1.26.0 the arrival is a script flight rather than a CSS
+  // animation: a restarted CSS animation always begins at its `from` frame, so a
+  // swap landing on top of one still travelling threw the half-arrived body back
+  // to opacity 0 and out to the slide offset (1.25.0 measured: interrupted at
+  // 0.855 / 1.16 px, next frame 0 / −8 px). `arriveFlight` reads the live
+  // computed values first and takes over from there on `--dur-interrupt`.
+  // `data-dir=""` is still the first paint — nothing to be relative to.
   useLayoutEffect(() => {
     const el = bodyRef.current;
-    if (!el || !modeDirRef.current) return;
-    el.style.animation = "none";
-    void el.offsetWidth;
-    el.style.animation = "";
+    const dir = modeDirRef.current;
+    if (!el || !dir) return;
+    const side = dir === "in" ? 1 : -1;
+    arriveFlight(el, side * lengthOf("--slide-panel", 8));
   }, [mode]);
   // The installed-app catalogue, loaded once per open of the browser.
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -994,6 +997,16 @@ export default function Launcher() {
     () => (showFavStrip ? hits.filter((h) => h.kind === "favorite") : []),
     [hits, showFavStrip],
   );
+  // The band folds by height, so its contents still have to occupy that height
+  // while it folds. `favHits` empties on the first keystroke, which dropped the
+  // band 81 → 43 px in one frame and cut the labels across their middle before
+  // anything faded (measured on the first 1.26.0 build: the track resolved to
+  // 43 px with `grid-template-rows: 0fr`, because a flex track's minimum is its
+  // content). Keep the last non-empty set mounted until the fold is over: it is
+  // `pointer-events: none` and `aria-hidden` in that state.
+  const favKeep = useRef<SearchHit[]>([]);
+  if (favHits.length > 0) favKeep.current = favHits;
+  const favShown = favHits.length > 0 ? favHits : favKeep.current;
 
   // The app browser. Buckets come from the backend (`initial`, pinyin for a
   // Chinese name), and each bucket is sorted by the interface language so the
@@ -2097,11 +2110,11 @@ export default function Launcher() {
                   <div className="fav-head">
                     <span>{t("收藏夹")}</span>
                     <span className="n">
-                      <span className="fav-n" key={favHits.length}>{favHits.length}</span>
+                      <span className="fav-n" key={favShown.length}>{favShown.length}</span>
                     </span>
                   </div>
                   <div className="fav-row">
-                    {favHits.map((h) => (
+                    {favShown.map((h) => (
                       <button
                         key={h.id}
                         className="fav-card"

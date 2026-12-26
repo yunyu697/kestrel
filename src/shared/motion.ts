@@ -16,6 +16,8 @@ const FALLBACK_FAST_MS = 120;
 const FALLBACK_EXIT_MS = 70;
 const FALLBACK_LAYER_MS = 190;
 const FALLBACK_SLOW_MS = 280;
+const FALLBACK_INTERRUPT_MS = 90;
+const FALLBACK_SLIDE_PX = 8;
 
 /**
  * A duration token, in ms. The unit matters: the computed value of a custom
@@ -68,6 +70,36 @@ export function slowMs(): number {
   return readMs("--dur-slow", FALLBACK_SLOW_MS);
 }
 
+/**
+ * An arrival that lands on top of one still in flight. Shorter than `layerMs()`
+ * because the takeover starts from wherever the last one had got to, not from
+ * its start line — see `takeOver()`.
+ */
+export function interruptMs(): number {
+  return readMs("--dur-interrupt", FALLBACK_INTERRUPT_MS);
+}
+
+/**
+ * A length token in px, for the few places that have to build a transform string
+ * instead of letting a stylesheet write one (`--slide-panel`).
+ */
+export function lengthOf(token: string, fallback: number): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  const m = /^(-?[\d.]+)px$/.exec(raw);
+  const n = m ? Number.parseFloat(m[1]) : Number.NaN;
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * A curve token, verbatim, for the Web Animations API. Transitions read curves
+ * from the stylesheet themselves; a flight built in script has to be handed the
+ * same string or the two halves of one motion pull apart.
+ */
+export function curveOf(token: string, fallback: string): string {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  return raw || fallback;
+}
+
 /** Tokens are cubic-bezier(); solve x → t, then read y. */
 export function easing(): (t: number) => number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue("--ease-soft").trim();
@@ -105,6 +137,43 @@ export function still(): boolean {
 }
 
 let frame = 0;
+let flight: Animation | null = null;
+
+/**
+ * Fly `el` from wherever it currently is to its resting state, on one beat.
+ *
+ * The whole point is the word *currently*. A CSS `animation` restarted on a
+ * shared element (the launcher's `.body`, which every panel reuses) always
+ * begins at its `from` frame, so a second panel swap 60 ms into the first one
+ * snapped the half-arrived body back to opacity 0 and pushed it out to the slide
+ * offset again — measured on the 1.25.0 build: interrupted at 0.855 / 1.16 px,
+ * next frame 0 / −8 px, i.e. a full flash. A flight built in script can start
+ * from the live computed values instead: a running flight is taken over at its
+ * current position (`interruptMs()`), a body at rest starts from the slide
+ * offset on `layerMs()`.
+ *
+ * `offsetPx` is the side the panel lives on: `--slide-panel` with the sign the
+ * direction asks for. Fill is `none`, so nothing keeps a composited layer once
+ * the beat is over.
+ */
+export function arriveFlight(el: HTMLElement, offsetPx: number, curveToken = "--ease"): void {
+  const cs = getComputedStyle(el);
+  const wasFlying = flight !== null && flight.playState === "running";
+  // Read before cancelling: after `cancel()` the element is back to its
+  // stylesheet state, which is exactly the value that caused the flash.
+  const here = { opacity: Number(cs.opacity), transform: cs.transform };
+  flight?.cancel();
+  flight = null;
+  if (still()) return;
+  const from = wasFlying
+    ? { opacity: here.opacity, transform: here.transform === "none" ? "none" : here.transform }
+    : { opacity: 0, transform: `translateX(${offsetPx}px)` };
+  flight = el.animate([from, { opacity: 1, transform: "none" }], {
+    duration: wasFlying ? interruptMs() : layerMs(),
+    easing: curveOf(curveToken, "cubic-bezier(0.16, 1, 0.3, 1)"),
+    fill: "none",
+  });
+}
 
 /**
  * Walk `port` to `target` over one beat, replacing any walk already in flight.

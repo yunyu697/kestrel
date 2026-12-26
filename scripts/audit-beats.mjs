@@ -69,7 +69,9 @@ if (!restore) {
 // --- 3. 整层入场必须有位移 -------------------------------------------------
 for (const [file, text, names] of [
   ['src/shared/theme.css', theme, ['layer-in', 'spot-in', 'hint-in', 'rise-in']],
-  ['src/launcher/launcher.css', launcherCss, ['mode-side-in', 'mode-back-in', 'preview-in', 'row-in']],
+  // `mode-side-in` / `mode-back-in` 自 1.26.0 起不存在：面板切换改成脚本飞行
+  // （`motion.ts › arriveFlight`），位移在起点帧里，第 9 类判据接着查它。
+  ['src/launcher/launcher.css', launcherCss, ['preview-in', 'row-in']],
 ]) {
   for (const name of names) {
     const block = new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`).exec(text)?.[1];
@@ -302,13 +304,90 @@ for (const { cls, text, file, css, cssFile } of STRIPS) {
   if (!css.includes(`.${cls}[data-empty="true"]`)) {
     fail('strip-no-fold', cssFile, `缺少 .${cls}[data-empty="true"]，空态没有折叠规则`);
   }
+  // 常驻还不够：折叠要「按内容高度算」，而 flex 轨道（`1fr`）的最小值就是内容
+  // 本身。1.26.0 第一条包的实测：`grid-template-rows: 0fr` 的轨道解析成 43 px
+  // （标题 30 px + 12 px 的卡片），于是折叠第一步先把字横着切掉，之后才渐隐 ——
+  // 收起时看到的是「字被切一半再消失」。轨道必须写 `minmax(0, …)`，且高度要有
+  // 东西承担：卡片不能直接 map 那份第一个字就打空的列表。
+  if (cls === 'fav-block') {
+    if (
+      !/grid-template-rows:\s*minmax\(0,\s*1fr\)/.test(css) ||
+      !/grid-template-rows:\s*minmax\(0,\s*0fr\)/.test(css)
+    ) {
+      fail('strip-no-fold', cssFile, '收藏带的轨道不是 minmax(0, …)：flex 轨道的最小值是内容，折叠第一步会被切到 ~43 px');
+    }
+    if (!/const favShown = /.test(text) || !/\{favShown\.map\(/.test(text)) {
+      fail('strip-no-fold', file, '收藏卡片直接 map 了会打空的列表：折叠时没有内容承担高度，字会先被切开');
+    }
+  }
+}
+
+// --- 9. 离开有离开的曲线，被打断从当前位置接管 ------------------------------
+// 前八类都只问「有没有这一拍」。这一类问两件只有读代码才看得见的事：
+//   曲线错族 —— 全线 17 处退场曾经和入场共用一条 `ease-in-out`。入场要「落定」，
+//     退场要「走掉」，同一条曲线让两边各读错一半（1.26.0 才把族拆开）。判据落在
+//     元素属性上，不落在某一条规则上：凡是 `data-leaving` / `data-out` 的规则，以及
+//     所有 `*-out` 帧的使用处，曲线都必须是 `--ease-exit`。
+//   打断回起点 —— `.body` 是所有面板共用的一格，CSS animation 每次重放都从 `from`
+//     帧起步：第二次切换落在第一次还没走完的时候，半到的面板被打回 opacity 0 与
+//     8 px 外侧（1.25.0 实测 0.855 / 1.16 px → 下一帧 0 / −8 px，就是一次闪）。
+//     所以 `.body[data-dir]` 不许再挂 animation，接管必须发生在脚本里、且必须
+//     「先读当前值再 cancel」——顺序反了读到的就是样式表静止态，等于没接管。
+const EXIT_RULES = new Set(['[data-leaving="true"]', '[data-out="true"]']);
+const EXIT_FRAMES = ['fade-out', 'pop-out', 'card-out', 'toast-out', 'progress'];
+let exitRuleSeen = 0;
+for (const [file, text, bare] of [
+  ['src/launcher/launcher.css', launcherCss, cssBare],
+  ['src/settings/settings.css', settingsCss, settingsCssBare],
+]) {
+  for (const [, sels, body] of bare.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const list = sels.split(',').map((s) => s.trim());
+    const isExit = list.some((s) => [...EXIT_RULES].some((attr) => s.includes(attr)));
+    if (!isExit) continue;
+    exitRuleSeen += 1;
+    if (!/var\(--ease-exit\)/.test(body)) {
+      fail('exit-curve', file, `「${list[0]}」这条退场没用 var(--ease-exit)`);
+    }
+  }
+  for (const m of text.matchAll(/animation:\s*([a-z-]+)\s+([^;}]+)/g)) {
+    if (!EXIT_FRAMES.includes(m[1]) || m[1] === 'progress') continue;
+    if (!/var\(--ease-exit\)/.test(m[2])) {
+      fail('exit-curve', file, `「${m[1]}」的使用处没走 var(--ease-exit)：${m[2].trim()}`);
+    }
+  }
+}
+if (exitRuleSeen < 8) {
+  // 现在有 10 处；少于 8 说明选择器写错或规则被整段删了，判据会静默放过。
+  fail('exit-curve', 'src/launcher/launcher.css', `只找到 ${exitRuleSeen} 条退场规则，第 9 类判据失去对象`);
+}
+if (/\.body\[data-dir[^\]]*\]\s*\{[^}]*animation\s*:/.test(cssBare)) {
+  fail('interrupt-restart', 'src/launcher/launcher.css', '`.body[data-dir]` 又挂了 animation：打断会从 from 帧重启');
+}
+if (!/arriveFlight\(el, side \* lengthOf\("--slide-panel"/.test(launcherTsx)) {
+  fail('interrupt-restart', 'src/launcher/Launcher.tsx', '切面板没有走 arriveFlight()：接管不在脚本里');
+}
+const flight = /export function arriveFlight\([\s\S]*?\n\}/.exec(motion)?.[0] ?? '';
+if (!/export function interruptMs\(\)/.test(motion) || !/readMs\("--dur-interrupt"/.test(motion)) {
+  fail('interrupt-restart', 'src/shared/motion.ts', '缺 interruptMs()（读 --dur-interrupt）：打断没有自己的一拍');
+}
+if (!flight) {
+  fail('interrupt-restart', 'src/shared/motion.ts', '缺 arriveFlight()：面板接管没有实现');
+} else {
+  const readAt = flight.indexOf('const here');
+  const cancelAt = flight.indexOf('flight?.cancel()');
+  if (readAt < 0 || cancelAt < 0 || readAt > cancelAt) {
+    fail('interrupt-restart', 'src/shared/motion.ts', 'arriveFlight 没先读当前值再 cancel：读到的会是静止态，接管等于没做');
+  }
+  if (!/playState === "running"/.test(flight)) {
+    fail('interrupt-restart', 'src/shared/motion.ts', 'arriveFlight 没判断自己在不在飞：首次到达和打断跑同一拍');
+  }
 }
 
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

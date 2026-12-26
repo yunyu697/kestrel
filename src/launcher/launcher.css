@@ -416,40 +416,18 @@
    search screen is the root, the four panels keep a fixed order), so no call
    site has to pass a sign.
 
-   The element is shared by every mode, so it is never remounted and the
-   animation cannot restart on its own: `enterMode` clears the shorthand for one
-   layout pass and lets these rules put it back. `data-dir=""` is the first
-   paint — nothing to be relative to, so the launcher opens without a slide
-   (the rows still play their own arrival).
+   Since 1.26.0 the flight itself is built in script (`motion.ts ›
+   arriveFlight`), because `.body` is one element shared by every panel: a CSS
+   `animation` restarts from its `from` frame every time, so a swap landing on
+   top of one still in flight snapped the half-arrived body back to opacity 0
+   and out to the slide offset (measured on 1.25.0: 0.855 / 1.16 px → 0 / −8 px
+   on the next frame). There is deliberately no `animation` on `.body[data-dir]`
+   any more — `data-dir` now only carries the side, and the takeover reads it.
+   `data-dir=""` is the first paint: nothing to be relative to, so the launcher
+   opens without a slide (the rows still play their own arrival).
 
    Only translateX + opacity. The sticky letter band and the preview panel live
    inside this box; anything that moved layout would re-measure them mid-beat. */
-.body[data-dir="in"] {
-  animation: mode-side-in var(--dur) var(--ease) both;
-}
-.body[data-dir="back"] {
-  animation: mode-back-in var(--dur) var(--ease) both;
-}
-@keyframes mode-side-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--slide-panel));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes mode-back-in {
-  from {
-    opacity: 0;
-    transform: translateX(calc(-1 * var(--slide-panel)));
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 /* A row caught by the bottom edge was cut straight through its subtitle text,
    which reads as a rendering fault rather than as "the list continues". Twenty
@@ -595,22 +573,40 @@
    pushes the rows down, and `{n > 0 && …}` moved the whole list by 80 px in one
    frame on both edges of a query (K-248). `grid-template-rows: 1fr → 0fr` is the
    one way to animate a content-driven height without pinning a pixel value —
-   the same trick `<Collapse>` uses in the settings window. */
+   the same trick `<Collapse>` uses in the settings window.
+
+   1.26.0: the fold and the content no longer share a beat. Both used to start
+   together, so the band was at 30 % of its height while the two lines inside it
+   were still 40 % opaque — measured on the 1.25.0 build at 36 ms: height 29.8 of
+   80 px with the block at 14 % opacity, i.e. glyphs cut through the middle on
+   the way out. The two directions now run their halves in the order the eye
+   expects:
+     closing — content fades first (`--dur-exit`, exit curve), the band starts
+               folding only after it is gone (same delay), so nothing is ever
+               clipped while visible;
+     opening — the band opens first and the content fades in after `--dur-exit`,
+               which reads as a reveal rather than as text growing out of a slot.
+   Both delays are tokens; `--dur` + `--dur-exit` = 260 ms, under `--dur-slow`. */
 .fav-block {
   flex: none;
   display: grid;
-  grid-template-rows: 1fr;
+  /* `minmax(0, …)`, not a bare `1fr`: a flex track's minimum is the item's
+     content size, so `0fr` resolved to 43 px (head + the first 12 px of the
+     chips) and the band jumped 81 → 43 on the first frame — the chips were cut
+     across their middle before anything faded. With the minimum pinned to 0 the
+     track interpolates 81 → 0 continuously. */
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   border-bottom: 1px solid var(--line);
   transition:
-    grid-template-rows var(--dur) var(--ease-in-out),
-    opacity var(--dur-exit) var(--ease-in-out),
-    border-bottom-color var(--dur-exit) linear,
-    margin-bottom var(--dur) var(--ease-in-out);
+    grid-template-rows var(--dur) var(--ease),
+    opacity var(--dur-fast) var(--ease) var(--dur-exit),
+    border-bottom-color var(--dur-fast) var(--ease) var(--dur-exit),
+    margin-bottom var(--dur) var(--ease);
   margin-bottom: var(--sp-1);
 }
 .fav-block[data-empty="true"] {
-  grid-template-rows: 0fr;
+  grid-template-rows: minmax(0, 0fr);
   opacity: 0;
   border-bottom-color: transparent;
   /* The rule itself still occupies 1 px, and the list stayed 1 px lower than the
@@ -619,10 +615,22 @@
   border-bottom-width: 0;
   margin-bottom: 0;
   pointer-events: none;
+  /* Closing: content first, then the band. The delay is the content's own beat. */
+  transition:
+    grid-template-rows var(--dur) var(--ease-exit) var(--dur-exit),
+    opacity var(--dur-exit) var(--ease-exit),
+    border-bottom-color var(--dur-exit) linear,
+    margin-bottom var(--dur) var(--ease-exit) var(--dur-exit);
 }
 .fav-inner {
   min-height: 0;
   overflow: hidden;
+  /* A hint of lift as the content gives up its place: without it the lines only
+     fade, which reads as "the text blinked" rather than "the strip closed". */
+  transition: transform var(--dur-exit) var(--ease-exit);
+}
+.fav-block[data-empty="true"] .fav-inner {
+  transform: translateY(calc(-1 * var(--rise-swap)));
 }
 .fav-head {
   display: flex;
@@ -1412,11 +1420,11 @@
    from, not a new one. `pointer-events: none` from the first frame, so a second
    Escape or a click on the fading plane cannot land on a dead layer. */
 .scrim[data-leaving="true"] {
-  animation: fade-out var(--dur-exit) var(--ease-in-out) both;
+  animation: fade-out var(--dur-exit) var(--ease-exit) both;
   pointer-events: none;
 }
 .scrim[data-leaving="true"] .actions {
-  animation: pop-out var(--dur-exit) var(--ease-in-out) both;
+  animation: pop-out var(--dur-exit) var(--ease-exit) both;
 }
 /* The checksum card is a sibling of its scrim, not a child, so it carries the
    flag itself — and it is the one layer here that does need its own opacity.
@@ -1424,7 +1432,7 @@
    the element's whole `transform`, and dropping `translate(-50%, -50%)` would
    throw the card half its own size down and to the right on the way out. */
 .hash-modal[data-leaving="true"] {
-  animation: card-out var(--dur-exit) var(--ease-in-out) both;
+  animation: card-out var(--dur-exit) var(--ease-exit) both;
 }
 @keyframes fade-out {
   to {
@@ -1459,9 +1467,9 @@
   margin-block: 0;
   pointer-events: none;
   transition:
-    max-height var(--dur-exit) var(--ease-in-out),
-    opacity var(--dur-exit) var(--ease-in-out),
-    margin var(--dur-exit) var(--ease-in-out);
+    max-height var(--dur-exit) var(--ease-exit),
+    opacity var(--dur-exit) var(--ease-exit),
+    margin var(--dur-exit) var(--ease-exit);
   opacity: 0;
 }
 
@@ -1662,11 +1670,12 @@
    rows are 1–2 lines tall, so no token can stand in for it); everything else
    hands over on the same `--dur-exit` beat.
 
-   The curve is `--ease-in-out`, not the arrival `--ease-soft`: soft is built to
-   spend its travel early, and measured on this machine it put 76% of a 56px
-   collapse into the first two frames — the row still read as vanishing in a
-   jump, only softer. The symmetric curve spends the beat evenly (20% / 84% /
-   100%), which is what makes 70ms legible. */
+   The curve is the exit family (`--ease-exit`), not the arrival `--ease-soft`:
+   soft is built to spend its travel early, and measured on this machine it put
+   76% of a 56px collapse into the first two frames — the row still read as
+   vanishing in a jump, only softer. The exit curve is symmetric about the work
+   being done (slow front, fast tail) and spends the beat evenly enough that
+   70 ms reads as a movement. */
 .clip-item[data-leaving="true"],
 .win-item[data-leaving="true"] {
   overflow: hidden;
@@ -1674,9 +1683,9 @@
   opacity: 0;
   padding-block: 0;
   transition:
-    max-height var(--dur-exit) var(--ease-in-out),
-    opacity var(--dur-exit) var(--ease-in-out),
-    padding-block var(--dur-exit) var(--ease-in-out);
+    max-height var(--dur-exit) var(--ease-exit),
+    opacity var(--dur-exit) var(--ease-exit),
+    padding-block var(--dur-exit) var(--ease-exit);
 }
 
 .notes {
@@ -1755,12 +1764,13 @@
 /* Dismissal is a dismissal, not a disappearance. `data-out` is set first and
    the node is removed exactly --dur-fast later, so the toast leaves the way it
    arrived instead of blinking off at the end of its 1.6 s hold.
-   The curve is `--ease-in-out`, not `--ease`: `--ease` is the *arrival* shape
-   (0.16, 1, 0.3, 1) whose first frame already covers most of the distance, and
-   measured on 1.13.0 the 120 ms exit went opacity 1 → 0.38 → 0.14 → 0.05 — the
-   pill vanished in one frame and the rest of the animation was invisible. */
+   The curve is the exit family (`--ease-exit`), not `--ease`: `--ease` is the
+   *arrival* shape (0.16, 1, 0.3, 1) whose first frame already covers most of
+   the distance, and measured on 1.13.0 the 120 ms exit went opacity
+   1 → 0.38 → 0.14 → 0.05 — the pill vanished in one frame and the rest of the
+   animation was invisible. */
 .toast[data-out="true"] {
-  animation: toast-out var(--dur-fast) var(--ease-in-out) both;
+  animation: toast-out var(--dur-fast) var(--ease-exit) both;
 }
 @keyframes toast-out {
   to {

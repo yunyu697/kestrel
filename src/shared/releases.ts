@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.26.0",
+    date: "2026-12-26",
+    title: {
+      zh: "三组曲线，一次接管",
+      en: "Three curves, one takeover",
+      ja: "三つの曲線、ひとつの引き継ぎ",
+      es: "Tres curvas, una toma",
+      "zh-TW": "三組曲線，一次接管",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "切面板被打断时从当前位置接着走，不再闪回全透明重来",
+          en: "An interrupted panel switch resumes from where it was, instead of flashing back to invisible and starting over",
+          ja: "途中で切り替えたパネルは、いた位置から続きます。透明に戻って最初からやり直すことはありません",
+          es: "Un cambio de panel interrumpido continúa desde donde estaba, en vez de volver a invisible y empezar de nuevo",
+          "zh-TW": "切面板被打斷時從目前位置接著走，不再閃回全透明重來",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "退场改走自己的曲线：前慢后快走掉，不再和入场共用一条",
+          en: "Exits get their own curve — slow to start, quick to leave — instead of sharing the entry S-curve",
+          ja: "退出は専用の曲線になりました。ゆっくり離れ、すばやく消えます。入場と同じ S 字は使いません",
+          es: "Las salidas tienen su propia curva: arrancan despacio y se van rápido, sin compartir la S de entrada",
+          "zh-TW": "退場改走自己的曲線：前慢後快走掉，不再和入場共用一條",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "收藏条收起先淡完再收条，文字不再被切断半截",
+          en: "The favourites strip fades out before it folds, so the label is never cut in half",
+          ja: "お気に入りの帯は、消えてから畳みます。文字が途中で切れることはありません",
+          es: "La franja de favoritos se desvanece antes de plegarse, así la etiqueta nunca queda cortada",
+          "zh-TW": "收藏條收起先淡完再收條，文字不再被切斷半截",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "门禁第九类：退场曲线与打断接管一起查，两处反证已过",
+          en: "A ninth gate class covers exit curves and interrupted takeovers in one pass",
+          ja: "ゲートに第九類を追加：退出の曲線と途中の引き継ぎをまとめて検査します",
+          es: "Nueva novena clase de puerta: revisa curvas de salida y tomas interrumpidas de una vez",
+          "zh-TW": "門禁第九類：退場曲線與打斷接管一起查，兩處反證已過",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "节拍从 6 档增到 7 档，曲线从 3 种增到 4 种",
+          en: "Beats go from 6 steps to 7, curves from 3 kinds to 4",
+          ja: "テンポは 6 段から 7 段へ、曲線は 3 種から 4 種へ",
+          es: "Los tiempos pasan de 6 pasos a 7 y las curvas de 3 tipos a 4",
+          "zh-TW": "節拍從 6 檔增到 7 檔，曲線從 3 種增到 4 種",
+        },
+      },
+    ],
+  },
+  {
     version: "1.25.0",
     date: "2026-12-26",
     title: {

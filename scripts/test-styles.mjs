@@ -273,6 +273,7 @@ const MOTION = {
   "--dur-fast": "120ms",
   "--dur": "190ms",
   "--dur-slow": "280ms",
+  "--dur-interrupt": "90ms",
   "--dur-loop": "1.1s",
   "--dur-flash": "1.5s",
 };
@@ -281,7 +282,7 @@ for (const [tok, want] of Object.entries(MOTION)) {
   const got = themeCss.match(new RegExp(`${tok}:\\s*([\\d.]+m?s)`))?.[1];
   assert.equal(got, want, `theme.css 的 ${tok} 是 ${got}，台账值是 ${want}——改节拍请连同这张表一起改`);
 }
-for (const ease of ["--ease", "--ease-soft", "--ease-in-out"]) {
+for (const ease of ["--ease", "--ease-soft", "--ease-in-out", "--ease-exit"]) {
   assert.ok(
     new RegExp(`${ease}:\\s*cubic-bezier\\(`).test(themeCss),
     `theme.css 缺 ${ease}，曲线又会散回各条规则`,
@@ -590,36 +591,25 @@ assert.equal(
 );
 // Axis and sign, per direction. A skin may retune the distance, never the axis
 // or the side — that is what makes the motion readable as "in" / "back".
-const dirFrames = {
-  "mode-side-in": { sign: "", axis: "translateX" },
-  "mode-back-in": { sign: "-1 *", axis: "translateX" },
-};
-for (const [name, want] of Object.entries(dirFrames)) {
-  const body = launcherSkinCss.match(new RegExp(`@keyframes\\s+${name}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
-  assert.ok(body, `launcher.css 缺 @keyframes ${name}`);
-  const from = body.match(/from\s*\{([^}]*)\}/)?.[1] ?? "";
-  assert.ok(
-    from.includes(`${want.axis}(`) && from.includes("var(--slide-panel)"),
-    `@keyframes ${name} 没走 ${want.axis}(var(--slide-panel))：方向轴被换掉了`,
-  );
-  assert.ok(
-    from.includes(want.sign),
-    `@keyframes ${name} 的符号不是「${want.sign || "正"}」：进退两个方向会滑向同一边`,
-  );
-  const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
-  assert.ok(
-    props.every((p) => p === "opacity" || p === "transform"),
-    `${name} 动了合成器搬不动的属性（${[...new Set(props)].join(" / ")}）`,
-  );
-}
-for (const dir of ["in", "back"]) {
-  assert.ok(
-    new RegExp(`\\.body\\[data-dir="${dir}"\\]\\s*\\{\\s*animation:\\s*mode-${dir === "in" ? "side" : "back"}-in var\\(--dur\\) var\\(--ease\\) both`).test(
-      launcherSkinCss,
-    ),
-    `.body[data-dir="${dir}"] 没挂 mode-*-in var(--dur) var(--ease) both`,
-  );
-}
+// Since 1.26.0 the flight is script-built, so this checks the two halves of the
+// handover instead of a keyframe pair: the sign still comes from MODE_ORDER, and
+// the flight still travels on `translateX` by one `--slide-panel` (read through
+// `lengthOf`), never by a number typed at the call site.
+assert.ok(
+  /const side = dir === "in" \? 1 : -1;/.test(launcherTsx) &&
+    /arriveFlight\(el, side \* lengthOf\("--slide-panel", 8\)\)/.test(launcherTsx),
+  "Launcher.tsx 没按方向取符号 × --slide-panel 飞 `.body`：方向轴或位移出处被换掉了",
+);
+const flightBody = /export function arriveFlight\([\s\S]*?\n\}/.exec(read("../src/shared/motion.ts"))?.[0] ?? "";
+assert.ok(flightBody, "motion.ts 缺 arriveFlight()：面板切换没有接管实现");
+assert.ok(
+  /\{ opacity: 0, transform: `translateX\(\$\{offsetPx\}px\)` \}/.test(flightBody),
+  "arriveFlight 的起点不是 translateX(offsetPx)：静止出发那一半被改了",
+);
+assert.ok(
+  /duration: wasFlying \? interruptMs\(\) : layerMs\(\)/.test(flightBody),
+  "arriveFlight 没按「是否在飞」分档（interruptMs / layerMs）：打断与首次到达跑同一拍",
+);
 
 // ---- keyboard navigation moves the list on the highlight's beat ----
 // `scrollIntoView` teleports: measured in 1.10.0, the selected row's tint was
@@ -671,8 +661,8 @@ assert.ok(
   "exitRow 没量高度或没用 --dur-exit：塌陷要么不做，要么走错节拍",
 );
 assert.ok(
-  /import \{ exitRow, glideRowIntoView, still \} from "\.\.\/shared\/motion"/.test(launcherTsx),
-  "Launcher.tsx 没从 shared/motion 取 exitRow / still",
+  /import \{ arriveFlight, exitRow, glideRowIntoView, lengthOf, still \} from "\.\.\/shared\/motion"/.test(launcherTsx),
+  "Launcher.tsx 没从 shared/motion 取 exitRow / still / arriveFlight / lengthOf",
 );
 assert.ok(
   /const leaveRow = useCallback\(/.test(launcherTsx),
@@ -702,12 +692,15 @@ assert.ok(
   ),
   "launcher.css 缺 data-leaving 规则，或塌陷没走 --dur-exit",
 );
-// Exit beats use the symmetric curve. Measured 1.12.0: with `--ease-soft` a
-// 56px collapse put 76% of its travel into the first two frames, so the row
-// still read as vanishing in a jump.
+// Exit beats use the exit curve. Measured 1.12.0: with `--ease-soft` a 56px
+// collapse put 76% of its travel into the first two frames, so the row still
+// read as vanishing in a jump. 1.26.0 split the vocabulary three ways and moved
+// every leaving rule onto `--ease-exit`; a rule that drifts back onto the
+// arrival or symmetric curve changes how a dismissal reads without touching a
+// duration, which is why the token is asserted and not just "some cubic-bezier".
 assert.ok(
-  /data-leaving="true"\][\s\S]{0,420}?max-height var\(--dur-exit\) var\(--ease-in-out\)/.test(launcherCssBody),
-  "行退场又用回了 --ease-soft：前两帧就走完大半，塌陷还是像瞬切",
+  /data-leaving="true"\][\s\S]{0,420}?max-height var\(--dur-exit\) var\(--ease-exit\)/.test(launcherCssBody),
+  "行退场没用 --ease-exit：离开的曲线又和到达混在一起了",
 );
 assert.ok(
   /\.list-wrap::before\s*\{[\s\S]*?position: sticky;[\s\S]*?height: 1px;[\s\S]*?opacity: 0;[\s\S]*?transition: opacity var\(--dur-exit\) var\(--ease-in-out\)/.test(
@@ -844,10 +837,10 @@ for (const [p, label] of [
 ]) {
   const css = read(p);
   assert.ok(
-    /\.toast\[data-out="true"\]\s*\{[^}]*animation:\s*toast-out\s+var\(--dur-fast\)\s+var\(--ease-in-out\)/.test(
+    /\.toast\[data-out="true"\]\s*\{[^}]*animation:\s*toast-out\s+var\(--dur-fast\)\s+var\(--ease-exit\)/.test(
       css,
     ),
-    `${label}的 toast 退场没用 --ease-in-out：120ms 里首帧就走完大半，读作瞬间消失`,
+    `${label}的 toast 退场没用 --ease-exit：120ms 里首帧就走完大半，读作瞬间消失`,
   );
 }
 // A second message used to reuse the toast node, so `toast-in` never replayed and
@@ -1030,17 +1023,17 @@ for (const prop of ["background-color", "border-color", "color", "box-shadow", "
 console.log(
   `styles: ${IDS.length} 套风格都有外壳与启动器规则；QS 尺寸按皮肤取值；说明五语齐全；` +
     `分区令牌各 8 个值与台账一致；组头偏移与滚动区内距对齐（${padTopSeen.join(" / ")}）；` +
-    `动效 ${motionRules} 条全部走令牌（时长 6 档 / 曲线 3 种），减少动态真停循环；` +
+    `动效 ${motionRules} 条全部走令牌（时长 7 档 / 曲线 4 种，离开用 --ease-exit）；` +
     `面板与设置页共用 layer-in（仅 opacity/transform），三族控件有按压反馈；` +
     `一次性提示 4 处走 hint-in/spot-in，按键级表面零占用；` +
     `行入场只在到达时播 1 次（${entranceFrames} 个入场关键帧位移全部走 --rise-*）；` +
-    `面板切换按 MODE_ORDER 定方向（横移 ${themeCss.match(/--slide-panel:\s*(\d+)px/)?.[1]}px，首屏不滑）；` +
+    `面板切换按 MODE_ORDER 定方向（脚本飞行，横移 ${themeCss.match(/--slide-panel:\s*(\d+)px/)?.[1]}px，打断从当前位置接管）；` +
     `键盘导航与 120ms 高亮同节拍滚动（scrollIntoView 已清零）；` +
     `一次性反馈单通道三档（ok ${holdOf.ok} / warn ${holdOf.warn} / bad ${holdOf.bad}ms，各带符号）；` +
     `行退场走 --dur-exit 塌陷+淡出（剪贴板/窗口面板，churn 不参与）；` +
     `吸顶边界 1px 淡入（滚动时出现）；` +
     `设置页切页滚动恢复与入场同节拍；` +
-    `toast 退场走 --ease-in-out、替换消息只轻推 3px 不压暗（不会闪出一帧空白）；` +
+    `toast 退场走 --ease-exit、替换消息只轻推 3px 不压暗（不会闪出一帧空白）；` +
     `设置页左栏当前页 3px 走动块（绝对定位、随滚动区走、无选中不画）；` +
     `状态切换与所属动作同拍（左栏图标着色、两处焦点边框、滑块静默与数值）；` +
     `过渡只覆盖显式属性（无 transition: all，QS 目录行的淡化与底色同拍）`,

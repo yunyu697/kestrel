@@ -1148,9 +1148,9 @@ textarea.input {
 /* Rows enter and leave on the same beat the launcher's lists use. Deleting used
    to write the shorter array straight into settings, so the row below moved up a
    full row in one frame — 63 px (55 row + 8 gap) measured on the 1.21.0 build,
-   with no intermediate height. `--ease-in-out` rather than the arrival
-   `--ease-soft`: soft spends its travel early and a 70ms collapse then reads as a
-   jump, only softer. */
+   with no intermediate height. The exit curve (`--ease-exit`) rather than the
+   arrival `--ease-soft`: soft spends its travel early and a 70ms collapse then
+   reads as a jump, only softer. */
 .list-row[data-leaving="true"],
 .acc-row[data-leaving="true"] {
   overflow: hidden;
@@ -1162,11 +1162,11 @@ textarea.input {
      a leaving row that kept either would read as still being live. `padding`
      rather than `padding-block` because the warn marker shifts `padding-left`. */
   transition:
-    max-height var(--dur-exit) var(--ease-in-out),
-    opacity var(--dur-exit) var(--ease-in-out),
-    padding var(--dur-exit) var(--ease-in-out),
-    background-color var(--dur-exit) var(--ease-in-out),
-    box-shadow var(--dur-exit) var(--ease-in-out);
+    max-height var(--dur-exit) var(--ease-exit),
+    opacity var(--dur-exit) var(--ease-exit),
+    padding var(--dur-exit) var(--ease-exit),
+    background-color var(--dur-exit) var(--ease-exit),
+    box-shadow var(--dur-exit) var(--ease-exit);
 }
 /* Arrival: the row is already at its final place in the list (adds append), so
    it only has to stop being "suddenly there" — a shallow rise, no layout. */
@@ -1750,11 +1750,11 @@ textarea.input {
 /* Same dismissal rule as the launcher's toast: `data-out` first, node removed
    --dur-fast later. Leaving is shorter than arriving so a re-fired toast never
    looks like it is still closing.
-   `--ease-in-out`, not `--ease`: the arrival curve's first frame covers most of
+   `--ease-exit`, not `--ease`: the arrival curve's first frame covers most of
    the distance, so a 120 ms exit under it reads as an instant disappearance
    (measured 1.13.0 in the launcher: 1 → 0.38 → 0.14 → 0.05 → gone). */
 .toast[data-out="true"] {
-  animation: toast-out var(--dur-fast) var(--ease-in-out) both;
+  animation: toast-out var(--dur-fast) var(--ease-exit) both;
 }
 @keyframes toast-out {
   to { opacity: 0; transform: translate(-50%, 4px); }
