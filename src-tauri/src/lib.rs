@@ -284,16 +284,27 @@ pub fn run() {
                             serde_json::json!({ "count": st.index.count(), "ms": 0 }),
                         );
                         // A cache only knows what existed when it was written:
-                        // the watcher was not running for anything created
-                        // while the app was closed. A full walk of this machine
-                        // takes minutes, so it cannot run on every start —
-                        // reconcile once the snapshot is this old instead. The
-                        // window keeps using the cached index while it runs.
+                        // the watcher was not running for anything created or
+                        // deleted while the app was closed. Two different jobs
+                        // hide in that sentence and they cost differently:
                         //
-                        // The reference is the file's own mtime, because the
-                        // watcher rewrites it too: a session that ran for three
-                        // days has a current index and an old `last_built`, and
-                        // comparing against the latter would rescan for nothing.
+                        // * "what is gone" — answered by one metadata call per
+                        //   indexed directory, no `read_dir`, a few seconds;
+                        // * "what is new" — needs a re-read of every directory
+                        //   whose mtime moved, measured at 96–254 s here.
+                        //
+                        // The second was the only one on offer, gated on a
+                        // day-old snapshot, so a deletion made while the app was
+                        // closed stayed in the index for several restarts: three
+                        // probe directories did exactly that on this machine.
+                        // The sweep now runs on every start; freshness keeps its
+                        // day-old trigger.
+                        //
+                        // The reference for the age in the log line is the
+                        // file's own mtime, because the watcher rewrites it too:
+                        // a session that ran for three days has a current index
+                        // and an old `last_built`, and comparing against the
+                        // latter would report a stale cache for nothing.
                         let written = std::fs::metadata(st.paths.index())
                             .and_then(|m| m.modified())
                             .ok()
@@ -308,9 +319,9 @@ pub fn run() {
                         // nothing else would ever ask for a walk that drops
                         // them. Reconcile once, right here.
                         //
-                        // Same call as the stale-cache case below: a reconcile
-                        // both prunes what an exclusion now covers and picks up
-                        // what changed while the app was closed, without a walk.
+                        // Same call as the day-old case below: a reconcile both
+                        // prunes what an exclusion now covers and picks up what
+                        // changed while the app was closed, without a walk.
                         if st
                             .excludes_migrated
                             .load(std::sync::atomic::Ordering::Relaxed)
@@ -319,14 +330,19 @@ pub fn run() {
                                 "index: exclusions grew on this start -> reconciling once",
                             );
                             // The exclusion sweep is only worth its full pass
-                            // when the list itself grew; the age-driven pass
-                            // below answers mtimes alone.
+                            // when the list itself grew; the day-old case below
+                            // answers mtimes alone.
                             commands::index::spawn_reconcile(h.clone(), st.clone(), true);
                         } else if age > 24 * 3600 {
                             debug_log::qs_log(&format!(
                                 "index: cache is {age}s old, reconciling in the background"
                             ));
                             commands::index::spawn_reconcile(h.clone(), st.clone(), false);
+                        } else {
+                            debug_log::qs_log(&format!(
+                                "index: sweeping ghosts (snapshot {age}s old)"
+                            ));
+                            commands::index::spawn_sweep(h.clone(), st.clone());
                         }
                     }
                 });

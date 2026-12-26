@@ -1039,6 +1039,16 @@ pub struct Index {
     /// query the whole time. Replacing and first-building are opposite promises,
     /// so they cannot share one word.
     pub rebuilding: AtomicBool,
+    /// A sweep is running: every known directory is being asked "are you still
+    /// there", and whatever is gone is dropped.
+    ///
+    /// It takes `scanning` for mutual exclusion, because a sweep that dropped a
+    /// directory while a walk was re-reading it would be two writers on one
+    /// subtree. It must not *read* as scanning though: the index it walks is
+    /// whole and answers every query, and on this machine the pass costs 15 s
+    /// at every start, so reporting it would put "核对中" in the footer of a
+    /// launcher that was just opened.
+    pub sweeping: AtomicBool,
     pub cancel: AtomicBool,
     pub scanned: AtomicUsize,
     pub current: RwLock<String>,
@@ -1077,6 +1087,7 @@ impl Index {
             scanning: AtomicBool::new(false),
             partial: AtomicBool::new(false),
             rebuilding: AtomicBool::new(false),
+            sweeping: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             scanned: AtomicUsize::new(0),
             current: RwLock::new(String::new()),
@@ -2556,6 +2567,100 @@ mod tests {
         drop(store);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the name text itself costs, and what two encodings could save.
+    ///
+    /// The 1.36.0 batch moved the parent directory out of the row and put the
+    /// names in one arena; the bytes of the names were left alone, and they are
+    /// now the largest block left in the structure bill. This prints the two
+    /// ceilings before anyone touches the store: front-coding needs the names
+    /// of one directory adjacent (which the arena does not promise, so it would
+    /// also cost a rebuild) and a dictionary needs the names to repeat.
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_the_name_text_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(load(&index, Path::new(&path)).is_some(), "load failed");
+        let store = index.store.read();
+
+        let mut by_dir: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut distinct: HashMap<&str, usize> = HashMap::new();
+        let (mut name_bytes, mut lower_bytes, mut ext_bytes, mut py_bytes) = (0usize, 0, 0, 0);
+        for v in store.iter() {
+            let name = v.name();
+            name_bytes += name.len();
+            lower_bytes += v.lower_raw().map_or(0, str::len);
+            ext_bytes += v.ext().len();
+            py_bytes += v.py().len() + v.pyf().len();
+            *distinct.entry(name).or_default() += 1;
+            by_dir.entry(v.dir()).or_default().push(name);
+        }
+
+        let entries = store.len();
+        let (mut lcp_total, mut lcp_zero) = (0usize, 0usize);
+        for names in by_dir.values_mut() {
+            names.sort_unstable();
+            let mut prev = "";
+            for n in names.iter() {
+                let lcp = prev
+                    .bytes()
+                    .zip(n.bytes())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                if lcp == 0 {
+                    lcp_zero += 1;
+                }
+                lcp_total += lcp;
+                prev = n;
+            }
+        }
+
+        // Front-coded: one length byte per name plus the bytes past the shared
+        // prefix. The one byte is the honest cost — a varint would be smaller
+        // and a fixed `u16` larger, and the difference does not decide anything.
+        let front_coded = name_bytes - lcp_total + entries;
+        let dict_bytes: usize = distinct.keys().map(|n| n.len()).sum();
+        // A dictionary needs a 4 B id per entry; anything narrower cannot name
+        // the distinct count this machine has.
+        let dict_coded = dict_bytes + entries * 4;
+        let mb = |b: usize| b as f64 / (1024.0 * 1024.0);
+
+        println!(
+            "names: {} entries, {} dirs, {} B ({:.1} MB, {:.1} B/entry)",
+            entries,
+            by_dir.len(),
+            name_bytes,
+            mb(name_bytes),
+            name_bytes as f64 / entries as f64
+        );
+        println!(
+            "tail fields: lower {:.1} MB, ext {:.1} MB, pinyin {:.1} MB",
+            mb(lower_bytes),
+            mb(ext_bytes),
+            mb(py_bytes)
+        );
+        println!(
+            "front-coding: shared prefix {:.1} MB ({} B/entry, {} entries share nothing, {:.0}%), \
+             projected {:.1} MB -> saves {:.1} MB",
+            mb(lcp_total),
+            lcp_total / entries,
+            lcp_zero,
+            lcp_zero as f64 * 100.0 / entries as f64,
+            mb(front_coded),
+            mb(name_bytes.saturating_sub(front_coded))
+        );
+        println!(
+            "dictionary: {} distinct names, {:.1} MB of text, projected {:.1} MB -> saves {:.1} MB",
+            distinct.len(),
+            mb(dict_bytes),
+            mb(dict_coded),
+            mb(name_bytes.saturating_sub(dict_coded))
+        );
     }
 
     /// The real index, through the file twice.

@@ -197,6 +197,54 @@ pub fn reconcile(
     stats
 }
 
+/// Drop what is gone, and nothing else.
+///
+/// The pass above also re-reads every directory whose mtime moved — on this
+/// machine that is ~3,400 `read_dir` calls on top of 58,000 probes and takes
+/// 96 to 254 seconds, which is a fine price once a day and not a fine price on
+/// every start. This is the half of it that answers "the index still lists
+/// paths that no longer exist": one metadata call per indexed directory, no
+/// `read_dir` at all, so it can run at every launch without the user feeling
+/// it. Freshness keeps its old trigger; only ghosts get the new one.
+pub fn sweep_gone(index: &Index, roots: &[String]) -> Stats {
+    let started = std::time::Instant::now();
+    let mut stats = Stats::default();
+    let root_keys: Vec<String> = roots.iter().map(|r| r.to_lowercase()).collect();
+    let mut offline: HashMap<String, bool> = HashMap::new();
+
+    // Parents before children, same as the full pass: a directory that is gone
+    // takes its subtree with it, and the children then cost nothing.
+    let mut dirs = snapshot(index);
+    dirs.sort_by_key(|(path, _, _)| path.len());
+
+    let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(dirs.len());
+    for (dir, lower, mtime) in dirs {
+        if index.cancel.load(Ordering::Relaxed) {
+            stats.ms = started.elapsed().as_millis();
+            return stats;
+        }
+        if !index.knows(&dir) || lower.is_empty() {
+            continue;
+        }
+        if offline_of(&lower, &root_keys, &mut offline) {
+            stats.offline += 1;
+            continue;
+        }
+        pending.push((dir, lower, mtime));
+    }
+
+    let probes = probe_mtimes(&pending);
+    stats.checked = pending.len();
+    for ((dir, _, _), probe) in pending.into_iter().zip(probes) {
+        if let Probe::Gone = probe {
+            index.remove_path(&dir);
+            stats.gone += 1;
+        }
+    }
+    stats.ms = started.elapsed().as_millis();
+    stats
+}
+
 /// Metadata probes in flight at once. Each one is a seek on a spinning disk;
 /// a few is enough to keep the queue busy without turning a background pass
 /// into a storm of its own.
@@ -521,6 +569,71 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// A whole subtree that went away while the app was not watching.
+    ///
+    /// This is the shape that produced the ghost rows found on the real
+    /// machine: directories deleted in an earlier session stayed in the index
+    /// because the pass only ran when the snapshot was a day old. Whatever the
+    /// pass leaves behind here becomes a search row pointing at nothing.
+    #[test]
+    fn a_subtree_deleted_while_closed_leaves_no_ghosts() {
+        let root = temp_root("gone-tree");
+        let sub = root.join("sub");
+        fs::create_dir_all(sub.join("deeper")).unwrap();
+        fs::write(sub.join("deeper").join("deep.txt"), b"x").unwrap();
+        fs::write(sub.join("x.txt"), b"x").unwrap();
+        fs::write(root.join("keep.txt"), b"k").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::remove_dir_all(&sub).unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = reconcile(&index, &roots, &[], false, false);
+        for gone in ["sub", "sub\\deeper", "sub\\deeper\\deep.txt", "sub\\x.txt"] {
+            assert!(
+                !index.knows(&format!("{}\\{gone}", root.display())),
+                "a deleted subtree left {gone} behind: {stats:?}"
+            );
+        }
+        assert!(index.knows(&format!("{}\\keep.txt", root.display())));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The sweep answers only "is this still there".
+    ///
+    /// A deletion has to go, a new file must not be picked up (freshness has
+    /// its own trigger, and doing it here is what made a full pass cost
+    /// minutes), and an untouched tree must not be re-read.
+    #[test]
+    fn the_sweep_drops_ghosts_and_changes_nothing_else() {
+        let root = temp_root("sweep");
+        let sub = root.join("gone");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("deep.txt"), b"x").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::remove_dir_all(&sub).unwrap();
+        fs::write(root.join("new.txt"), b"n").unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let stats = sweep_gone(&index, &roots);
+
+        assert!(stats.gone >= 1, "{stats:?}");
+        assert!(!index.knows(&format!("{}\\gone", root.display())), "{stats:?}");
+        assert!(
+            !index.knows(&format!("{}\\gone\\deep.txt", root.display())),
+            "the sweep left a ghost: {stats:?}"
+        );
+        assert_eq!(stats.added, 0, "the sweep must not add: {stats:?}");
+        assert!(
+            !index.knows(&format!("{}\\new.txt", root.display())),
+            "freshness belongs to the full pass, not the sweep"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_subdirectory_created_with_files_is_indexed_one_level_down() {
         let root = temp_root("deep");
@@ -572,6 +685,69 @@ mod tests {
         assert!(!index.knows(&format!("{}\\drop\\b.txt", root.display())));
         assert!(index.knows(&format!("{}\\keep\\a.txt", root.display())));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// What the sweep costs on a real index, and whether it was right.
+    ///
+    /// The sweep asks the file system about every directory the index knows, so
+    /// its price is a per-directory seek and has to be read rather than
+    /// assumed. The same pass answers the other question too: after it ran, are
+    /// the directories that are still on disk still in the index? A removal
+    /// that the disk does not justify is silent data loss.
+    ///
+    ///   KESTREL_INDEX=%APPDATA%\com.kestrel.launcher\index.bin \
+    ///   KESTREL_CHECK="C:\Users\...\Documents" \
+    ///   cargo test --lib reports_what_the_sweep_costs -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_the_sweep_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(
+            crate::index::load(&index, std::path::Path::new(&path)).is_some(),
+            "load failed"
+        );
+        let dirs = snapshot(&index);
+        println!("dirs known: {}", dirs.len());
+
+        let stats = sweep_gone(&index, &["C:\\".into(), "D:\\".into()]);
+        let per = stats.ms as f64 / stats.checked.max(1) as f64;
+        println!(
+            "sweep checked={} gone={} offline={} took={}ms ({:.2} ms/dir)",
+            stats.checked, stats.gone, stats.offline, stats.ms, per
+        );
+
+        // The check that matters: every directory the disk still has, at two
+        // levels under KESTREL_CHECK, has to still be in the index.
+        if let Ok(check) = std::env::var("KESTREL_CHECK") {
+            let mut live = 0usize;
+            let mut lost: Vec<String> = Vec::new();
+            let mut stack = vec![(std::path::PathBuf::from(&check), 0usize)];
+            while let Some((d, depth)) = stack.pop() {
+                live += 1;
+                let s = d.to_string_lossy().to_string();
+                if !index.knows(&s) {
+                    lost.push(s.clone());
+                }
+                if depth >= 2 {
+                    continue;
+                }
+                if let Ok(it) = fs::read_dir(&d) {
+                    for item in it.flatten() {
+                        if item.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                            stack.push((item.path(), depth + 1));
+                        }
+                    }
+                }
+            }
+            println!("live dirs under {check}: {live}, missing from index: {}", lost.len());
+            for l in lost.iter().take(10) {
+                println!("  lost: {l}");
+            }
+        }
     }
 
     #[test]

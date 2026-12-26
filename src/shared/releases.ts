@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.37.0",
+    date: "2026-12-27",
+    title: {
+      zh: "删掉的东西，索引里也不留",
+      en: "Gone on disk means gone from the index",
+      ja: "消したものは索引からも消える",
+      es: "Lo que ya no existe tampoco está en el índice",
+      "zh-TW": "刪掉的東西，索引裡也不留",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "关闭期间删掉的目录不再留在索引里，搜索结果不再指向空位置",
+          en: "Folders deleted while the app was closed no longer stay in the index, so a result cannot point at a path that is gone",
+          ja: "アプリ終了中に削除したフォルダーが索引に残らなくなり、存在しない場所を指す検索結果が出なくなります",
+          es: "Las carpetas borradas con la aplicación cerrada ya no se quedan en el índice, así que ningún resultado apunta a una ruta inexistente",
+          "zh-TW": "關閉期間刪掉的目錄不再留在索引裡，搜尋結果不再指向空位置",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每次启动后台核对一遍：目录还在不在，不在就整棵去掉，不挡首屏",
+          en: "Every start checks in the background whether each folder is still there, and drops the ones that are gone, off the first-paint path",
+          ja: "起動のたびにバックグラウンドで各フォルダーが残っているかを確かめ、消えたものは一式まとめて外します。初期表示は妨げません",
+          es: "Cada arranque comprueba en segundo plano si cada carpeta sigue existiendo y quita las que ya no están, sin retrasar la primera pantalla",
+          "zh-TW": "每次啟動在背景核對一遍：目錄還在不在，不在就整棵去掉，不擋首屏",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "名字正文压缩已量到上限：最多省 4.9 MB，不到门槛，不做",
+          en: "Compressing the name text was measured to its ceiling: 4.9 MB at best, below the bar, so it is not done",
+          ja: "名前本文の圧縮は上限まで測定済み。最大 4.9 MB で基準に届かないため行いません",
+          es: "La compresión del texto de los nombres se midió hasta su techo: 4,9 MB como máximo, por debajo del umbral, así que no se hace",
+          "zh-TW": "名字正文壓縮已量到上限：最多省 4.9 MB，不到門檻，不做",
+        },
+      },
+    ],
+  },
+  {
     version: "1.36.0",
     date: "2026-12-26",
     title: {

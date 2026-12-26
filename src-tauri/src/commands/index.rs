@@ -23,7 +23,11 @@ static LAST_REBUILD_DONE: AtomicU64 = AtomicU64::new(0);
 const OVERFLOW_COOLDOWN_MS: u64 = 30 * 60 * 1000;
 
 pub fn status_of(state: &Arc<AppState>) -> IndexStatus {
-    let scanning = state.index.scanning.load(Ordering::Relaxed);
+    // A sweep is not a scan to report: the index is whole, every query answers,
+    // and the pass only drops what the disks no longer have. It still holds
+    // `scanning` so a rebuild cannot run under it.
+    let sweeping = state.index.sweeping.load(Ordering::Relaxed);
+    let scanning = state.index.scanning.load(Ordering::Relaxed) && !sweeping;
     let partial = state.index.partial.load(Ordering::Relaxed);
     let rebuilding = state.index.rebuilding.load(Ordering::Relaxed);
     IndexStatus {
@@ -162,7 +166,12 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
             if let Ok(mut slot) = LAST_RECONCILE.lock() {
                 *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
             }
-            if !state.index.cancel.load(Ordering::Relaxed) {
+            // Compressing and rewriting ~20 MB is the only heavy thing a pass
+            // does. It now runs on every start rather than once a day, so the
+            // "nothing changed" case has to stay free: a quiet pass (nothing
+            // added, removed, gone or pruned) leaves the file alone, and the
+            // watcher's own debounced save covers everything else.
+            if !state.index.cancel.load(Ordering::Relaxed) && !stats.quiet() {
                 if let Err(e) = idx::save(&state.index, &state.paths.index()) {
                     crate::debug_log::qs_log(&format!(
                         "index: saving {} entries after reconcile failed: {e}",
@@ -175,6 +184,75 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
             if let Some(w) = state.watcher.lock().as_ref() {
                 w.paused.store(false, Ordering::Relaxed);
             }
+            let _ = app.emit(
+                "index://done",
+                serde_json::json!({
+                    "count": state.index.count(),
+                    "ms": started.elapsed().as_millis() as u64,
+                    "reconciled": true,
+                }),
+            );
+        })
+        .ok();
+}
+
+/// Drop the index entries whose directories are gone, on every start.
+///
+/// The full pass below also re-reads every directory whose mtime moved, which
+/// measures 96–254 s on this machine: right once a day, wrong on every launch.
+/// The ghosts this exists for (folders deleted while the app was closed) are
+/// answered by the metadata probes alone — no `read_dir` at all — so the pass
+/// only asks each known directory "are you still there". Measured here on
+/// 69,110 directories: 14,968 ms, 0.22 ms per directory.
+///
+/// The probe threads run at **normal** priority on purpose. Dropping them to
+/// `THREAD_PRIORITY_LOWEST` looked like the polite thing to do and cost the
+/// pass its whole budget: the same 15 s run had still not finished 100 s in,
+/// because a lowest-priority thread gets the lowest I/O priority as well and
+/// on a spinning disk it simply never gets the head. Being cheap is the way to
+/// stay out of the user's way; being last in line is not.
+pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
+    if state.index.scanning.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    state.index.sweeping.store(true, Ordering::SeqCst);
+    state.index.cancel.store(false, Ordering::Relaxed);
+    std::thread::Builder::new()
+        .name("kestrel-sweep".into())
+        .spawn(move || {
+            let settings = state.settings.read().clone();
+            let started = std::time::Instant::now();
+            let stats = idx::reconcile::sweep_gone(&state.index, &settings.indexed_drives);
+            crate::debug_log::qs_log(&format!(
+                "index: sweep checked={} gone={} offline={} took {}ms",
+                stats.checked, stats.gone, stats.offline, stats.ms
+            ));
+            if let Ok(mut slot) = LAST_RECONCILE.lock() {
+                *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
+            }
+            // Only a pass that dropped something has anything to write.
+            if stats.gone > 0 && !state.index.cancel.load(Ordering::Relaxed) {
+                // The file's own timestamp is what the next start reads as the
+                // cache's age, and that age decides when fresh files get picked
+                // up. A sweep learns about deletions only, so it must not be
+                // able to push the day-old pass back by a day every time the
+                // user deletes a folder between sessions.
+                let written = std::fs::metadata(state.paths.index())
+                    .and_then(|m| m.modified())
+                    .ok();
+                if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+                    crate::debug_log::qs_log(&format!("index: saving after sweep failed: {e}"));
+                } else if let Some(t) = written {
+                    if let Ok(f) = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(state.paths.index())
+                    {
+                        let _ = f.set_times(std::fs::FileTimes::new().set_modified(t));
+                    }
+                }
+            }
+            state.index.sweeping.store(false, Ordering::SeqCst);
+            state.index.scanning.store(false, Ordering::SeqCst);
             let _ = app.emit(
                 "index://done",
                 serde_json::json!({
@@ -431,4 +509,38 @@ pub fn load_persisted(state: &Arc<AppState>) -> Option<u32> {
 pub fn clear_index(state: State<'_, Arc<AppState>>) {
     state.index.clear();
     let _ = std::fs::remove_file(state.paths.index());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> Arc<AppState> {
+        AppState::new(std::env::temp_dir().join(format!(
+            "kestrel-status-{tag}-{}",
+            std::process::id()
+        )))
+    }
+
+    /// A sweep is not a scan the user is meant to see.
+    ///
+    /// The index it walks is whole and answers every query, and the pass runs
+    /// for 15 s on every start here. Reported as a scan it would put "核对中" in
+    /// the footer of a launcher that was just opened — a caveat about an index
+    /// that is not missing anything.
+    #[test]
+    fn a_sweep_does_not_read_as_scanning() {
+        let st = scratch("sweep");
+        st.index.ready.store(true, Ordering::Relaxed);
+        assert_eq!(status_of(&st).state, "ready");
+
+        // Mutual exclusion only: no rebuild may run under a sweep.
+        st.index.scanning.store(true, Ordering::SeqCst);
+        st.index.sweeping.store(true, Ordering::SeqCst);
+        assert_eq!(status_of(&st).state, "ready", "a sweep is not a scan");
+
+        // The same flag on its own is the reconcile the footer already knows.
+        st.index.sweeping.store(false, Ordering::SeqCst);
+        assert_eq!(status_of(&st).state, "verifying");
+    }
 }
