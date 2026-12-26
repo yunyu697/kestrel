@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.39.0",
+    date: "2026-12-27",
+    title: {
+      zh: "慢盘上的核对不再干等",
+      en: "The check stops idling on a slow disk",
+      ja: "遅いディスクで照合が待ち続けない",
+      es: "La comprobación deja de esperar en un disco lento",
+      "zh-TW": "慢盤上的核對不再乾等",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "片间等待按上一片实际走了多少自适应：慢区 5 s、中速 8 s、快区仍 15 s",
+          en: "The wait between slices now follows what the last one cleared: 5 s in slow areas, 8 s in middling ones, still 15 s when fast",
+          ja: "分割の間隔を直前の進み具合に合わせる：遅い領域は 5 秒、中くらいは 8 秒、速い所は従来どおり 15 秒",
+          es: "La espera entre tramos sigue lo que avanzó el anterior: 5 s en zonas lentas, 8 s en intermedias y 15 s si va rápido",
+          "zh-TW": "片間等待按上一片實際走了多少自適應：慢區 5 s、中速 8 s、快區仍 15 s",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每次启动仍只付一片的 1.5 s：占空比不超过四分之一，启动耗时不变",
+          en: "A start still pays only one 1.5 s slice; the duty cycle stays under a quarter and startup time is unchanged",
+          ja: "起動時に払うのは従来どおり 1 分割の 1.5 秒だけ。稼働率は 4 分の 1 未満で、起動時間は変わりません",
+          es: "Cada arranque sigue pagando solo un tramo de 1,5 s; el ciclo de trabajo queda por debajo de un cuarto y el arranque no cambia",
+          "zh-TW": "每次啟動仍只付一片的 1.5 s：佔空比不超過四分之一，啟動耗時不變",
+        },
+      },
+    ],
+  },
+  {
     version: "1.38.0",
     date: "2026-12-27",
     title: {

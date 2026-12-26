@@ -286,11 +286,12 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
                     idx::reconcile::SWEEP_MIN_PROGRESS,
                 );
                 crate::debug_log::qs_log(&format!(
-                    "index: sweep checked={} gone={} offline={} took {}ms cursor={}",
+                    "index: sweep checked={} gone={} offline={} took {}ms pause={}s cursor={}",
                     stats.checked,
                     stats.gone,
                     stats.offline,
                     stats.ms,
+                    sweep_pause(stats.checked).as_secs(),
                     next.as_deref().unwrap_or("cycle-done")
                 ));
                 // Written even when nothing was found: reaching the end is what
@@ -309,7 +310,7 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
                 match next {
                     Some(n) => {
                         after = Some(n);
-                        std::thread::sleep(SWEEP_PAUSE);
+                        std::thread::sleep(sweep_pause(stats.checked));
                     }
                     None => {
                         let _ = app.emit(
@@ -334,6 +335,27 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
 /// sees one short slice at a time; short enough that a cycle closes inside one
 /// session rather than across a week of launches.
 const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How long to wait before the next slice, given how much the last one cleared.
+///
+/// A flat 15 s fits the fast half of this machine — C: answers ~9,700
+/// directories inside one budget — and misses the slow half: the cloud
+/// placeholder and recycle-bin regions of D: return 192–608 directories in the
+/// same 1,500 ms, so a ~30-slice cycle spent 7.5 minutes of which nearly all was
+/// waiting. The pause follows the *measured* rate rather than an assumed one: a
+/// slice that could not clear 512 directories is stuck in a slow region and
+/// waits 5 s, one under 2,048 waits 8 s, anything faster keeps the 15 s. Even at
+/// the shortest pause the duty cycle stays at 1.5 s of work per 6.5 s (23 %),
+/// which is what keeps this a background pass instead of a second index build.
+fn sweep_pause(checked: usize) -> std::time::Duration {
+    if checked < 512 {
+        std::time::Duration::from_secs(5)
+    } else if checked < 2048 {
+        std::time::Duration::from_secs(8)
+    } else {
+        SWEEP_PAUSE
+    }
+}
 
 fn read_sweep_cursor(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path)
@@ -659,5 +681,29 @@ mod tests {
         // The same flag on its own is the reconcile the footer already knows.
         st.index.sweeping.store(false, Ordering::SeqCst);
         assert_eq!(status_of(&st).state, "verifying");
+    }
+
+    /// The wait after a slice follows what the slice actually got through.
+    ///
+    /// The numbers are the ones this machine produced: C: clears 9,700+
+    /// directories in a budget while the slow regions of D: return 192–608. A
+    /// flat pause would have the slow half — the half that needs the most
+    /// slices — waiting longest between them, which is how a cold cycle reached
+    /// 7.5 minutes.
+    #[test]
+    fn a_slow_slice_waits_less_than_a_fast_one() {
+        let slow = sweep_pause(192);
+        let middling = sweep_pause(608);
+        let fast = sweep_pause(9_792);
+        assert!(slow < middling, "慢区不该比中速区等得久");
+        assert!(middling < fast, "中速区不该比快区等得久");
+        assert_eq!(fast, SWEEP_PAUSE, "快区维持原来的 15 s");
+        // 每片 1,500 ms；最短暂停下「工作 + 等待」要不短于工作的四倍，
+        // 也就是占空比 ≤25%，清扫才不会变成一件前台的事。
+        let budget = 1_500u128;
+        assert!(
+            budget + slow.as_millis() >= budget * 4,
+            "最短暂停太短：占空比会超过 25%"
+        );
     }
 }

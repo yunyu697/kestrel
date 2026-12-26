@@ -2187,4 +2187,137 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// What a running sweep slice costs a query that lands inside it.
+    ///
+    /// Ignored by default — it reads this machine's live index:
+    /// `cargo test --release --lib bench_sweep_vs_search -- --ignored --nocapture`
+    ///
+    /// A slice probes with six threads at normal priority for 1,500 ms, and the
+    /// user may well be opening the window and typing inside that window. The
+    /// rounds below take their own read guard each time, exactly as a real query
+    /// does, and hold nothing between rounds — so the only thing the second leg
+    /// adds is a slice actually running.
+    #[test]
+    #[ignore]
+    fn bench_sweep_vs_search() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+
+        let file = std::env::var("KESTREL_INDEX").unwrap_or_else(|_| {
+            let appdata = std::env::var("APPDATA").expect("APPDATA");
+            format!("{appdata}\\com.kestrel.launcher\\index.bin")
+        });
+        let index = crate::index::Index::new();
+        if crate::index::load(&index, Path::new(&file)).is_none() {
+            eprintln!("no index at {file}");
+            return;
+        }
+
+        let dirs = crate::index::reconcile::prepare(&index);
+        eprintln!("entries = {} dirs = {}", index.count(), dirs.len());
+        let q = parse("chr");
+
+        let round = || {
+            let t = Instant::now();
+            {
+                let store = index.store.read();
+                let usage = HashMap::new();
+                let scorer = Scorer {
+                    query: &q,
+                    usage: &usage,
+                    match_path: true,
+                    pinyin: true,
+                    fuzzy: true,
+                    wildcard: false,
+                };
+                let _ = search_entries_in(&store, &scorer, 60, None);
+            }
+            t.elapsed().as_micros()
+        };
+
+        for _ in 0..5 {
+            round();
+        }
+        let base: Vec<u128> = (0..30).map(|_| round()).collect();
+
+        let done = AtomicBool::new(false);
+        let mut conc: Vec<u128> = Vec::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut after: Option<String> = None;
+                for _ in 0..3 {
+                    let (stats, next) = crate::index::reconcile::sweep_dirs(
+                        &index,
+                        &dirs,
+                        &[],
+                        after.as_deref(),
+                        crate::index::reconcile::SWEEP_BUDGET_MS,
+                        crate::index::reconcile::SWEEP_MIN_PROGRESS,
+                    );
+                    eprintln!(
+                        "slice checked={} gone={} offline={} took={}ms",
+                        stats.checked, stats.gone, stats.offline, stats.ms
+                    );
+                    after = next;
+                }
+                done.store(true, Ordering::Relaxed);
+            });
+            while !done.load(Ordering::Relaxed) {
+                conc.push(round());
+            }
+        });
+
+        fn pct(v: &[u128], p: f64) -> u128 {
+            let mut s = v.to_vec();
+            s.sort_unstable();
+            let i = (((s.len() as f64) - 1.0) * p).round() as usize;
+            s[i]
+        }
+        let line = |name: &str, v: &[u128]| {
+            eprintln!(
+                "{:<10} n={:<4} p50={:>8.1}ms p95={:>8.1}ms max={:>8.1}ms",
+                name,
+                v.len(),
+                pct(v, 0.50) as f64 / 1000.0,
+                pct(v, 0.95) as f64 / 1000.0,
+                *v.iter().max().unwrap() as f64 / 1000.0
+            );
+        };
+        line("idle", &base);
+        line("slice", &conc);
+        let delta = pct(&conc, 0.95) as f64 / pct(&base, 0.95).max(1) as f64 - 1.0;
+        eprintln!("p95 delta = {:+.1}%", delta * 100.0);
+
+        // Is the cost the index lock or just the CPU and the disk queue? The
+        // same probes are repeated here with one thread and with six, without
+        // going through `sweep_dirs` at all — no lock is touched on that path,
+        // so a leg that still slows the query is contention for cores and I/O,
+        // not for the store.
+        let raw = |threads: usize| -> Vec<u128> {
+            let mut out = Vec::new();
+            std::thread::scope(|scope| {
+                for t in 0..threads {
+                    let list = &dirs;
+                    scope.spawn(move || {
+                        let deadline = Instant::now() + std::time::Duration::from_millis(1500);
+                        let mut i = t;
+                        while i < list.len() && Instant::now() < deadline {
+                            let _ = std::fs::symlink_metadata(Path::new(&list[i].0));
+                            i += threads;
+                        }
+                    });
+                }
+                let deadline = Instant::now() + std::time::Duration::from_millis(1500);
+                while Instant::now() < deadline {
+                    out.push(round());
+                }
+            });
+            out
+        };
+        for threads in [1usize, 6] {
+            let v = raw(threads);
+            line(&format!("probe x{threads}"), &v);
+        }
+    }
 }

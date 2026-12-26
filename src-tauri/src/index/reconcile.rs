@@ -982,6 +982,35 @@ mod tests {
         );
     }
 
+    /// Does the persisted index still list these paths?
+    ///
+    /// The file is a compressed snapshot (magic `KST8`), so no amount of
+    /// grepping its bytes answers this — an earlier attempt read "not in the
+    /// file" off a file that holds no plain text at all. This hook asks the
+    /// loader instead:
+    ///
+    ///   KESTREL_INDEX=…\index.bin KESTREL_PROBE='C:\a;C:\a\b' \
+    ///   cargo test --lib reports_whether_the_index_still_knows_a_path -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs KESTREL_INDEX and KESTREL_PROBE"]
+    fn reports_whether_the_index_still_knows_a_path() {
+        let (Ok(path), Ok(probe)) = (
+            std::env::var("KESTREL_INDEX"),
+            std::env::var("KESTREL_PROBE"),
+        ) else {
+            return;
+        };
+        let index = Index::new();
+        assert!(
+            crate::index::load(&index, std::path::Path::new(&path)).is_some(),
+            "load failed"
+        );
+        println!("entries = {}", index.count());
+        for p in probe.split(';').filter(|s| !s.is_empty()) {
+            println!("knows {p} = {}", index.knows(p));
+        }
+    }
+
     #[test]
     fn an_untouched_tree_is_not_re_read() {
         let root = temp_root("calm");
