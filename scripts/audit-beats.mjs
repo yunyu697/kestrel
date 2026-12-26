@@ -17,6 +17,10 @@
 // 问不到「有没有动画」—— `{open && <div>}` 在 CSS 里没有可查的过渡，任何一条
 // 判据都射不到它，所以设置页两处折叠一直瞬开瞬收。
 //
+// 第十类（1.27.0）：交接。前九类问的是「这一拍对不对」，问不到「两拍之间那一格是不是
+// 空的」—— 旧页在同一个 commit 里消失、新页从 opacity 0 起步，中间的空白不是任何一条
+// 动画的属性；提示换字时药丸的宽度、入场没走完就退场时从静止态重开，同理。
+//
 // 用法：node scripts/audit-beats.mjs [--json]
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -383,11 +387,115 @@ if (!flight) {
   }
 }
 
+// --- 10. 两拍之间那一格不是空的 -------------------------------------------
+// 第九类管「一拍之内」，这一类管「两拍之间」。三处实测都在 1.26.0：
+//   切页空白 —— `.sb-pane` 以页 id 为 key，旧页在同一个 commit 里消失，新页从
+//     `layer-in` 的 opacity 0 起步：旧页 60 ms 就没了，新页到 72 ms 还是 0。
+//     交接要有一张旧页的影子（clone，不重渲染 —— 重渲染会把页面的副作用跑两遍）。
+//   提示换字 —— 文案一次 commit 换掉，药丸的盒子也一次换掉：86 px → 122 px，
+//     两边各弹 18 px，而 `toast-renew` 的 3 px 推背还在说「同一颗药丸」。
+//   退场重开 —— `fade-out` 只写终态，CSS 从元素 base（opacity 1）起步：入场没走完
+//     就关，实测 0.764 → 1.000 回到满不透明再退，等于闪一下。
+const ghost = /export function ghostPane\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
+if (!ghost) {
+  fail('hand-over', 'src/shared/motion.ts', '缺 ghostPane()：切页没有旧页的影子');
+} else {
+  if (!/cloneNode\(true\)/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '旧页影子不是 clone：要么没交接，要么把页面副作用跑了两遍');
+  }
+  if (!/"pane-ghost"/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '旧页影子没有 pane-ghost 这个类名：量具认不出它，取证只能靠猜');
+  }
+  if (!/removeAttribute\("id"\)/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没摘 id：文档里会出现重复 id');
+  }
+  if (!/Math\.min\(box\.right, clip\.right\)/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没裁到滚动容器：比工作区高的页会画到标题栏上');
+  }
+  if (!/exitMs\(\)/.test(ghost) || !/--ease-exit/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没走 --dur-exit / --ease-exit：退场族不一致');
+  }
+  if (!/still\(\)/.test(ghost)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没尊重动效开关：关掉动效还会留一张图');
+  }
+}
+if (!/showPage\(it\.id\)/.test(settings)) {
+  fail('hand-over', 'src/settings/Settings.tsx', '导航没有走 showPage()：切页还是直接 setActive');
+}
+if (!/const showPage = useCallback\([\s\S]{0,400}?ghostPane\(contentRef\.current\)/.test(settings)) {
+  fail('hand-over', 'src/settings/Settings.tsx', 'showPage() 没调 ghostPane()：切页仍会空一格');
+}
+if (!/flushSync\(\(\) => setActive\(id\)\)/.test(settings)) {
+  fail('hand-over', 'src/settings/Settings.tsx', '全页走查不再直写 setActive：十四页会被影子逐页闪出来');
+}
+
+const widthFlight = /export function widthFlight\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
+if (!widthFlight) {
+  fail('hand-over', 'src/shared/motion.ts', '缺 widthFlight()：提示换字时宽度还是一帧跳');
+} else {
+  if (!/\$\{from\}px/.test(widthFlight) || !/\$\{to\}px/.test(widthFlight)) {
+    fail('hand-over', 'src/shared/motion.ts', 'widthFlight 没在旧宽和新宽之间插值');
+  }
+  if (!/beatMs\(\)/.test(widthFlight)) {
+    fail('hand-over', 'src/shared/motion.ts', 'widthFlight 没走 --dur-fast：和 3 px 推背不同拍');
+  }
+  if (!/textOverflow = "clip"/.test(widthFlight)) {
+    fail('hand-over', 'src/shared/motion.ts', 'widthFlight 没把省略号让开：撑开过程中会闪一个「…」');
+  }
+}
+for (const [file, text] of [
+  ['src/launcher/Launcher.tsx', launcherTsx],
+  ['src/settings/Settings.tsx', settings],
+]) {
+  if (!/widthFlight\(pillRef\.current, pillFrom\.current\)/.test(text)) {
+    fail('hand-over', file, '替换提示时没调 widthFlight()：宽度一帧跳变');
+  }
+  if (!/pillFrom\.current = replacing \?/.test(text)) {
+    fail('hand-over', file, '没在换字前量旧宽：量到的是新宽，插值等于没做');
+  }
+  if (!/<div className="toast"[^>]*ref=\{pillRef\}/.test(text)) {
+    fail('hand-over', file, '`.toast` 没挂 pillRef：量不到自己的盒子');
+  }
+}
+
+const leaveFrom = /export function exitFromHere\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
+if (!leaveFrom) {
+  fail('hand-over', 'src/shared/motion.ts', '缺 exitFromHere()：入场没走完就退场会先跳回满不透明');
+} else {
+  const readAt = leaveFrom.indexOf('getComputedStyle(el).opacity');
+  const flyAt = leaveFrom.indexOf('el.animate');
+  if (readAt < 0 || flyAt < 0 || readAt > flyAt) {
+    fail('hand-over', 'src/shared/motion.ts', 'exitFromHere 没先读当前不透明度再起飞');
+  }
+  if (!/playState === "running"/.test(leaveFrom)) {
+    fail('hand-over', 'src/shared/motion.ts', 'exitFromHere 不幂等：层层挂数据会被重复接管');
+  }
+  if (!/here > 0\.985/.test(leaveFrom)) {
+    fail('hand-over', 'src/shared/motion.ts', 'exitFromHere 没跳过已落定的层：正常关闭也会被脚本再接管一次');
+  }
+  if (!/--ease-exit/.test(leaveFrom)) {
+    fail('hand-over', 'src/shared/motion.ts', 'exitFromHere 没走 --ease-exit：退场族不一致');
+  }
+  if (!/from\?: number/.test(leaveFrom)) {
+    fail('hand-over', 'src/shared/motion.ts', 'exitFromHere 不收调用方量好的起点：属性落地后再读只会读到 1.000');
+  }
+  if (!/export function opacitySnapshot\(/.test(motion)) {
+    fail('hand-over', 'src/shared/motion.ts', '缺 opacitySnapshot()：入场没收完就关的量不到真实起点');
+  }
+}
+const layerState = read('src/shared/layerState.ts');
+if (!/forEach\(\(el\) => exitFromHere\(el, from\.get\(el\)\)\)/.test(layerState)) {
+  fail('hand-over', 'src/shared/layerState.ts', '层开始退场时没把手上的节点交给 exitFromHere()');
+}
+if (!/held\.current = opacitySnapshot\(\)[\s\S]{0,40}setLeaving\(true\)/.test(layerState)) {
+  fail('hand-over', 'src/shared/layerState.ts', '快照没在 setLeaving(true) 之前取：属性落地后读到的是退场的首帧');
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

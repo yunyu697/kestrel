@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
-import { arriveFlight, exitRow, glideRowIntoView, lengthOf, still } from "../shared/motion";
+import { arriveFlight, exitRow, glideRowIntoView, lengthOf, still, widthFlight } from "../shared/motion";
 import { useLayerState } from "../shared/layerState";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
@@ -358,6 +358,9 @@ export default function Launcher() {
   // message *remounts* and replays an entrance. Reusing the node only swapped the
   // text — the pill sat fully opaque through the change, so a quick second
   // confirmation read as "nothing happened, the first one is still up".
+  // The pill's own box, and the width it had before the words were replaced.
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const pillFrom = useRef(0);
   const [toastSeq, setToastSeq] = useState(0);
   // Which entrance that remount plays: a replacement dips from 0.55 instead of
   // starting at 0, because 1 → 0 in one frame is a flicker (see `toast-renew`).
@@ -459,6 +462,9 @@ export default function Launcher() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     // Settled pill + new message = replacement, not arrival.
     const replacing = toastUp.current && !toastLeaving.current;
+    // Measured before the commit: after it the box is already the new width,
+    // which is exactly the frame `widthFlight` has to interpolate from.
+    pillFrom.current = replacing ? (pillRef.current?.getBoundingClientRect().width ?? 0) : 0;
     setToastRenew(replacing);
     toastUp.current = true;
     toastLeaving.current = false;
@@ -476,6 +482,15 @@ export default function Launcher() {
       }, TOAST_EXIT_MS);
     }, TOAST_HOLD[kind]);
   }, []);
+
+  // The replacement's words land in one commit, so the pill's box changes in one
+  // frame: measured 1.26.0, 「已复制路径」86 px → 「已复制带引号路径」122 px, both
+  // edges moving 18 px outward while the 3 px nudge said "same pill". The width
+  // rides the same --dur-fast beat as that nudge.
+  useLayoutEffect(() => {
+    if (!toastSeq) return;
+    widthFlight(pillRef.current, pillFrom.current);
+  }, [toastSeq]);
 
   // Result-row height. The moving selection highlight is positioned in JS, so
   // the height has to be a number here and not only a CSS rule; it is written
@@ -2834,7 +2849,7 @@ export default function Launcher() {
       )}
 
       {toast && (
-        <div className="toast" key={toastSeq} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} ref={pillRef} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={13} />
           <span className="msg">{toast}</span>
         </div>

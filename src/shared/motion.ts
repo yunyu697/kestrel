@@ -175,6 +175,156 @@ export function arriveFlight(el: HTMLElement, offsetPx: number, curveToken = "--
   });
 }
 
+let paneGhost: HTMLDivElement | null = null;
+
+/**
+ * Leave a still copy of the page that is leaving on stage, and fade it out under
+ * the page that arrives.
+ *
+ * `.sb-pane` is keyed on the page id, so a switch unmounts the outgoing pane in
+ * the same commit that mounts the incoming one — and the incoming one begins at
+ * `layer-in`'s `from` frame, opacity 0. Measured on 1.26.0 (CDP, every frame):
+ * the old pane was gone at t=60 ms and the new one was still at 0 until t=72 ms,
+ * so the column read as empty for a frame band while the rail was already
+ * pointing somewhere else. Rendering the old page a second time to fade it would
+ * run its effects twice (the row walk, the status poll); a clone has no state,
+ * no handlers and no focus, and it is gone in one `--dur-exit`.
+ *
+ * Clipped to the scroller, not to the pane: a page taller than the work area
+ * must not paint over the header, and a page scrolled halfway has to show the
+ * slice the reader was looking at, not its top.
+ */
+export function ghostPane(content: HTMLElement | null): void {
+  const pane = content?.querySelector<HTMLElement>(".sb-pane");
+  if (!content || !pane || still()) return;
+  const box = pane.getBoundingClientRect();
+  const clip = content.getBoundingClientRect();
+  const left = Math.max(box.left, clip.left);
+  const top = Math.max(box.top, clip.top);
+  const width = Math.min(box.right, clip.right) - left;
+  const height = Math.min(box.bottom, clip.bottom) - top;
+  if (width < 8 || height < 8) return;
+  paneGhost?.remove();
+  const ghost = document.createElement("div");
+  ghost.className = "pane-ghost";
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.setAttribute("inert", "");
+  ghost.style.cssText =
+    `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;` +
+    "overflow:hidden;pointer-events:none;z-index:40";
+  const copy = pane.cloneNode(true) as HTMLElement;
+  // Ids would be duplicated into the document while the copy is up.
+  copy.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+  copy.style.cssText =
+    `position:absolute;left:${box.left - left}px;top:${box.top - top}px;` +
+    `width:${box.width}px;margin:0`;
+  ghost.appendChild(copy);
+  document.body.appendChild(ghost);
+  paneGhost = ghost;
+  const rise = lengthOf("--rise-row", 3);
+  const anim = ghost.animate(
+    [
+      { opacity: 1, transform: "none" },
+      { opacity: 0, transform: `translateY(${-rise}px)` },
+    ],
+    {
+      duration: exitMs(),
+      easing: curveOf("--ease-exit", "cubic-bezier(0.4, 0, 1, 1)"),
+      fill: "forwards",
+    },
+  );
+  const drop = () => {
+    if (paneGhost === ghost) paneGhost = null;
+    ghost.remove();
+  };
+  anim.onfinish = drop;
+  anim.oncancel = drop;
+}
+
+/**
+ * Freeze what every mid-flight element is showing right now.
+ *
+ * Call this in the *handler* that starts a dismissal, before the leaving
+ * attribute is committed: after that commit the exit rule owns the property and
+ * `getComputedStyle` reports its first frame (1), not the entrance's progress.
+ * Only elements with a running animation are recorded, so the map stays small
+ * and holds exactly the layers whose entrance could still be in flight.
+ */
+export function opacitySnapshot(): Map<Element, number> {
+  const map = new Map<Element, number>();
+  if (still()) return map;
+  for (const anim of document.getAnimations()) {
+    if (anim.playState !== "running") continue;
+    const target = (anim.effect as KeyframeEffect | null)?.target;
+    if (!target || map.has(target)) continue;
+    const here = Number(getComputedStyle(target).opacity);
+    if (Number.isFinite(here) && here < 0.985) map.set(target, here);
+  }
+  return map;
+}
+
+const LEAVE_FLIGHT = "leave-from-here";
+
+/**
+ * Take an exit over from wherever the layer actually is.
+ *
+ * The dismissal keyframes (`fade-out`, `card-out`) state only their end frame,
+ * so a CSS animation starts them from the element's *base* opacity — 1 — and not
+ * from what its entrance had reached. A layer dismissed inside its own entrance
+ * therefore brightened before it faded: measured on 1.26.0, the 更多 scrim at
+ * 0.764 read 1.000 on the next frame, then came back down. Same rule as
+ * `arriveFlight`: read the live value first, then fly from it.
+ *
+ * Idempotent per node — an `id`ed flight that is still running is skipped — so
+ * every node carrying `data-leaving` can be handed in without bookkeeping.
+ *
+ * `from` is the value `opacitySnapshot()` took *before* the leaving attribute
+ * landed. Reading here instead is already too late: the exit rule has started
+ * its own animation from base 1 by the time the effect runs, so the measurement
+ * was 1.000 and the flight was skipped — measured on a 1.27.0 build, the scrim
+ * still read 1 at the first frame of the exit.
+ */
+export function exitFromHere(el: HTMLElement | null, from?: number): void {
+  if (!el || still()) return;
+  if (el.getAnimations().some((a) => a.id === LEAVE_FLIGHT && a.playState === "running")) return;
+  const live = Number(getComputedStyle(el).opacity);
+  const here = typeof from === "number" && Number.isFinite(from) ? from : live;
+  if (!Number.isFinite(here) || here > 0.985) return;
+  el.animate([{ opacity: here }, { opacity: 0 }], {
+    id: LEAVE_FLIGHT,
+    duration: exitMs(),
+    easing: curveOf("--ease-exit", "cubic-bezier(0.4, 0, 1, 1)"),
+    fill: "forwards",
+  });
+}
+
+/**
+ * Give a one-line pill's width the same beat as the words it now holds.
+ *
+ * A replacement swaps the text in one commit, so the box changes in one frame:
+ * measured on 1.26.0, 「已复制路径」86 px → 「已复制带引号路径」122 px — both edges
+ * jumped 18 px outward under the reader's eyes while the 3 px nudge insisted
+ * this was the same pill. The old width is measured before the swap and handed
+ * in; `text-overflow` goes to `clip` for the beat so a growing pill does not
+ * flash an ellipsis on its way open.
+ */
+export function widthFlight(el: HTMLElement | null, from: number): void {
+  if (!el || !(from > 0) || still()) return;
+  const to = el.getBoundingClientRect().width;
+  if (!(to > 0) || Math.abs(to - from) < 1) return;
+  el.style.textOverflow = "clip";
+  const anim = el.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+    duration: beatMs(),
+    easing: curveOf("--ease", "cubic-bezier(0.16, 1, 0.3, 1)"),
+    fill: "none",
+  });
+  const restore = () => {
+    el.style.textOverflow = "";
+  };
+  anim.onfinish = restore;
+  anim.oncancel = restore;
+}
+
 /**
  * Walk `port` to `target` over one beat, replacing any walk already in flight.
  * Holding ↓ fires a step per keypress; queueing one animation per step would

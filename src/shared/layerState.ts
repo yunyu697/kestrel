@@ -14,13 +14,17 @@
 //   * Re-opening while the exit is still running must win: `set(truthy)` cancels
 //     the timer, otherwise the pending commit closes the layer the user just
 //     opened.
+//   * Closing while the *entrance* is still running must leave from where the
+//     layer is, not from the settled frame — the keyframes only name their end
+//     state, so the CSS exit would start at opacity 1. `exitFromHere` (below)
+//     takes that flight over.
 //
 // Measured reason to keep the timer off the render path: the dismissed node owns
 // focus. Unmounting it in the same tick as the click is what makes Vim-style
 // keyboard users lose the caret; the beat gives the caller a frame to put it
 // back.
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
-import { exitMs, still } from "./motion";
+import { exitFromHere, exitMs, opacitySnapshot, still } from "./motion";
 
 /** Same calling convention as a `useState` setter, minus the close shortcut. */
 export type LayerSet<T> = (next: SetStateAction<T | null>) => void;
@@ -52,6 +56,25 @@ export function useLayerState<T>(
 
   useEffect(() => cancel, [cancel]);
 
+  // The exit keyframes state only their end frame, so the CSS animation starts
+  // from the element's base opacity (1) rather than from whatever the entrance
+  // had reached. A layer dismissed inside its own entrance would brighten first
+  // and then fade — measured on 1.26.0: 0.764 → 1.000 on the next frame. Every
+  // node that just took `data-leaving` is handed to `exitFromHere`, which flies
+  // it away from where it actually is. Idempotent, so a second layer leaving in
+  // the same beat costs nothing.
+  //
+  // `held` is filled by the close path *before* `setLeaving(true)` renders: by
+  // the time this effect runs the exit rule has already claimed the property, so
+  // a read here would be 1.000 and the flight would be skipped (measured on a
+  // 1.27.0 build).
+  const held = useRef(new Map<Element, number>());
+  useEffect(() => {
+    if (!leaving) return;
+    const from = held.current;
+    document.querySelectorAll<HTMLElement>('[data-leaving="true"]').forEach((el) => exitFromHere(el, from.get(el)));
+  }, [leaving]);
+
   const commit = useCallback(
     (next?: T | null) => {
       cancel();
@@ -76,6 +99,7 @@ export function useLayerState<T>(
           return;
         }
         busy.current = true;
+        held.current = opacitySnapshot();
         setLeaving(true);
         timer.current = window.setTimeout(() => {
           timer.current = null;

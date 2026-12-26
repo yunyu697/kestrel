@@ -1418,7 +1418,13 @@
    src/shared/layerState.ts) and this rule plays the mirror of the entrance:
    the scrim loses its dim, the panel loses its scale — the direction it came in
    from, not a new one. `pointer-events: none` from the first frame, so a second
-   Escape or a click on the fading plane cannot land on a dead layer. */
+   Escape or a click on the fading plane cannot land on a dead layer.
+   These keyframes name only their end state, so the animation starts from the
+   element's base opacity — 1 — and not from what the entrance had reached. A
+   layer dismissed inside its own entrance therefore brightened before it faded
+   (measured 1.26.0: the 更多 scrim went 0.764 → 1.000 on the next frame).
+   `exitFromHere` in motion.ts takes that flight over from the live value; these
+   rules stay as the settled case, which is the common one. */
 .scrim[data-leaving="true"] {
   animation: fade-out var(--dur-exit) var(--ease-exit) both;
   pointer-events: none;
@@ -1751,7 +1757,10 @@
    1.14.0: 0.99 → 0), which reads as a flicker — the same defect class the exit
    curve just fixed. Even a dip to 0.55 measured as a jump, so this cue moves
    only: a 3 px nudge back into place on the --dur-fast beat, no opacity change
-   at all. The pill never leaves, so nothing can blink. */
+   at all. The pill never leaves, so nothing can blink. The words bring their own
+   box with them, though: 86 px → 122 px in one frame is the same pill growing
+   eighteen pixels a side, which is why `widthFlight` gives the width this beat
+   too. */
 .toast[data-renew="true"] {
   animation: toast-renew var(--dur-fast) var(--ease) both;
 }

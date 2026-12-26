@@ -478,7 +478,11 @@ body.win-settings {
      `layer-in` the launcher panels use — and the same `--dur` beat, so switching
      a panel in the launcher and switching a page here take the same time. The
      pane is keyed on the page id in Settings.tsx — without the key React would
-     reuse this box and there would be nothing to animate. */
+     reuse this box and there would be nothing to animate.
+     The page that *leaves* is not animated here: `ghostPane` (motion.ts) keeps a
+     clipped clone of it on stage for one --dur-exit, so the column is never
+     empty between two pages (measured 1.26.0: outgoing gone at 60 ms, incoming
+     still at opacity 0 until 72 ms). */
   animation: layer-in var(--dur) var(--ease);
 }
 .sb-pane h1 {
@@ -1740,7 +1744,9 @@ textarea.input {
    `toast-in` took opacity 1 → 0 in one frame (measured on 1.14.0: a 0.99 → 0
    flicker), and even a dip to 0.55 read as a jump. The renewal therefore moves
    only — a 3 px nudge on the --dur-fast beat, opacity untouched, so the pill
-   never leaves the screen for a single frame. Same rule as the launcher. */
+   never leaves the screen for a single frame. Same rule as the launcher — and
+   the same follow-up: the box grows with the words (86 px → 122 px in one frame
+   on 1.26.0), so `widthFlight` puts the width on this beat as well. */
 .toast[data-renew="true"] {
   animation: toast-renew var(--dur-fast) var(--ease) both;
 }

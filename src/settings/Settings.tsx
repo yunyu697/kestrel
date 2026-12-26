@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirm as confirmDialog, message, open as dialogOpen } from "@tauri-apps/plugin-dialog";
@@ -8,7 +8,7 @@ import { LANGS, setLang, systemLang, t, useLang } from "../shared/i18n";
 import { resolveTheme } from "../shared/format";
 import { applyColors, applyStyle, applyWindowChrome, currentPalette, normalizeStyle, schemeFor } from "../shared/theme";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
-import { beatMs, exitMs, exitRow, layerMs, walkTo } from "../shared/motion";
+import { beatMs, exitMs, exitRow, ghostPane, layerMs, walkTo, widthFlight } from "../shared/motion";
 import { Collapse } from "../shared/Collapse";
 import { STYLES } from "../shared/styles";
 import {
@@ -205,6 +205,11 @@ function stampText(ms: number): string {
 export default function Settings() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [active, setActive] = useState("general");
+  // Read by the page switch below, which has to see the page that is *still on
+  // screen* when the click lands — the state itself has already moved on by the
+  // time an effect could ask.
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [status, setStatus] = useState<IndexStatus | null>(null);
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [build, setBuild] = useState<BuildInfo | null>(null);
@@ -224,6 +229,9 @@ export default function Settings() {
   // settled pill replaces it, one arriving mid-exit starts a fresh arrival.
   const toastUp = useRef(false);
   const toastLeaving = useRef(false);
+  // The pill's own box, and the width it had before the words were replaced.
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const pillFrom = useRef(0);
   const loaded = useRef(false);
   const navRef = useRef<HTMLElement | null>(null);
   const markRef = useRef<HTMLSpanElement | null>(null);
@@ -231,6 +239,16 @@ export default function Settings() {
   // first one lands instead of flashing at the rail's top edge.
   const [markReady, setMarkReady] = useState(false);
   const contentRef = useRef<HTMLElement | null>(null);
+  // A page hands over to the next one. The pane that is leaving leaves a still
+  // copy of itself behind for one --dur-exit, because the incoming pane begins
+  // at `layer-in`'s opacity 0 and the column would otherwise be empty between
+  // the two (measured 1.26.0: old gone at 60 ms, new still at 0 until 72 ms).
+  // `scanAll` deliberately does not come through here — it flips fourteen pages
+  // inside one task and nobody is meant to see any of them.
+  const showPage = useCallback((id: string) => {
+    if (activeRef.current !== id) ghostPane(contentRef.current);
+    setActive(id);
+  }, []);
   // Which end of the rail has rows beyond it. The rail is exactly as tall as
   // its 14 rows at the ant canvas (568 px both), so any smaller work area —
   // a 1366×768 laptop at 150 %, say — puts rows out of sight with nothing on
@@ -515,7 +533,7 @@ export default function Settings() {
   // one that matched is the reason the search was run.
   const jumpTo = useCallback((h: { id: string; label?: string }) => {
     setSq("");
-    setActive(h.id);
+    showPage(h.id);
     if (!h.label) return;
     window.setTimeout(() => {
       const rows = Array.from(contentRef.current?.querySelectorAll<HTMLElement>(".row") ?? []);
@@ -525,7 +543,7 @@ export default function Settings() {
       el.setAttribute("data-flash", "true");
       window.setTimeout(() => el.removeAttribute("data-flash"), 1600);
     }, 90);
-  }, []);
+  }, [showPage]);
 
   const load = useCallback(async () => {
     const s = await api.getSettings();
@@ -620,6 +638,9 @@ export default function Settings() {
     // 0.55 (`toast-renew`) instead of remounting at opacity 0, which measured
     // 0.99 → 0 on one frame and read as a flicker.
     const replacing = toastUp.current && !toastLeaving.current;
+    // The pill's box is measured *before* the words change — after the commit it
+    // is already the new width, which is the whole problem `widthFlight` solves.
+    pillFrom.current = replacing ? (pillRef.current?.getBoundingClientRect().width ?? 0) : 0;
     setToastRenew(replacing);
     toastUp.current = true;
     toastLeaving.current = false;
@@ -641,6 +662,15 @@ export default function Settings() {
       }, TOAST_EXIT_MS);
     }, TOAST_HOLD[kind]);
   }, []);
+
+  // The replacement changes the words in one commit, so the pill's box changes
+  // in one frame too. Measured on 1.26.0: 「已复制路径」86 px → 「已复制带引号路径」
+  // 122 px, i.e. both edges jumped 18 px outward while the 3 px nudge insisted
+  // this was still the same pill. The width rides the same --dur-fast beat.
+  useLayoutEffect(() => {
+    if (!toastSeq) return;
+    widthFlight(pillRef.current, pillFrom.current);
+  }, [toastSeq]);
 
   const update = useCallback(
     <K extends keyof Settings>(key: K, value: Settings[K]) => {
@@ -864,7 +894,7 @@ export default function Settings() {
                       ? `${t(it.label)}（${t("未保存的修改")}）`
                       : undefined
                   }
-                  onClick={() => setActive(it.id)}
+                  onClick={() => showPage(it.id)}
                 >
                   <span className="nav-ic">
                     <Icon name={it.icon} size={17} />
@@ -890,7 +920,7 @@ export default function Settings() {
               type="button"
               className="sb-upd"
               data-status={pageJob.status}
-              onClick={() => setActive("about")}
+              onClick={() => showPage("about")}
               title={t("更新")}
             >
               <Icon name="refresh" size={14} />
@@ -988,7 +1018,7 @@ export default function Settings() {
       </div>
 
       {toast && (
-        <div className="toast" key={toastSeq} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
+        <div className="toast" key={toastSeq} ref={pillRef} data-kind={toastKind} data-renew={toastRenew ? "true" : undefined} data-out={toastOut ? "true" : undefined}>
           <Icon name={TOAST_ICON[toastKind]} size={14} />
           <span className="msg">{toast}</span>
         </div>

@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.27.0",
+    date: "2026-12-26",
+    title: {
+      zh: "三处交接",
+      en: "Three hand-overs",
+      ja: "三つの引き継ぎ",
+      es: "Tres relevos",
+      "zh-TW": "三處交接",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页切页时旧页留一张影子淡走，中间不再空一格",
+          en: "Switching settings pages keeps the outgoing page on stage while it fades, so the column is never empty between the two",
+          ja: "設定ページを切り替えるとき、前のページは薄れて消えるまで残るので、途中で空白になりません",
+          es: "Al cambiar de página en ajustes, la página que sale se desvanece en su sitio y la columna no queda vacía entre las dos",
+          "zh-TW": "設定頁切頁時舊頁留一張影子淡走，中間不再空一格",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "一次性提示换字时宽度跟同一拍走，药丸不再一帧弹开或收进",
+          en: "A replaced toast now grows or shrinks over the same beat as its words, instead of snapping its width in one frame",
+          ja: "一時的な通知の文言が変わるとき、幅も同じ一拍で伸び縮みします。一瞬で跳ねることはありません",
+          es: "Un aviso reemplazado ajusta su ancho en el mismo compás que sus palabras, sin saltar de golpe en un fotograma",
+          "zh-TW": "一次性提示換字時寬度跟同一拍走，藥丸不再一幀彈開或收進",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "入场没走完就关掉的浮层，从当前位置接着退，不再先跳回满不透明",
+          en: "A layer closed before it has finished arriving now leaves from where it is, instead of brightening back to full first",
+          ja: "入場が終わる前に閉じた層は、その場から退出します。先に不透明へ戻って光ることはありません",
+          es: "Una capa cerrada antes de terminar de entrar se va desde donde está, sin volver antes a opacidad completa",
+          "zh-TW": "入場沒走完就關掉的浮層，從目前位置接著退，不再先跳回滿不透明",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "门禁加第十类：两拍之间不留空格，切页、换字、退场都有据可查",
+          en: "The gate gains a tenth class — no empty gap between two beats — covering page swaps, replaced words and exits",
+          ja: "ゲートに十番目の分類を追加。二つの拍の間に空白を残さないことを、ページ切り替え・文言変更・退出で検査します",
+          es: "La puerta de calidad suma una décima clase: sin huecos entre dos compases, en cambios de página, textos reemplazados y salidas",
+          "zh-TW": "門禁加第十類：兩拍之間不留空格，切頁、換字、退場都有據可查",
+        },
+      },
+    ],
+  },
+  {
     version: "1.26.0",
     date: "2026-12-26",
     title: {
