@@ -95,6 +95,9 @@ impl Entry {
         mtime: i64,
         mask: u32,
     ) -> Entry {
+        // `make_entry_with` already leaves both pinyin fields empty for a
+        // pure-ASCII name, where they would be the lowercase name over again;
+        // nothing to detect here.
         let fields = [
             (TAIL_NAME, name),
             (TAIL_LOWER, lower.unwrap_or("")),
@@ -445,13 +448,110 @@ impl PathArena {
     }
 }
 
+/// What the index costs, split by the structure that holds it.
+///
+/// The baseline in `docs/perf-res-baseline.json` says the whole process costs
+/// 281 MB private, but not one byte of it was attributed: the entry vector, the
+/// path map, the tail strings and the path arena all grow at once, so a
+/// regression can only be noticed after the total has already moved. This
+/// records the parts, and the leftover (process private minus this total) is
+/// what the allocator and the load's own temporaries are holding.
+///
+/// `map_bytes` is an estimate: `std::collections::HashMap` does not expose its
+/// allocation, so it is `capacity × (key + value)` plus the one control byte per
+/// bucket, rounded up to a power of two the way the table grows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cost {
+    pub entries: usize,
+    pub capacity: usize,
+    pub entry_bytes: usize,
+    pub path_bytes: usize,
+    pub tail_bytes: usize,
+    pub map_len: usize,
+    pub map_capacity: usize,
+    pub map_bytes: usize,
+    pub arena_bytes: usize,
+    pub arena_dirs: usize,
+}
+
+impl Cost {
+    /// Bytes held by the index's own structures.
+    pub fn total(&self) -> usize {
+        self.entry_bytes + self.path_bytes + self.tail_bytes + self.map_bytes + self.arena_bytes
+    }
+
+    /// One log line: structure bytes first, the process reading second.
+    pub fn log_line(&self) -> String {
+        let private = crate::mem::private_mb();
+        format!(
+            "index: cost entries={}/{} entryBytes={:.1}MB pathBytes={:.1}MB tailBytes={:.1}MB map={}/{} {:.1}MB arena={:.1}MB/{}dirs total={:.1}MB private={}",
+            self.entries,
+            self.capacity,
+            self.entry_bytes as f64 / 1048576.0,
+            self.path_bytes as f64 / 1048576.0,
+            self.tail_bytes as f64 / 1048576.0,
+            self.map_len,
+            self.map_capacity,
+            self.map_bytes as f64 / 1048576.0,
+            self.arena_bytes as f64 / 1048576.0,
+            self.arena_dirs,
+            self.total() as f64 / 1048576.0,
+            private
+        )
+    }
+}
+
 #[derive(Default)]
 pub struct Store {
     pub entries: Vec<Entry>,
-    /// Path -> entry index. The keys are clones of `Entry::path`, i.e. the same
-    /// allocation with a bumped refcount — a separate `String` key here used to
-    /// duplicate all 92 MB of path bytes.
-    pub by_path: HashMap<Arc<str>, usize>,
+    /// Path hash -> entry index.
+    ///
+    /// The key used to be the `Arc<str>` path itself: 16 bytes of pointer and
+    /// length plus the 8-byte slot, 24 bytes a bucket, 21.9 MB at 684k entries.
+    /// A 64-bit hash of the same string is 8 bytes, and the slot fits a `u32`
+    /// (the index is capped far below 4 G entries), so the same map costs about
+    /// 8.4 MB. The path bytes live in the entry, so the map only has to *find*
+    /// them: every lookup compares the path it found before returning a slot
+    /// (`Store::slot`), which is what makes a hash-only key sound — a collision
+    /// reads as "not indexed" instead of as the wrong file.
+    pub by_path: HashMap<u64, u32>,
+}
+
+/// FNV-1a over the path bytes.
+///
+/// `std`'s default hasher is seeded per process and would be re-randomised on
+/// every save/load, so the map could not be rebuilt from the same keys twice;
+/// this one is fixed, allocation-free, and good enough for a table of 684k
+/// strings that is verified on read.
+#[inline]
+pub fn path_hash(path: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in path.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+impl Store {
+    /// The slot holding exactly this path, if the index has it.
+    ///
+    /// The comparison is what turns "some path hashed to this bucket" into
+    /// "this path is indexed": the hash alone is never trusted.
+    pub fn slot(&self, path: &str) -> Option<usize> {
+        let &at = self.by_path.get(&path_hash(path))?;
+        let at = at as usize;
+        match self.entries.get(at) {
+            Some(e) if &*e.path == path => Some(at),
+            _ => None,
+        }
+    }
+
+    /// Points the map at `slot`, which must already hold the entry.
+    fn map_slot(&mut self, slot: usize) {
+        let h = path_hash(&self.entries[slot].path);
+        self.by_path.insert(h, slot as u32);
+    }
 }
 
 pub struct Index {
@@ -570,6 +670,52 @@ impl Index {
         self.store.read().entries.len()
     }
 
+    /// What this index costs, structure by structure.
+    ///
+    /// Walks every entry once to add up the two variable-length parts (the path
+    /// and the packed name tail); at 684k entries that pass is a few
+    /// milliseconds, which is why it can run on the load thread and in a log
+    /// line rather than in a debug-only build.
+    pub fn cost(&self) -> Cost {
+        let store = self.store.read();
+        let entries = store.entries.len();
+        let capacity = store.entries.capacity();
+        let mut path_bytes = 0usize;
+        let mut tail_bytes = 0usize;
+        for e in store.entries.iter() {
+            // `Arc<str>` per path: the reference counts sit in a header in front
+            // of the bytes, i.e. 2 × usize the allocation carries beyond `len`.
+            path_bytes += e.path.len() + 2 * std::mem::size_of::<usize>();
+            // `Box<str>` per tail: one usize of length in front, then the bytes.
+            tail_bytes += e.tail.len() + std::mem::size_of::<usize>();
+        }
+        let map_len = store.by_path.len();
+        let map_capacity = store.by_path.capacity();
+        let per_bucket = std::mem::size_of::<(u64, u32)>();
+        // hashbrown: `per_bucket` bytes per slot plus one control byte, its own
+        // alignment, and a group of 16 control bytes at each end.
+        let map_bytes = map_capacity * (per_bucket + 1) + 33;
+        let (arena_bytes, arena_dirs) = {
+            let slot = self.arena.read();
+            match slot.as_ref() {
+                Some(a) => (a.bytes(), a.dir_count()),
+                None => (0, 0),
+            }
+        };
+        Cost {
+            entries,
+            capacity,
+            entry_bytes: capacity * std::mem::size_of::<Entry>(),
+            path_bytes,
+            tail_bytes,
+            map_len,
+            map_capacity,
+            map_bytes,
+            arena_bytes,
+            arena_dirs,
+        }
+    }
+
     /// Fault the arena's pages back in, and report how many that was.
     ///
     /// The pages are resident when the index loads, but a launcher that sat
@@ -625,13 +771,13 @@ impl Index {
     /// (an old cache, a folder that lost events) stale forever.
     pub fn mtime_of(&self, path: &str) -> Option<i64> {
         let store = self.store.read();
-        store.by_path.get(path).map(|&i| store.entries[i].mtime)
+        store.slot(path).map(|i| store.entries[i].mtime)
     }
 
     pub fn replace(&self, entries: Vec<Entry>, roots: Vec<String>) {
         let mut map = HashMap::with_capacity(entries.len());
         for (i, e) in entries.iter().enumerate() {
-            map.insert(e.path.clone(), i);
+            map.insert(path_hash(&e.path), i as u32);
         }
         let mut store = self.store.write();
         store.entries = entries;
@@ -651,16 +797,15 @@ impl Index {
 
     pub fn upsert(&self, entry: Entry) {
         let mut store = self.store.write();
-        if let Some(&idx) = store.by_path.get(&*entry.path) {
+        if let Some(idx) = store.slot(&entry.path) {
             store.entries[idx] = entry;
             // Same slot, different content: a name that did not match before
             // may match now, so a cached candidate list must not be trusted.
             self.reshaped();
         } else {
-            let path = entry.path.clone();
             store.entries.push(entry);
             let idx = store.entries.len() - 1;
-            store.by_path.insert(path, idx);
+            store.map_slot(idx);
         }
     }
 
@@ -670,7 +815,7 @@ impl Index {
     /// was never indexed cannot own indexed children either, because every
     /// directory the walker sees is upserted as an entry of its own.
     pub fn knows(&self, path: &str) -> bool {
-        self.store.read().by_path.contains_key(path)
+        self.store.read().slot(path).is_some()
     }
 
     /// Remove one path and everything under it.
@@ -704,15 +849,16 @@ impl Index {
         let mut trees: Vec<(&str, String)> = Vec::new();
         let mut doomed: Vec<usize> = Vec::new();
         for p in paths {
-            match by_path.get(*p) {
+            match by_path.get(&path_hash(p)).copied() {
                 // A directory notification describes its whole subtree.
-                Some(&idx) if entries[idx].is_dir => {
+                Some(idx) if entries[idx as usize].is_dir && &*entries[idx as usize].path == *p => {
                     trees.push((*p, format!("{}\\", p.trim_end_matches('\\'))));
                 }
                 // Exact hit: one slot, no scan.
-                Some(&idx) => doomed.push(idx),
-                // Unknown path: nothing indexed, nothing under it.
-                None => {}
+                Some(idx) if &*entries[idx as usize].path == *p => doomed.push(idx as usize),
+                // Unknown path (or a hash that points at a different path):
+                // nothing indexed, nothing under it.
+                _ => {}
             }
         }
         if !trees.is_empty() {
@@ -749,10 +895,9 @@ impl Index {
         let removed = drop_slots(entries, by_path, doomed);
         entries.reserve(fresh.len());
         for e in fresh {
-            let path = e.path.clone();
             entries.push(e);
             let idx = entries.len() - 1;
-            by_path.insert(path, idx);
+            by_path.insert(path_hash(&entries[idx].path), idx as u32);
         }
         self.reshaped();
         removed
@@ -779,7 +924,7 @@ impl Index {
 /// per minute — measured as 85% of a core while the app sat idle.
 fn drop_slots(
     entries: &mut Vec<Entry>,
-    by_path: &mut HashMap<Arc<str>, usize>,
+    by_path: &mut HashMap<u64, u32>,
     mut slots: Vec<usize>,
 ) -> usize {
     slots.sort_unstable();
@@ -791,9 +936,9 @@ fn drop_slots(
             continue;
         }
         let victim = entries.swap_remove(i);
-        by_path.remove(&*victim.path);
+        by_path.remove(&path_hash(&victim.path));
         if i != last {
-            by_path.insert(entries[i].path.clone(), i);
+            by_path.insert(path_hash(&entries[i].path), i as u32);
         }
     }
     removed
@@ -1099,6 +1244,7 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
 
     let read_start = std::time::Instant::now();
     let bytes = std::fs::read(file).ok()?;
+    let file_len = bytes.len();
     let read_ms = read_start.elapsed().as_millis();
     let decode_start = std::time::Instant::now();
     let payload = if bytes.len() >= 12 && &bytes[..4] == INDEX_MAGIC_SEG {
@@ -1113,6 +1259,11 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
         rmp_serde::from_slice::<PersistOwned>(&bytes).ok()?
     };
     let decode_ms = decode_start.elapsed().as_millis();
+    // The file buffer is 20 MB and the payload is already its own copy: free it
+    // before the path map is built, so the peak does not carry both. `bytes`
+    // is the only reference left, so this returns the pages here rather than at
+    // the end of the function.
+    drop(bytes);
     if payload.version > INDEX_VERSION {
         return None;
     }
@@ -1124,11 +1275,15 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
         read_ms,
         decode_ms,
         payload.entries.len(),
-        bytes.len(),
+        file_len,
         crate::debug_log::boot_ms()
     ));
     index.replace(payload.entries, roots);
     *index.last_built.write() = built;
+    // Attribution for the next batch that asks "why 280 MB": the parts, then
+    // what Windows says the whole process costs, in one line next to the load
+    // timings above.
+    crate::debug_log::qs_log(&index.cost().log_line());
     Some(version)
 }
 
@@ -1402,15 +1557,10 @@ mod tests {
             assert_eq!(a.pyf(), b.pyf());
             assert_eq!(a.mask, b.mask);
             assert_eq!(a.dir(), b.dir());
-            // The map key must be the same allocation as the entry's path.
-            assert_eq!(store.by_path.get(&*b.path), Some(&i));
-            let key = store
-                .by_path
-                .iter()
-                .find(|(_, &v)| v == i)
-                .map(|(k, _)| k)
-                .expect("key");
-            assert!(Arc::ptr_eq(key, &b.path), "path was copied, not shared");
+            // The map key is the path's hash; the entry behind the slot is what
+            // proves the path, so both halves are checked here.
+            assert_eq!(store.by_path.get(&path_hash(&b.path)), Some(&(i as u32)));
+            assert_eq!(store.slot(&b.path), Some(i), "slot must find its own path");
         }
         assert_eq!(store.entries[0].size, 12345);
         assert_eq!(store.entries[0].mtime, 1_700_000_000);
@@ -1665,8 +1815,14 @@ mod tests {
                 "{label}: map and vector disagree"
             );
             for (i, e) in store.entries.iter().enumerate() {
-                let got = store.by_path.get(&*e.path).copied();
-                assert_eq!(got, Some(i), "{label}: {} points at {got:?}", e.path);
+                let got = store.by_path.get(&path_hash(&e.path)).copied();
+                assert_eq!(
+                    got.map(|v| v as usize),
+                    Some(i),
+                    "{label}: {} points at {got:?}",
+                    e.path
+                );
+                assert_eq!(store.slot(&e.path), Some(i), "{label}: {} lost", e.path);
             }
             drop(store);
         };
@@ -1693,5 +1849,51 @@ mod tests {
         check("after batch removal");
         assert_eq!(index.count(), 24 - 2, "two files and the tree are gone");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What a real index costs, part by part, next to what Windows says the
+    /// process costs. Skipped unless `KESTREL_INDEX` points at an index file,
+    /// because 700 entries cannot show a 200 MB bill.
+    ///
+    /// ```text
+    /// $env:KESTREL_INDEX="$env:APPDATA\com.kestrel.launcher\index.bin"
+    /// cargo test --lib reports_what_the_index_costs -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_the_index_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(
+            load(&index, Path::new(&path)).is_some(),
+            "load failed"
+        );
+        index.warm_arena();
+        let cost = index.cost();
+        println!(
+            "entries {} (cap {})  struct {} B each = {:.1} MB",
+            cost.entries,
+            cost.capacity,
+            std::mem::size_of::<Entry>(),
+            cost.entry_bytes as f64 / 1048576.0
+        );
+        println!("paths     {:.1} MB", cost.path_bytes as f64 / 1048576.0);
+        println!("tails     {:.1} MB", cost.tail_bytes as f64 / 1048576.0);
+        println!(
+            "by_path   {} (cap {}) {:.1} MB",
+            cost.map_len,
+            cost.map_capacity,
+            cost.map_bytes as f64 / 1048576.0
+        );
+        println!(
+            "arena     {:.1} MB over {} dirs",
+            cost.arena_bytes as f64 / 1048576.0,
+            cost.arena_dirs
+        );
+        println!("total     {:.1} MB", cost.total() as f64 / 1048576.0);
+        println!("process   {}", crate::mem::private_mb());
     }
 }

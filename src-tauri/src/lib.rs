@@ -13,6 +13,7 @@ mod i18n;
 mod index;
 mod install;
 mod instance;
+mod mem;
 mod model;
 mod openfallback;
 mod restart;

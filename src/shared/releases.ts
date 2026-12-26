@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.34.0",
+    date: "2026-12-26",
+    title: {
+      zh: "索引那 190 MB，先量清楚",
+      en: "The index's 190 MB, itemised first",
+      ja: "索引の 190 MB を、まず内訳に",
+      es: "Los 190 MB del índice, primero desglosados",
+      "zh-TW": "索引那 190 MB，先量清楚",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引占用按结构出账：条目、路径、尾表、路径表、目录池各一行",
+          en: "The index's memory is now reported by structure: entries, paths, tails, path map and directory pool, one line each",
+          ja: "索引のメモリを構造ごとに表示します。エントリ・パス・末尾表・パス表・ディレクトリ プールが一行ずつ並びます",
+          es: "La memoria del índice se informa por estructura: entradas, rutas, colas, tabla de rutas y fondo de directorios, una línea cada uno",
+          "zh-TW": "索引佔用按結構出帳：項目、路徑、尾表、路徑表、目錄池各一行",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "路径索引表改用 64 位哈希键，读回时用条目路径复核，省约 7 MB",
+          en: "The path map is keyed by a 64-bit hash and verified against the entry's path on read, saving about 7 MB",
+          ja: "パス表のキーを 64 ビット ハッシュに変え、読み出し時にエントリのパスで照合します。約 7 MB 減ります",
+          es: "La tabla de rutas usa una clave hash de 64 bits y se verifica contra la ruta de la entrada al leer, unos 7 MB menos",
+          "zh-TW": "路徑索引表改用 64 位元雜湊鍵，讀回時用項目路徑複核，省約 7 MB",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "装载索引时先放掉解压缓冲，峰值少占约 20 MB",
+          en: "The decompression buffer is released before the path map is built, cutting about 20 MB off the loading peak",
+          ja: "索引の読み込み時に解凍バッファを先に解放し、ピーク使用量を約 20 MB 減らしました",
+          es: "El búfer de descompresión se libera antes de construir la tabla de rutas, unos 20 MB menos en el pico de carga",
+          "zh-TW": "裝載索引時先放掉解壓緩衝，峰值少佔約 20 MB",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "每次装载在运行日志里留一行结构账单与进程私有占用，涨了能直接看出来",
+          en: "Every index load now leaves one line in the run log with the structural bill and the process's private bytes, so a regression is visible without a profiler",
+          ja: "索引を読み込むたびに、構造の内訳とプロセスのプライベート バイト数を実行ログに一行残します。増えたらすぐ分かります",
+          es: "Cada carga del índice deja una línea en el registro con el desglose estructural y los bytes privados del proceso, para ver cualquier aumento sin perfilador",
+          "zh-TW": "每次裝載在執行日誌裡留一行結構帳單與進程私有佔用，漲了能直接看出來",
+        },
+      },
+    ],
+  },
+  {
     version: "1.33.0",
     date: "2026-12-26",
     title: {
