@@ -1,6 +1,6 @@
 //! Parallel filesystem walker that feeds the index.
 
-use super::{make_entry_with, Entry};
+use super::{dir_of, make_entry_in, Entry};
 use jwalk::WalkDir;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -370,6 +370,10 @@ where
                     }
                 }
                 let mut batch: Vec<Entry> = Vec::with_capacity(children.len());
+                // Every child of this directory shares one `Arc<str>`: the
+                // directory is the half of the path that repeats, so it is
+                // allocated once here instead of once per file below.
+                let mut shared: Option<(Box<str>, Arc<str>)> = None;
                 children.retain_mut(|c| match c {
                     Ok(entry) => {
                         if entry.file_type().is_symlink() {
@@ -386,7 +390,16 @@ where
                         if meta.as_ref().map(is_reparse_point).unwrap_or(false) {
                             return false;
                         }
-                        if let Some(e) = make_entry_with(&p, meta) {
+                        let parent = dir_of(&s);
+                        let dir_ref = match &shared {
+                            Some((known, arc)) if known.as_ref() == parent => arc.clone(),
+                            _ => {
+                                let arc: Arc<str> = Arc::from(parent);
+                                shared = Some((Box::from(parent), arc.clone()));
+                                arc
+                            }
+                        };
+                        if let Some(e) = make_entry_in(&dir_ref, &p, meta) {
                             batch.push(e);
                         }
                         true

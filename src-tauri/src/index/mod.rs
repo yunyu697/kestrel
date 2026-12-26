@@ -44,8 +44,15 @@ const TAIL_HEADER: usize = TAIL_FIELDS * 2;
 
 #[derive(Clone, Debug)]
 pub struct Entry {
-    /// Full path. Shared with the `by_path` key — never store it twice.
-    pub path: Arc<str>,
+    /// Parent directory, shared by every entry in it.
+    ///
+    /// This used to be the full path, copied once per file: 684,755 paths of
+    /// ~114 bytes each came to 88.8 MB, of which the directory half was the
+    /// same 47,086 strings over and over. A directory is now allocated once and
+    /// held by every sibling (the walk builds one `Arc` per directory it reads),
+    /// and the path is assembled only where one is actually needed — a result
+    /// row, a usage lookup, the persisted file.
+    dir: Arc<str>,
     /// `name`, lowercased name, `ext`, pinyin initials and full pinyin —
     /// one allocation, `TAIL_HEADER` bytes of little-endian `u16` lengths then
     /// the bytes back to back.
@@ -83,8 +90,9 @@ fn tail_slice(s: &str) -> &[u8] {
 impl Entry {
     /// Build an entry, packing the five name strings into one allocation.
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        path: Arc<str>,
+        dir: Arc<str>,
         name: &str,
         lower: Option<&str>,
         ext: &str,
@@ -118,7 +126,7 @@ impl Entry {
         // boundary (`tail_slice`), and concatenating UTF-8 is UTF-8.
         let tail = unsafe { String::from_utf8_unchecked(buf) }.into_boxed_str();
         Entry {
-            path,
+            dir,
             tail,
             is_dir,
             size,
@@ -184,10 +192,43 @@ impl Entry {
         }
     }
 
-    /// Parent directory, sliced out of `path` instead of stored separately.
+    /// Parent directory as indexed — a borrow, not a slice out of a path.
     #[inline]
     pub fn dir(&self) -> &str {
-        dir_of(&self.path)
+        &self.dir
+    }
+
+    /// The whole path, assembled when something outside the scan needs it.
+    ///
+    /// A hit row, a usage lookup keyed by path, the persisted file: all of them
+    /// want one string, none of them run 684k times per keystroke. The scan
+    /// itself matches on `dir()` and `name()` separately, which is why this is a
+    /// method that allocates rather than a field.
+    #[inline]
+    pub fn path(&self) -> String {
+        compose_path(&self.dir, self.name())
+    }
+}
+
+/// `dir` + `\` + `name`, except at the drive root where the separator is
+/// already part of the parent (`C:` + `x.txt`).
+#[inline]
+pub fn compose_path(dir: &str, name: &str) -> String {
+    let mut s = String::with_capacity(dir.len() + name.len() + 1);
+    if !dir.is_empty() {
+        s.push_str(dir);
+        s.push('\\');
+    }
+    s.push_str(name);
+    s
+}
+
+/// `C:\a\b\c.txt` -> (`C:\a\b`, `c.txt`); the inverse of [`compose_path`].
+#[inline]
+pub fn split_path(path: &str) -> (&str, &str) {
+    match path.rfind('\\') {
+        Some(i) => (&path[..i], &path[i + 1..]),
+        None => ("", path),
     }
 }
 
@@ -208,35 +249,118 @@ pub fn dir_of(path: &str) -> &str {
 /// before it could be written (or after it was read).
 const ENTRY_FIELDS: usize = 10;
 
-impl Serialize for Entry {
+/// One entry as it goes to disk.
+///
+/// The in-memory entry keeps the directory and the name apart; the file keeps
+/// the whole path, exactly as every earlier version wrote it — so an index
+/// written by this build is still readable by the last one, and, the point of
+/// the exercise, upgrading does not force a walk of the disks. The path is
+/// assembled here, once, on the save path.
+struct PersistEntry<'a> {
+    dir: &'a str,
+    entry: &'a Entry,
+}
+
+/// One entry as it comes off disk: the same ten fields, still owned strings.
+///
+/// It cannot decode straight into `Entry` because the directory half has to be
+/// interned into a shared `Arc<str>` first, and that table belongs to the load,
+/// not to the entry. The intermediate lives for one segment at a time.
+struct RawEntry {
+    path: String,
+    name: String,
+    lower: Option<String>,
+    ext: String,
+    is_dir: bool,
+    size: u64,
+    mtime: i64,
+    py: String,
+    pyf: String,
+    mask: u32,
+}
+
+impl RawEntry {
+    fn into_entry(self, dirs: &mut DirPool) -> Entry {
+        let dir = dirs.intern(dir_of(&self.path));
+        Entry::new(
+            dir,
+            &self.name,
+            self.lower.as_deref(),
+            &self.ext,
+            &self.py,
+            &self.pyf,
+            self.is_dir,
+            self.size,
+            self.mtime,
+            self.mask,
+        )
+    }
+}
+
+/// One `Arc<str>` per distinct directory, for a whole load.
+///
+/// A walk groups entries by directory, so this usually hits the same key
+/// thousands of times in a row; the map is what keeps it correct when it does
+/// not, and 47k entries is a few megabytes that go away when the load ends.
+#[derive(Default)]
+struct DirPool {
+    map: HashMap<Box<str>, Arc<str>>,
+    /// The last directory handed out, compared before the map.
+    ///
+    /// Entries are written directory by directory, so ~14 of every 15 lookups
+    /// would hash a key that is byte-for-byte the one just answered.
+    last: Option<(Box<str>, Arc<str>)>,
+}
+
+impl DirPool {
+    fn intern(&mut self, dir: &str) -> Arc<str> {
+        if let Some((key, shared)) = &self.last {
+            if &**key == dir {
+                return shared.clone();
+            }
+        }
+        let shared = match self.map.get(dir) {
+            Some(shared) => shared.clone(),
+            None => {
+                let shared: Arc<str> = Arc::from(dir);
+                self.map.insert(Box::from(dir), shared.clone());
+                shared
+            }
+        };
+        self.last = Some((Box::from(dir), shared.clone()));
+        shared
+    }
+}
+
+impl Serialize for PersistEntry<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut t = s.serialize_tuple(ENTRY_FIELDS)?;
-        t.serialize_element(&*self.path)?;
-        t.serialize_element(self.name())?;
-        t.serialize_element(&self.lower_raw())?;
-        t.serialize_element(self.ext())?;
-        t.serialize_element(&self.is_dir)?;
-        t.serialize_element(&self.size)?;
-        t.serialize_element(&self.mtime)?;
-        t.serialize_element(self.py())?;
-        t.serialize_element(self.pyf())?;
-        t.serialize_element(&self.mask)?;
+        t.serialize_element(&compose_path(self.dir, self.entry.name()))?;
+        t.serialize_element(self.entry.name())?;
+        t.serialize_element(&self.entry.lower_raw())?;
+        t.serialize_element(self.entry.ext())?;
+        t.serialize_element(&self.entry.is_dir)?;
+        t.serialize_element(&self.entry.size)?;
+        t.serialize_element(&self.entry.mtime)?;
+        t.serialize_element(self.entry.py())?;
+        t.serialize_element(self.entry.pyf())?;
+        t.serialize_element(&self.entry.mask)?;
         t.end()
     }
 }
 
-impl<'de> Deserialize<'de> for Entry {
+impl<'de> Deserialize<'de> for RawEntry {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct EntryVisitor;
+        struct RawVisitor;
 
-        impl<'de> Visitor<'de> for EntryVisitor {
-            type Value = Entry;
+        impl<'de> Visitor<'de> for RawVisitor {
+            type Value = RawEntry;
 
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("an index entry")
             }
 
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Entry, A::Error> {
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RawEntry, A::Error> {
                 fn field<'de, A: SeqAccess<'de>, T: Deserialize<'de>>(
                     seq: &mut A,
                     at: usize,
@@ -247,32 +371,22 @@ impl<'de> Deserialize<'de> for Entry {
 
                 // Each field is decoded straight into its final owned form, so
                 // loading never materialises a second copy of the index.
-                let path: String = field(&mut seq, 0)?;
-                let name: String = field(&mut seq, 1)?;
-                let lower: Option<String> = field(&mut seq, 2)?;
-                let ext: String = field(&mut seq, 3)?;
-                let is_dir: bool = field(&mut seq, 4)?;
-                let size: u64 = field(&mut seq, 5)?;
-                let mtime: i64 = field(&mut seq, 6)?;
-                let py: String = field(&mut seq, 7)?;
-                let pyf: String = field(&mut seq, 8)?;
-                let mask: u32 = field(&mut seq, 9)?;
-                Ok(Entry::new(
-                    Arc::from(path),
-                    &name,
-                    lower.as_deref(),
-                    &ext,
-                    &py,
-                    &pyf,
-                    is_dir,
-                    size,
-                    mtime,
-                    mask,
-                ))
+                Ok(RawEntry {
+                    path: field(&mut seq, 0)?,
+                    name: field(&mut seq, 1)?,
+                    lower: field(&mut seq, 2)?,
+                    ext: field(&mut seq, 3)?,
+                    is_dir: field(&mut seq, 4)?,
+                    size: field(&mut seq, 5)?,
+                    mtime: field(&mut seq, 6)?,
+                    py: field(&mut seq, 7)?,
+                    pyf: field(&mut seq, 8)?,
+                    mask: field(&mut seq, 9)?,
+                })
             }
         }
 
-        d.deserialize_tuple(ENTRY_FIELDS, EntryVisitor)
+        d.deserialize_tuple(ENTRY_FIELDS, RawVisitor)
     }
 }
 
@@ -465,7 +579,7 @@ pub struct Cost {
     pub entries: usize,
     pub capacity: usize,
     pub entry_bytes: usize,
-    pub path_bytes: usize,
+    pub dir_bytes: usize,
     pub tail_bytes: usize,
     pub map_len: usize,
     pub map_capacity: usize,
@@ -477,18 +591,18 @@ pub struct Cost {
 impl Cost {
     /// Bytes held by the index's own structures.
     pub fn total(&self) -> usize {
-        self.entry_bytes + self.path_bytes + self.tail_bytes + self.map_bytes + self.arena_bytes
+        self.entry_bytes + self.dir_bytes + self.tail_bytes + self.map_bytes + self.arena_bytes
     }
 
     /// One log line: structure bytes first, the process reading second.
     pub fn log_line(&self) -> String {
         let private = crate::mem::private_mb();
         format!(
-            "index: cost entries={}/{} entryBytes={:.1}MB pathBytes={:.1}MB tailBytes={:.1}MB map={}/{} {:.1}MB arena={:.1}MB/{}dirs total={:.1}MB private={}",
+            "index: cost entries={}/{} entryBytes={:.1}MB dirBytes={:.1}MB tailBytes={:.1}MB map={}/{} {:.1}MB arena={:.1}MB/{}dirs total={:.1}MB private={}",
             self.entries,
             self.capacity,
             self.entry_bytes as f64 / 1048576.0,
-            self.path_bytes as f64 / 1048576.0,
+            self.dir_bytes as f64 / 1048576.0,
             self.tail_bytes as f64 / 1048576.0,
             self.map_len,
             self.map_capacity,
@@ -524,13 +638,29 @@ pub struct Store {
 /// this one is fixed, allocation-free, and good enough for a table of 684k
 /// strings that is verified on read.
 #[inline]
-pub fn path_hash(path: &str) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in path.as_bytes() {
+fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
+    for b in bytes {
         h ^= *b as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
+}
+
+#[inline]
+pub fn path_hash(path: &str) -> u64 {
+    fnv(0xcbf2_9ce4_8422_2325, path.as_bytes())
+}
+
+/// The hash of the entry's *whole* path, computed from the two halves it is
+/// stored as — byte for byte the same value [`path_hash`] gives for the
+/// assembled string, which is what keeps the map usable from both sides.
+#[inline]
+pub fn parts_hash(dir: &str, name: &str) -> u64 {
+    let mut h = fnv(0xcbf2_9ce4_8422_2325, dir.as_bytes());
+    if !dir.is_empty() {
+        h = fnv(h, b"\\");
+    }
+    fnv(h, name.as_bytes())
 }
 
 impl Store {
@@ -539,17 +669,27 @@ impl Store {
     /// The comparison is what turns "some path hashed to this bucket" into
     /// "this path is indexed": the hash alone is never trusted.
     pub fn slot(&self, path: &str) -> Option<usize> {
-        let &at = self.by_path.get(&path_hash(path))?;
+        let (dir, name) = split_path(path);
+        self.slot_parts(dir, name)
+    }
+
+    /// The slot holding this directory and name, if the index has it.
+    ///
+    /// The entry stores the two halves, so this is the comparison that does not
+    /// have to build a path first: every caller that already holds an entry (or
+    /// a path it is about to split) comes through here.
+    pub fn slot_parts(&self, dir: &str, name: &str) -> Option<usize> {
+        let &at = self.by_path.get(&parts_hash(dir, name))?;
         let at = at as usize;
         match self.entries.get(at) {
-            Some(e) if &*e.path == path => Some(at),
+            Some(e) if e.dir() == dir && e.name() == name => Some(at),
             _ => None,
         }
     }
 
     /// Points the map at `slot`, which must already hold the entry.
     fn map_slot(&mut self, slot: usize) {
-        let h = path_hash(&self.entries[slot].path);
+        let h = parts_hash(self.entries[slot].dir(), self.entries[slot].name());
         self.by_path.insert(h, slot as u32);
     }
 }
@@ -680,12 +820,19 @@ impl Index {
         let store = self.store.read();
         let entries = store.entries.len();
         let capacity = store.entries.capacity();
-        let mut path_bytes = 0usize;
+        let mut dir_bytes = 0usize;
         let mut tail_bytes = 0usize;
+        // Directories are shared, so they are counted once: the pointer set is
+        // how many distinct `Arc`s are actually holding bytes.
+        let mut seen_dirs: std::collections::HashSet<*const u8> =
+            std::collections::HashSet::with_capacity(store.entries.len() / 8 + 16);
         for e in store.entries.iter() {
-            // `Arc<str>` per path: the reference counts sit in a header in front
-            // of the bytes, i.e. 2 × usize the allocation carries beyond `len`.
-            path_bytes += e.path.len() + 2 * std::mem::size_of::<usize>();
+            // `Arc<str>` per directory: the reference counts sit in a header in
+            // front of the bytes, i.e. 2 × usize the allocation carries beyond
+            // its length.
+            if seen_dirs.insert(Arc::as_ptr(&e.dir) as *const u8) {
+                dir_bytes += e.dir.len() + 2 * std::mem::size_of::<usize>();
+            }
             // `Box<str>` per tail: one usize of length in front, then the bytes.
             tail_bytes += e.tail.len() + std::mem::size_of::<usize>();
         }
@@ -706,7 +853,7 @@ impl Index {
             entries,
             capacity,
             entry_bytes: capacity * std::mem::size_of::<Entry>(),
-            path_bytes,
+            dir_bytes,
             tail_bytes,
             map_len,
             map_capacity,
@@ -777,7 +924,7 @@ impl Index {
     pub fn replace(&self, entries: Vec<Entry>, roots: Vec<String>) {
         let mut map = HashMap::with_capacity(entries.len());
         for (i, e) in entries.iter().enumerate() {
-            map.insert(path_hash(&e.path), i as u32);
+            map.insert(parts_hash(e.dir(), e.name()), i as u32);
         }
         let mut store = self.store.write();
         store.entries = entries;
@@ -797,7 +944,7 @@ impl Index {
 
     pub fn upsert(&self, entry: Entry) {
         let mut store = self.store.write();
-        if let Some(idx) = store.slot(&entry.path) {
+        if let Some(idx) = store.slot_parts(entry.dir(), entry.name()) {
             store.entries[idx] = entry;
             // Same slot, different content: a name that did not match before
             // may match now, so a cached candidate list must not be trusted.
@@ -849,23 +996,38 @@ impl Index {
         let mut trees: Vec<(&str, String)> = Vec::new();
         let mut doomed: Vec<usize> = Vec::new();
         for p in paths {
-            match by_path.get(&path_hash(p)).copied() {
+            let (dir, name) = split_path(p);
+            match by_path.get(&parts_hash(dir, name)).copied() {
                 // A directory notification describes its whole subtree.
-                Some(idx) if entries[idx as usize].is_dir && &*entries[idx as usize].path == *p => {
+                Some(idx)
+                    if entries[idx as usize].is_dir
+                        && entries[idx as usize].dir() == dir
+                        && entries[idx as usize].name() == name =>
+                {
+                    doomed.push(idx as usize);
                     trees.push((*p, format!("{}\\", p.trim_end_matches('\\'))));
                 }
                 // Exact hit: one slot, no scan.
-                Some(idx) if &*entries[idx as usize].path == *p => doomed.push(idx as usize),
+                Some(idx)
+                    if entries[idx as usize].dir() == dir && entries[idx as usize].name() == name =>
+                {
+                    doomed.push(idx as usize)
+                }
                 // Unknown path (or a hash that points at a different path):
                 // nothing indexed, nothing under it.
                 _ => {}
             }
         }
         if !trees.is_empty() {
+            // A child of the tree has the tree root *as its directory*, and a
+            // descendant's directory starts with `root\` — so the whole subtree
+            // is one comparison per entry against the shared directory string,
+            // with no path ever assembled.
             for (i, e) in entries.iter().enumerate() {
+                let dir = e.dir();
                 if trees
                     .iter()
-                    .any(|(root, pre)| &*e.path == *root || e.path.starts_with(pre.as_str()))
+                    .any(|(root, pre)| dir == *root || dir.starts_with(pre.as_str()))
                 {
                     doomed.push(i);
                 }
@@ -885,10 +1047,24 @@ impl Index {
     pub fn replace_subtree(&self, root: &str, fresh: Vec<Entry>) -> usize {
         let mut store = self.store.write();
         let Store { entries, by_path } = &mut *store;
-        let prefix = format!("{}\\", root.trim_end_matches('\\'));
+        let root = root.trim_end_matches('\\');
+        let prefix = format!("{}\\", root);
         let mut doomed: Vec<usize> = Vec::new();
+        // The root itself is a child of *its* parent, so the prefix scan below
+        // cannot find it; the map can.
+        let (root_dir, root_name) = split_path(root);
+        if let Some(&idx) = by_path.get(&parts_hash(root_dir, root_name)) {
+            let idx = idx as usize;
+            if entries
+                .get(idx)
+                .is_some_and(|e| e.dir() == root_dir && e.name() == root_name)
+            {
+                doomed.push(idx);
+            }
+        }
         for (i, e) in entries.iter().enumerate() {
-            if &*e.path == root || e.path.starts_with(&prefix) {
+            let dir = e.dir();
+            if dir == root || dir.starts_with(&prefix) {
                 doomed.push(i);
             }
         }
@@ -897,7 +1073,10 @@ impl Index {
         for e in fresh {
             entries.push(e);
             let idx = entries.len() - 1;
-            by_path.insert(path_hash(&entries[idx].path), idx as u32);
+            by_path.insert(
+                parts_hash(entries[idx].dir(), entries[idx].name()),
+                idx as u32,
+            );
         }
         self.reshaped();
         removed
@@ -936,9 +1115,10 @@ fn drop_slots(
             continue;
         }
         let victim = entries.swap_remove(i);
-        by_path.remove(&path_hash(&victim.path));
+        by_path.remove(&parts_hash(victim.dir(), victim.name()));
         if i != last {
-            by_path.insert(path_hash(&entries[i].path), i as u32);
+            let moved = &entries[i];
+            by_path.insert(parts_hash(moved.dir(), moved.name()), i as u32);
         }
     }
     removed
@@ -991,15 +1171,26 @@ struct Persist<'a> {
     version: u32,
     roots: &'a [String],
     built_at: i64,
-    entries: &'a [Entry],
+    entries: &'a [PersistEntry<'a>],
 }
 
 #[derive(Deserialize)]
-struct PersistOwned {
+struct PersistLegacy {
     version: u32,
     roots: Vec<String>,
     built_at: i64,
-    entries: Vec<Entry>,
+    entries: Vec<RawEntry>,
+}
+
+/// A decoded v8 file: the meta, and the entries still split by segment.
+///
+/// The split is what lets the load intern directories segment by segment, in
+/// parallel — one pool each — instead of walking 684k entries on one thread.
+struct SegmentsOwned {
+    version: u32,
+    roots: Vec<String>,
+    built_at: i64,
+    parts: Vec<Vec<RawEntry>>,
 }
 
 /// Everything in a v8 file that is not an entry.
@@ -1081,7 +1272,19 @@ fn save_segmented(index: &Index, file: &Path, segment_entries: usize) -> std::io
         let segments: Vec<Vec<u8>> = store
             .entries
             .par_chunks(segment_size)
-            .map(encode_segment)
+            .map(|chunk| {
+                // A view of the chunk as it goes to disk: two borrows per entry
+                // (the shared directory and the entry itself), no copies, and
+                // the path composed inside each `serialize`.
+                let view: Vec<PersistEntry> = chunk
+                    .iter()
+                    .map(|entry| PersistEntry {
+                        dir: entry.dir(),
+                        entry,
+                    })
+                    .collect();
+                encode_segment(&view)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         crate::debug_log::qs_log(&format!(
             "index: save phases wait={}ms encode={}ms segments={} (meta {} B) entries={} compressed={}",
@@ -1183,7 +1386,7 @@ pub fn peek_version(file: &Path) -> Option<u32> {
 /// and an independent MessagePack array, so nothing is shared between them.
 /// Segment order is file order, so the entry order the ranking depends on is
 /// preserved exactly.
-fn decode_segmented(bytes: &[u8]) -> Option<PersistOwned> {
+fn decode_segmented(bytes: &[u8]) -> Option<SegmentsOwned> {
     use rayon::prelude::*;
 
     if bytes.len() < 12 {
@@ -1218,21 +1421,29 @@ fn decode_segmented(bytes: &[u8]) -> Option<PersistOwned> {
     if meta.version != version {
         return None;
     }
-    let parts: Vec<Vec<Entry>> = spans[1..]
+    // Kept per segment on purpose: the load interns each segment's directories
+    // in its own pool, in parallel, and a directory's entries are written
+    // consecutively, so a directory straddles a segment boundary at most once.
+    let parts: Vec<Vec<RawEntry>> = spans[1..]
         .par_iter()
-        .map(|span| decode_segment::<Vec<Entry>>(span))
+        .map(|span| decode_segment::<Vec<RawEntry>>(span))
         .collect::<Option<Vec<_>>>()?;
-    let total: usize = parts.iter().map(|p| p.len()).sum();
-    let mut entries = Vec::with_capacity(total);
-    for part in parts {
-        entries.extend(part);
-    }
-    Some(PersistOwned {
+    Some(SegmentsOwned {
         version: meta.version,
         roots: meta.roots,
         built_at: meta.built_at,
-        entries,
+        parts,
     })
+}
+
+/// A pre-v8 payload in the shape the load understands: one segment, in order.
+fn legacy_payload(payload: PersistLegacy) -> SegmentsOwned {
+    SegmentsOwned {
+        version: payload.version,
+        roots: payload.roots,
+        built_at: payload.built_at,
+        parts: vec![payload.entries],
+    }
 }
 
 /// Load a previously persisted index.
@@ -1241,6 +1452,7 @@ fn decode_segmented(bytes: &[u8]) -> Option<PersistOwned> {
 /// fresh index from one that has to be rebuilt.
 pub fn load(index: &Index, file: &Path) -> Option<u32> {
     use flate2::read::DeflateDecoder;
+    use rayon::prelude::*;
 
     let read_start = std::time::Instant::now();
     let bytes = std::fs::read(file).ok()?;
@@ -1253,10 +1465,10 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
         // v6/v7: one stream, decoded while decompressing so the 220 MB
         // uncompressed payload never exists as a buffer of its own.
         let mut dec = DeflateDecoder::new(&bytes[12..]);
-        rmp_serde::from_read(&mut dec).ok()?
+        legacy_payload(rmp_serde::from_read::<_, PersistLegacy>(&mut dec).ok()?)
     } else {
         // Legacy index written before compression was introduced.
-        rmp_serde::from_slice::<PersistOwned>(&bytes).ok()?
+        legacy_payload(rmp_serde::from_slice::<PersistLegacy>(&bytes).ok()?)
     };
     let decode_ms = decode_start.elapsed().as_millis();
     // The file buffer is 20 MB and the payload is already its own copy: free it
@@ -1270,15 +1482,40 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
     let version = payload.version;
     let roots = payload.roots;
     let built = payload.built_at;
+    // The file carries one path per entry; the store keeps a directory and a
+    // name. This is where the 684k expanded paths become 47k shared
+    // directories again — the whole point of the split, paid once per load.
+    // One pool per segment, all segments at once: the same work measured
+    // 433 ms on one thread, which is more than the whole rest of the boot.
+    let inter_start = std::time::Instant::now();
+    let total: usize = payload.parts.iter().map(|part| part.len()).sum();
+    let interned: Vec<Vec<Entry>> = payload
+        .parts
+        .into_par_iter()
+        .map(|raw| {
+            let mut pool = DirPool::default();
+            raw.into_iter()
+                .map(|entry| entry.into_entry(&mut pool))
+                .collect::<Vec<Entry>>()
+        })
+        .collect();
+    // Sized up front: a growing vector doubles, and the last doubling alone
+    // would leave 20 MB of never-used slots in the struct bill.
+    let mut entries: Vec<Entry> = Vec::with_capacity(total);
+    for part in interned {
+        entries.extend(part);
+    }
+    let inter_ms = inter_start.elapsed().as_millis();
     crate::debug_log::qs_log(&format!(
-        "index: load phases read={}ms decode={}ms entries={} bytes={} (boot {}ms)",
+        "index: load phases read={}ms decode={}ms share={}ms entries={} bytes={} (boot {}ms)",
         read_ms,
         decode_ms,
-        payload.entries.len(),
+        inter_ms,
+        entries.len(),
         file_len,
         crate::debug_log::boot_ms()
     ));
-    index.replace(payload.entries, roots);
+    index.replace(entries, roots);
     *index.last_built.write() = built;
     // Attribution for the next batch that asks "why 280 MB": the parts, then
     // what Windows says the whole process costs, in one line next to the load
@@ -1393,6 +1630,21 @@ pub(crate) fn is_hidden(meta: &std::fs::Metadata, path: &Path) -> bool {
 /// Build an index entry. `meta` comes from the walker when available to avoid
 /// an extra filesystem round-trip per file.
 pub fn make_entry_with(path: &Path, meta: Option<std::fs::Metadata>) -> Option<Entry> {
+    let full = path.to_string_lossy();
+    let dir: Arc<str> = Arc::from(dir_of(&full));
+    make_entry_in(&dir, path, meta)
+}
+
+/// Build an entry that shares `dir` with the rest of its directory.
+///
+/// The walk reads one directory at a time and builds every entry in it in one
+/// go, so handing the same `Arc` to each of them is what makes a directory cost
+/// its bytes once instead of once per file in it. `dir` must be `dir_of(path)`.
+pub fn make_entry_in(
+    dir: &Arc<str>,
+    path: &Path,
+    meta: Option<std::fs::Metadata>,
+) -> Option<Entry> {
     let meta = match meta {
         Some(m) => m,
         None => std::fs::symlink_metadata(path).ok()?,
@@ -1427,9 +1679,10 @@ pub fn make_entry_with(path: &Path, meta: Option<std::fs::Metadata>) -> Option<E
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
-    let path_str = path.to_string_lossy().to_string();
+    let path_str = path.to_string_lossy();
+    debug_assert_eq!(dir_of(&path_str), dir.as_ref(), "dir must match the path");
     Some(Entry::new(
-        Arc::from(path_str),
+        dir.clone(),
         &name,
         lower.as_deref(),
         &ext,
@@ -1546,7 +1799,7 @@ mod tests {
         assert_eq!(store.by_path.len(), entries.len());
 
         for (i, (a, b)) in entries.iter().zip(store.entries.iter()).enumerate() {
-            assert_eq!(a.path, b.path);
+            assert_eq!(a.path(), b.path());
             assert_eq!(a.name(), b.name());
             assert_eq!(a.lower(), b.lower());
             assert_eq!(a.ext(), b.ext());
@@ -1559,8 +1812,8 @@ mod tests {
             assert_eq!(a.dir(), b.dir());
             // The map key is the path's hash; the entry behind the slot is what
             // proves the path, so both halves are checked here.
-            assert_eq!(store.by_path.get(&path_hash(&b.path)), Some(&(i as u32)));
-            assert_eq!(store.slot(&b.path), Some(i), "slot must find its own path");
+            assert_eq!(store.by_path.get(&parts_hash(b.dir(), b.name())), Some(&(i as u32)));
+            assert_eq!(store.slot(&b.path()), Some(i), "slot must find its own path");
         }
         assert_eq!(store.entries[0].size, 12345);
         assert_eq!(store.entries[0].mtime, 1_700_000_000);
@@ -1605,8 +1858,8 @@ mod tests {
         assert_eq!(peek_version(&file), Some(INDEX_VERSION));
         assert_eq!(load(&loaded, &file), Some(INDEX_VERSION));
         let store = loaded.store.read();
-        let expected: Vec<&str> = entries.iter().map(|e| &*e.path).collect();
-        let got: Vec<&str> = store.entries.iter().map(|e| &*e.path).collect();
+        let expected: Vec<String> = entries.iter().map(|e| e.path()).collect();
+        let got: Vec<String> = store.entries.iter().map(|e| e.path()).collect();
         assert_eq!(got, expected, "segment order must survive the round trip");
         drop(store);
 
@@ -1815,14 +2068,14 @@ mod tests {
                 "{label}: map and vector disagree"
             );
             for (i, e) in store.entries.iter().enumerate() {
-                let got = store.by_path.get(&path_hash(&e.path)).copied();
+                let got = store.by_path.get(&parts_hash(e.dir(), e.name())).copied();
                 assert_eq!(
                     got.map(|v| v as usize),
                     Some(i),
                     "{label}: {} points at {got:?}",
-                    e.path
+                    e.path()
                 );
-                assert_eq!(store.slot(&e.path), Some(i), "{label}: {} lost", e.path);
+                assert_eq!(store.slot(&e.path()), Some(i), "{label}: {} lost", e.path());
             }
             drop(store);
         };
@@ -1880,7 +2133,7 @@ mod tests {
             std::mem::size_of::<Entry>(),
             cost.entry_bytes as f64 / 1048576.0
         );
-        println!("paths     {:.1} MB", cost.path_bytes as f64 / 1048576.0);
+        println!("dirs      {:.1} MB", cost.dir_bytes as f64 / 1048576.0);
         println!("tails     {:.1} MB", cost.tail_bytes as f64 / 1048576.0);
         println!(
             "by_path   {} (cap {}) {:.1} MB",

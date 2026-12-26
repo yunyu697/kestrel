@@ -70,14 +70,35 @@ function Log-Since([long]$offset) {
 Get-Process kestrel -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 400
 
-$webviewBefore = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
 $offset = Log-Size
 $started = Get-Date
 $proc = Start-Process -FilePath $Exe -PassThru
 
+# 只认自己这棵树：msedgewebview2 是很多应用共用的宿主，按「本轮新出现的进程」
+# 筛会把别的 WebView2 应用在测量期间重启的那一套也算进来 —— 实测凭空多出 6 个
+# 进程、合计私有虚高约 170 MB。改成从被测进程往下走父子链。
 function New-WebviewSet {
-  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-    Where-Object { $webviewBefore -notcontains $_.ProcessId }
+  $byParent = @{}
+  foreach ($p in @(Get-CimInstance Win32_Process)) {
+    $pp = [int]$p.ParentProcessId
+    if (-not $byParent.ContainsKey($pp)) { $byParent[$pp] = New-Object System.Collections.ArrayList }
+    [void]$byParent[$pp].Add($p)
+  }
+  $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+  $queue = New-Object System.Collections.Queue
+  $queue.Enqueue([int]$proc.Id)
+  [void]$seen.Add([int]$proc.Id)
+  $set = New-Object System.Collections.ArrayList
+  while ($queue.Count -gt 0) {
+    $id = [int]$queue.Dequeue()
+    if (-not $byParent.ContainsKey($id)) { continue }
+    foreach ($c in $byParent[$id]) {
+      if (-not $seen.Add([int]$c.ProcessId)) { continue }
+      if ($c.Name -eq 'msedgewebview2.exe') { [void]$set.Add($c) }
+      $queue.Enqueue([int]$c.ProcessId)
+    }
+  }
+  $set
 }
 function Sum-Webview([string]$field) {
   $sum = 0.0

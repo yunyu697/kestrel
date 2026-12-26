@@ -28,7 +28,7 @@
 //! unless the app was launched as administrator is worse than none.
 
 use super::scan::Excludes;
-use super::{dir_of, make_entry_with, Index};
+use super::{make_entry_with, Index};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -62,7 +62,7 @@ impl Stats {
 
 /// One entry as the index currently holds it, without cloning the row.
 struct Known {
-    path: std::sync::Arc<str>,
+    path: String,
     size: u64,
     mtime: i64,
     is_dir: bool,
@@ -268,7 +268,7 @@ fn snapshot(index: &Index) -> Vec<(String, String, i64)> {
     let mut dirs = Vec::with_capacity(store.entries.len() / 10);
     for e in store.entries.iter() {
         if e.is_dir {
-            let path = e.path.to_string();
+            let path = e.path();
             let lower = path.to_lowercase();
             dirs.push((path, lower, e.mtime));
         }
@@ -288,10 +288,10 @@ fn children_of(index: &Index, wanted: &HashSet<&str>) -> HashMap<String, Vec<Kno
     }
     let store = index.store.read();
     for e in store.entries.iter() {
-        let parent = dir_of(&e.path);
+        let parent = e.dir();
         if wanted.contains(parent) {
             map.entry(parent.to_string()).or_default().push(Known {
-                path: e.path.clone(),
+                path: e.path(),
                 size: e.size,
                 mtime: e.mtime,
                 is_dir: e.is_dir,
@@ -313,8 +313,8 @@ fn prune_excluded(index: &Index, ex: &Excludes) -> usize {
         store
             .entries
             .iter()
-            .filter(|e| ex.matches(&e.path))
-            .map(|e| e.path.to_string())
+            .filter(|e| ex.matches(&e.path()))
+            .map(|e| e.path())
             .collect()
     };
     if doomed.is_empty() {
@@ -399,7 +399,7 @@ fn reread_dir(
         }
         if let Some(e) = make_entry_with(&path, Some(meta.clone())) {
             if e.is_dir {
-                discovered.push((e.path.to_string(), i64::MIN));
+                discovered.push((e.path(), i64::MIN));
             }
             index.upsert(e);
         }

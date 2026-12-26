@@ -604,7 +604,7 @@ mod tests {
                     .read()
                     .entries
                     .iter()
-                    .any(|e| e.path.as_ref() == wanted);
+                    .any(|e| e.path() == wanted);
                 if found == present || std::time::Instant::now() > deadline {
                     return found;
                 }
@@ -683,7 +683,7 @@ mod tests {
                 .read()
                 .entries
                 .iter()
-                .any(|e| e.path.as_ref() == wanted);
+                .any(|e| e.path() == wanted);
             if hit || std::time::Instant::now() > deadline {
                 break hit;
             }
@@ -742,7 +742,7 @@ mod tests {
         let excludes = vec!["node_modules".to_string()];
         let entries =
             scan::scan_subtree(&base.to_string_lossy(), &excludes, false, 1000).expect("walk");
-        let paths: Vec<String> = entries.iter().map(|e| e.path.to_string()).collect();
+        let paths: Vec<String> = entries.iter().map(|e| e.path()).collect();
 
         let _ = std::fs::remove_dir_all(&base);
         assert!(paths.iter().any(|p| p.ends_with("a.txt")), "{paths:?}");

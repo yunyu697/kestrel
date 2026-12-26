@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.35.0",
+    date: "2026-12-26",
+    title: {
+      zh: "索引里的路径，只存一份",
+      en: "One copy of each path",
+      ja: "索引のパスは一度だけ",
+      es: "Una sola copia de cada ruta",
+      "zh-TW": "索引裡的路徑，只存一份",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引结构 188.7 → 105.5 MB，主进程少占约 83 MB",
+          en: "The index's structures drop from 188.7 MB to 105.5 MB, about 83 MB less private memory in the main process",
+          ja: "索引の構造は 188.7 MB から 105.5 MB に減り、メイン プロセスのプライベート メモリが約 83 MB 減ります",
+          es: "Las estructuras del índice bajan de 188,7 MB a 105,5 MB: unos 83 MB menos de memoria privada en el proceso principal",
+          "zh-TW": "索引結構 188.7 → 105.5 MB，主行程少佔約 83 MB",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "同一目录的文件共用一份父目录，不再各存一整条路径",
+          en: "Files in one folder share a single copy of that folder instead of each carrying a full path",
+          ja: "同じフォルダーのファイルは親フォルダーを共有し、それぞれが完全なパスを持たなくなります",
+          es: "Los archivos de una carpeta comparten una sola copia de esa carpeta en lugar de llevar cada uno una ruta completa",
+          "zh-TW": "同一目錄的檔案共用一份父目錄，不再各存一整條路徑",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "落盘格式不变不重扫磁盘；重建共享按段并行，索引就绪仍约 0.7 s",
+          en: "The on-disk format is unchanged, so an upgrade never re-walks the disks; folders are shared per segment in parallel, and the index is still ready in about 0.7 s",
+          ja: "保存形式は変わらず、ディスクを走査し直すこともありません。親フォルダーの共有はセグメントごとに並列で行い、索引の準備は従来どおり約 0.7 秒です",
+          es: "El formato en disco no cambia y la actualización no vuelve a recorrer los discos; las carpetas se comparten por segmentos en paralelo y el índice sigue listo en unos 0,7 s",
+          "zh-TW": "落盤格式不變不重掃磁碟；重建共享按段並行，索引就緒仍約 0.7 s",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "路径匹配改在目录与名字两段上做，命中不变、全扫少一次拼接",
+          en: "Path matching now works on the folder and the name separately: the same hits, without assembling a path per entry",
+          ja: "パスの照合はフォルダーと名前の二つに分けて行います。結果は同じで、項目ごとにパスを組み立てません",
+          es: "La coincidencia de rutas trabaja ahora sobre la carpeta y el nombre por separado: los mismos resultados, sin montar una ruta por entrada",
+          "zh-TW": "路徑比對改在目錄與名稱兩段上做，命中不變、全掃少一次拼接",
+        },
+      },
+    ],
+  },
+  {
     version: "1.34.0",
     date: "2026-12-26",
     title: {

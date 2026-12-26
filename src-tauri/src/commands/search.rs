@@ -289,7 +289,7 @@ fn frequent_hits(
         let idx = by_path
             .get(&crate::index::path_hash(path))
             .map(|&i| i as usize)
-            .filter(|&i| entries.get(i).is_some_and(|e| &*e.path == path.as_str()));
+            .filter(|&i| entries.get(i).is_some_and(|e| e.path() == path.as_str()));
         let Some(idx) = idx else {
             if let Some(hit) = hit_from_disk(path, *count, lang) {
                 out.push(hit);
@@ -298,7 +298,7 @@ fn frequent_hits(
         };
         let e = &entries[idx];
         out.push(SearchHit {
-            id: e.path.to_string(),
+            id: e.path(),
             kind: if e.is_dir {
                 "folder".into()
             } else {
@@ -306,7 +306,7 @@ fn frequent_hits(
             },
             title: e.name().to_string(),
             subtitle: e.dir().to_string(),
-            path: Some(e.path.to_string()),
+            path: Some(e.path()),
             icon: None,
             score: 900.0 - (*count as f64) * 0.1,
             badge: Some(crate::i18n::tr(lang, "badge.frequent").into()),
@@ -887,7 +887,7 @@ mod tests {
         let by_path: std::collections::HashMap<u64, u32> = entries
             .iter()
             .enumerate()
-            .map(|(i, e)| (crate::index::path_hash(&e.path), i as u32))
+            .map(|(i, e)| (crate::index::parts_hash(e.dir(), e.name()), i as u32))
             .collect();
         let fav_path = fav.to_string_lossy().to_string();
         let used_path = used.to_string_lossy().to_string();

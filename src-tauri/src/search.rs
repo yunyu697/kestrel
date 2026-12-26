@@ -486,7 +486,10 @@ impl<'a> Scorer<'a> {
             }
         }
         if let Some(p) = &q.in_path {
-            if !contains_ci(e.dir(), p) && !contains_ci(&e.path, p) {
+            // The path is stored as its two halves, so this asks both of them.
+            // A term with no `\` in it cannot straddle the join, which is the
+            // only case the whole-path test used to cover and these two do not.
+            if !contains_ci(e.dir(), p) && !contains_ci(e.name(), p) {
                 return None;
             }
         }
@@ -503,8 +506,10 @@ impl<'a> Scorer<'a> {
                 if best.is_none() && self.match_path {
                     // On a path the pattern is allowed anywhere, otherwise
                     // every path query would have to restate the whole drive.
+                    // The name half has already been tried above, so what is
+                    // left of "the path" here is the directories above it.
                     let loose = format!("*{term}*");
-                    merge_best(&mut best, glob_score(&e.path, &loose).map(|s| s * 0.62));
+                    merge_best(&mut best, glob_score(e.dir(), &loose).map(|s| s * 0.62));
                 }
                 total += best?;
                 continue;
@@ -547,16 +552,27 @@ impl<'a> Scorer<'a> {
                 // for a second scan of the path. Substring matching keeps the
                 // useful case (`…\Chrome\…` found by `chrom`) and drops the
                 // noise with it.
-                merge_best(
-                    &mut best,
-                    match_score(&e.path, term, false).map(|s| s * 0.62),
-                );
+                //
+                // The candidate's name has already failed its own match by the
+                // time this runs, so what is left to search is the directory
+                // half — the same bytes, without assembling a path first.
+                merge_best(&mut best, match_score(e.dir(), term, false).map(|s| s * 0.62));
             }
             total += best?;
         }
 
-        let usage_boost = self.usage.get(&*e.path).copied().unwrap_or(0).min(24) as f64 * 3.2;
-        let depth = e.path.matches('\\').count() as f64;
+        // Only reached by entries that matched every term, so assembling the
+        // path here costs one allocation per *candidate*, not per entry scanned.
+        let mut path = String::new();
+        let usage_boost = {
+            path.push_str(e.dir());
+            if !path.is_empty() {
+                path.push('\\');
+            }
+            path.push_str(e.name());
+            self.usage.get(path.as_str()).copied().unwrap_or(0).min(24) as f64 * 3.2
+        };
+        let depth = e.dir().matches('\\').count() as f64 + 1.0;
         let depth_penalty = depth.min(12.0) * 1.6;
         let dir_bonus = if e.is_dir { 8.0 } else { 0.0 };
 
@@ -574,11 +590,11 @@ pub fn kind_of(e: &Entry) -> &'static str {
 
 pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
     SearchHit {
-        id: e.path.to_string(),
+        id: e.path(),
         kind: kind_of(e).to_string(),
         title: e.name().to_string(),
         subtitle: e.dir().to_string(),
-        path: Some(e.path.to_string()),
+        path: Some(e.path()),
         icon: None,
         score,
         badge: if e.is_dir {
@@ -1056,7 +1072,7 @@ mod tests {
             "subtitle was {:?}",
             hit.subtitle
         );
-        assert_eq!(hit.path.as_deref(), Some(&*e.path));
+        assert_eq!(hit.path.as_deref(), Some(e.path().as_str()));
         assert_eq!(hit.badge.as_deref(), Some("md"));
     }
 
@@ -1361,7 +1377,7 @@ mod tests {
         });
         all.into_iter()
             .take(limit)
-            .map(|(_, i)| entries[i].path.to_string())
+            .map(|(_, i)| entries[i].path())
             .collect()
     }
 
@@ -1709,7 +1725,7 @@ mod tests {
             .iter()
             .take(64)
             .enumerate()
-            .map(|(i, e)| (e.path.to_string(), i as u32 % 7))
+            .map(|(i, e)| (e.path(), i as u32 % 7))
             .collect();
         for term in ["c", "chr", "chrom", "chrome"] {
             let q = parse(term);
@@ -1809,7 +1825,7 @@ mod tests {
             let t = Instant::now();
             let mut path_hits = 0u64;
             for e in entries.iter() {
-                if find_ci(e.path.as_bytes(), term.as_bytes()).is_some() {
+                if find_ci(e.path().as_bytes(), term.as_bytes()).is_some() {
                     path_hits += 1;
                 }
             }
@@ -2066,37 +2082,37 @@ mod tests {
 
         let bits = arena.term_bits(&["kestrel-search", "readme", "zzz"]);
         for (i, e) in entries.iter().enumerate() {
-            let in_dir = |t: &str| crate::index::dir_of(&e.path).to_lowercase().contains(t);
+            let in_dir = |t: &str| e.dir().to_lowercase().contains(t);
             assert_eq!(
                 bits[i] & 1 != 0,
                 in_dir("kestrel-search"),
                 "dir on {}",
-                e.path
+                e.path()
             );
             assert!(!in_dir("readme"), "readme is a name, never a fixture dir");
             assert_eq!(
                 bits[i] & 2,
                 0,
                 "name-only term must stay clear on {}",
-                e.path
+                e.path()
             );
-            assert_eq!(bits[i] & 4, 0, "absent term must stay clear on {}", e.path);
+            assert_eq!(bits[i] & 4, 0, "absent term must stay clear on {}", e.path());
         }
         // A directory shared by several entries is marked for all of them. The
         // `docs` entry itself is its own name, not its own directory — the name
         // step covers that one.
         let docs = entries
             .iter()
-            .filter(|e| crate::index::dir_of(&e.path).contains("docs"))
+            .filter(|e| e.dir().contains("docs"))
             .count();
         assert!(docs >= 2, "fixture has more than one entry under docs");
         let bits = arena.term_bits(&["docs"]);
         for (i, e) in entries.iter().enumerate() {
             assert_eq!(
                 bits[i] & 1 != 0,
-                crate::index::dir_of(&e.path).contains("docs"),
+                e.dir().contains("docs"),
                 "docs on {}",
-                e.path
+                e.path()
             );
         }
 
@@ -2108,8 +2124,8 @@ mod tests {
         let refs: Vec<&str> = many.iter().map(|s| s.as_str()).collect();
         let bits = arena.term_bits(&refs);
         for (i, e) in entries.iter().enumerate() {
-            assert_eq!(bits[i] & 1, 1, "first term on {}", e.path);
-            assert_eq!(bits[i] & 0x80, 0, "absent ninth term on {}", e.path);
+            assert_eq!(bits[i] & 1, 1, "first term on {}", e.path());
+            assert_eq!(bits[i] & 0x80, 0, "absent ninth term on {}", e.path());
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
