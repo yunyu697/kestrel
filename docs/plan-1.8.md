@@ -75,9 +75,10 @@
 6. **AH3 · 两条被读数否掉/改掉的做法**：① 「每次启动跑完整 reconcile」——真机历史 96–254 s，跑一次四分钟不收尾，已否；② 「清扫落盘顺手刷新缓存年龄」——落盘会把 `index.bin` 的 mtime 顶到现在，而启动那一关拿 mtime 当「缓存多旧」，删一次目录就等于把 24 小时的新鲜度对账推后一天，改为落盘后把 mtime 复原（AH5）。
 7. **AH3 · 界面与调度**：清扫要占 `scanning` 做互斥（重建不能跑在它下面），但不能冒充扫描——索引是整的、每条查询都答，报成「核对中」等于在刚打开的启动器页脚挂一条不成立的说明。新增 `sweeping` 标志把两者分开（用例 `a_sweep_does_not_read_as_scanning`）。
 8. **AH3 · 一个被读数否掉的「礼貌」做法**：把后台线程降到 `THREAD_PRIORITY_LOWEST` 看着无害，真机上同一趟 15 s 的清扫 **100 s 还没收尾**——最低优先级连 I/O 优先级一起降，慢盘上干脆拿不到磁头。已撤回，两个后台线程按默认优先级跑：便宜才是让路，排到最后不是。这条记在这里，免得下一轮又想「顺手降个优先级」。
-8. **AH3 · 真值核对**：清扫不是只删不掉——用 `reports_what_the_sweep_costs` 在真索引上核对，Documents 下 31 个在线目录全在索引里，缺的 3 个是 `.git` / `.incoming` / `.inbox` 点目录，walker 本就跳过。
-9. **收口**：新用例 `a_subtree_deleted_while_closed_leaves_no_ghosts` / `the_sweep_drops_ghosts_and_changes_nothing_else` / `a_sweep_does_not_read_as_scanning` / `reports_what_the_sweep_costs`（永久 ignored 量具）；真机上确认鬼条目清零、状态不回退、索引与进程占用不涨。
-10. **AH4 · 挂下一批**：现在是「每次启动问全部 6.9 万目录」，换台慢盘或索引变大就是分钟级。正解是 NTFS USN 日志只取「关闭期间真正被删的路径」，判据是启动到清扫收尾 ≤1 s 且不 `read_dir`，日志不可用/非 NTFS 卷回落现清扫。
+9. **AH3 · 真值核对**：清扫不是只删不掉——用 `reports_what_the_sweep_costs` 在真索引上核对，Documents 下 31 个在线目录全在索引里，缺的 3 个是 `.git` / `.incoming` / `.inbox` 点目录，walker 本就跳过。
+10. **收口**：新用例 `a_subtree_deleted_while_closed_leaves_no_ghosts` / `the_sweep_drops_ghosts_and_changes_nothing_else` / `a_sweep_does_not_read_as_scanning` / `reports_what_the_sweep_costs`（永久 ignored 量具）；真机上确认鬼条目清零、状态不回退、索引与进程占用不涨。
+11. **AH4 · 挂下一批**：现在是「每次启动问全部 6.9 万目录」，换台慢盘或索引变大就是分钟级。正解是 NTFS USN 日志只取「关闭期间真正被删的路径」，判据是启动到清扫收尾 ≤1 s 且不 `read_dir`，日志不可用/非 NTFS 卷回落现清扫。
+12. **发版**：`1032e54` / tag `v1.37.0` / Release 498716653（nsis 3,005,823 B、msi 4,497,408 B、便携 zip 3,990,636 B，sha256 `bbbdc5ea…7233a`）；本批两条坑入账 DT-2491、WT-737。
 ## 批 AD · 1.33.0 网页那一半，做成开关（1 项设置 + 1 项量具）
 
 批 AC 只量到「合计 680 → 630 MB，另一半在网页进程」。这一批先把它拆开，再判断那半边有没有能动的部分。
