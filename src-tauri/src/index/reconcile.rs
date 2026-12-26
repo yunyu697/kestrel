@@ -197,52 +197,132 @@ pub fn reconcile(
     stats
 }
 
-/// Drop what is gone, and nothing else.
+/// How long one launch may spend asking "is this still there".
+///
+/// Asking about every indexed directory in one go was 14,968 ms here on 69,110
+/// directories; the same pass on a spinning disk or a network volume is minutes
+/// of I/O per start. Nothing at launch needs the answer that badly, so a launch
+/// buys one slice of the cycle and stores where it got to.
+pub const SWEEP_BUDGET_MS: u128 = 1500;
+
+/// Directories probed between two looks at the clock. Small enough that a slice
+/// cannot overrun its budget by much, large enough to keep the probe threads fed.
+const SWEEP_CHUNK: usize = 32;
+
+/// A slice always moves at least one chunk, however slow the disk is: a budget
+/// that probes nothing would never finish a cycle. It used to be 2,048, which
+/// read fine on paper and cost 8–21 s per slice on this machine's cloud
+/// placeholders — a floor high enough to overrule the budget is not a floor.
+pub const SWEEP_MIN_PROGRESS: usize = SWEEP_CHUNK;
+
+/// Drop what is gone, and nothing else, continuing after `after`.
 ///
 /// The pass above also re-reads every directory whose mtime moved — on this
-/// machine that is ~3,400 `read_dir` calls on top of 58,000 probes and takes
-/// 96 to 254 seconds, which is a fine price once a day and not a fine price on
-/// every start. This is the half of it that answers "the index still lists
-/// paths that no longer exist": one metadata call per indexed directory, no
-/// `read_dir` at all, so it can run at every launch without the user feeling
-/// it. Freshness keeps its old trigger; only ghosts get the new one.
-pub fn sweep_gone(index: &Index, roots: &[String]) -> Stats {
+/// machine that is ~3,400 `read_dir` calls on top of 58,000 probes and takes 96
+/// to 254 seconds, which is a fine price once a day and not a fine price on
+/// every start. This is the half of it that answers "the index still lists paths
+/// that no longer exist": one metadata call per indexed directory, no `read_dir`
+/// at all.
+///
+/// It runs in slices because the per-start price is what has to be bounded, not
+/// the per-cycle one. Each slice walks on from `after` in path order (parents
+/// sort before their children, so a deleted parent still takes its subtree with
+/// it), stops once `budget_ms` has passed and `min_progress` directories are
+/// done, and reports where to continue. `None` means the cycle is complete and
+/// the next launch starts from the beginning.
+///
+/// The trade this makes is stated plainly: a directory deleted while the app was
+/// closed is dropped when the cycle reaches it, which on this machine is about
+/// ten launches rather than every launch. Freshness keeps its own 24-hour pass,
+/// which verifies every directory again and resets the cycle.
+#[cfg(test)]
+pub fn sweep_gone_from(
+    index: &Index,
+    roots: &[String],
+    after: Option<&str>,
+    budget_ms: u128,
+    min_progress: usize,
+) -> (Stats, Option<String>) {
+    let dirs = prepare(index);
+    sweep_dirs(index, &dirs, roots, after, budget_ms, min_progress)
+}
+
+/// The list one cycle walks: every indexed directory, in path order.
+///
+/// Path order, not tree order: the cursor is a path, and any parent still sorts
+/// before its own children, so a deleted parent is always reached before the
+/// entries under it. Preparing it once per cycle is what lets a slice be cheap.
+pub fn prepare(index: &Index) -> Vec<(String, String, i64)> {
+    let mut dirs = snapshot(index);
+    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    dirs
+}
+
+/// One slice of the walk over a list prepared by [`prepare`].
+pub fn sweep_dirs(
+    index: &Index,
+    dirs: &[(String, String, i64)],
+    roots: &[String],
+    after: Option<&str>,
+    budget_ms: u128,
+    min_progress: usize,
+) -> (Stats, Option<String>) {
     let started = std::time::Instant::now();
     let mut stats = Stats::default();
     let root_keys: Vec<String> = roots.iter().map(|r| r.to_lowercase()).collect();
     let mut offline: HashMap<String, bool> = HashMap::new();
 
-    // Parents before children, same as the full pass: a directory that is gone
-    // takes its subtree with it, and the children then cost nothing.
-    let mut dirs = snapshot(index);
-    dirs.sort_by_key(|(path, _, _)| path.len());
+    let mut i = match after {
+        Some(a) => dirs.partition_point(|d| d.0.as_str() <= a),
+        None => 0,
+    };
 
-    let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(dirs.len());
-    for (dir, lower, mtime) in dirs {
+    let mut last: Option<String> = None;
+    while i < dirs.len() {
         if index.cancel.load(Ordering::Relaxed) {
             stats.ms = started.elapsed().as_millis();
-            return stats;
+            return (stats, last.or_else(|| Some(dirs[i].0.clone())));
         }
-        if !index.knows(&dir) || lower.is_empty() {
-            continue;
+        let end = (i + SWEEP_CHUNK).min(dirs.len());
+        let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(end - i);
+        for (dir, lower, mtime) in &dirs[i..end] {
+            if !index.knows(dir) || lower.is_empty() {
+                continue;
+            }
+            if offline_of(lower, &root_keys, &mut offline) {
+                stats.offline += 1;
+                continue;
+            }
+            pending.push((dir.clone(), lower.clone(), *mtime));
         }
-        if offline_of(&lower, &root_keys, &mut offline) {
-            stats.offline += 1;
-            continue;
+        stats.checked += pending.len();
+        if !pending.is_empty() {
+            let probes = probe_mtimes(&pending);
+            for ((dir, _, _), probe) in pending.iter().zip(probes) {
+                if let Probe::Gone = probe {
+                    index.remove_path(dir);
+                    stats.gone += 1;
+                }
+            }
         }
-        pending.push((dir, lower, mtime));
+        last = Some(dirs[end - 1].0.clone());
+        i = end;
+        if i < dirs.len() && stats.checked >= min_progress && started.elapsed().as_millis() >= budget_ms
+        {
+            break;
+        }
     }
 
-    let probes = probe_mtimes(&pending);
-    stats.checked = pending.len();
-    for ((dir, _, _), probe) in pending.into_iter().zip(probes) {
-        if let Probe::Gone = probe {
-            index.remove_path(&dir);
-            stats.gone += 1;
-        }
-    }
     stats.ms = started.elapsed().as_millis();
-    stats
+    let cursor = if i < dirs.len() { last } else { None };
+    (stats, cursor)
+}
+
+
+/// The whole sweep in one call: what the measuring test asks for.
+#[cfg(test)]
+pub fn sweep_gone(index: &Index, roots: &[String]) -> Stats {
+    sweep_gone_from(index, roots, None, u128::MAX, 0).0
 }
 
 /// Metadata probes in flight at once. Each one is a seek on a spinning disk;
@@ -278,7 +358,13 @@ fn probe_mtimes(pending: &[(String, String, i64)]) -> Vec<Probe> {
     let batches: Vec<Vec<(u32, Probe)>> = std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(threads);
         for i in 0..threads {
-            let slice = &order[i * chunk..];
+            // `i * chunk..` would hand every thread the whole tail: thread 0
+            // probes everything, thread 1 everything but the first chunk, and a
+            // start past the end panics on short lists. Each thread gets one
+            // window.
+            let from = (i * chunk).min(order.len());
+            let to = ((i + 1) * chunk).min(order.len());
+            let slice = &order[from..to];
             if slice.is_empty() {
                 break;
             }
@@ -634,6 +720,87 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// A slice stops inside its budget and hands back where it stopped.
+    ///
+    /// The budget is what a launch pays, so the interesting numbers are "how
+    /// much did this start look at" and "did it say where to continue". The stop
+    /// is checked between chunks of 64, so with `min_progress` at two chunks the
+    /// first slice has to cover exactly 128 of the 201 directories.
+    #[test]
+    fn a_sweep_slice_stops_at_its_budget_and_says_where() {
+        let root = temp_root("slice");
+        for i in 0..200 {
+            fs::create_dir_all(root.join(format!("d{i:03}"))).unwrap();
+        }
+        let index = Index::new();
+        seed(&index, &root);
+        let roots = vec![format!("{}\\", root.display())];
+
+        let (first, cursor) = sweep_gone_from(&index, &roots, None, 0, 128);
+        assert_eq!(first.checked, 128, "{}", first.checked);
+        let cursor = cursor.expect("a partial slice has to say where it stopped");
+
+        let (rest, finished) = sweep_gone_from(&index, &roots, Some(&cursor), 0, 128);
+        assert_eq!(rest.checked, 73, "{}", rest.checked);
+        assert!(finished.is_none(), "the cycle should be complete: {finished:?}");
+        // Root plus the 200 directories: two slices add up to the whole list.
+        assert_eq!(first.checked + rest.checked, 201);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// `None` means "the cycle is done", not "start after nothing forever".
+    #[test]
+    fn a_finished_cycle_starts_over() {
+        let root = temp_root("cycle");
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+        let roots = vec![format!("{}\\", root.display())];
+        // Root, `a`, `b` — no files, so every entry is a directory to probe.
+        let total = 3;
+        assert_eq!(index.count(), total);
+
+        let (first, cursor) = sweep_gone_from(&index, &roots, None, 0, 1);
+        assert_eq!(first.checked, total);
+        assert!(cursor.is_none(), "{cursor:?}");
+        let (second, cursor) = sweep_gone_from(&index, &roots, None, 0, 1);
+        assert_eq!(second.checked, total, "a finished cycle must start over");
+        assert!(cursor.is_none(), "{cursor:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The slice that reaches a deleted subtree still takes all of it.
+    ///
+    /// Resuming is only safe because a parent sorts ahead of its own children:
+    /// the directory that reports `Gone` arrives before the entries under it, so
+    /// the subtree never gets skipped by a cursor that landed past the parent.
+    #[test]
+    fn a_deleted_tree_is_dropped_by_the_slice_that_reaches_it() {
+        let root = temp_root("slice-gone");
+        let sub = root.join("sub");
+        fs::create_dir_all(sub.join("deeper")).unwrap();
+        fs::write(sub.join("deeper").join("deep.txt"), b"x").unwrap();
+        fs::write(root.join("keep.txt"), b"k").unwrap();
+        let index = Index::new();
+        seed(&index, &root);
+
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::remove_dir_all(&sub).unwrap();
+        let roots = vec![format!("{}\\", root.display())];
+        let after = root.display().to_string();
+        let (stats, _) = sweep_gone_from(&index, &roots, Some(&after), u128::MAX, 0);
+
+        assert!(stats.gone >= 1, "{stats:?}");
+        assert!(!index.knows(&format!("{}\\sub", root.display())), "{stats:?}");
+        assert!(
+            !index.knows(&format!("{}\\sub\\deeper\\deep.txt", root.display())),
+            "the slice left a ghost: {stats:?}"
+        );
+        assert!(index.knows(&format!("{}\\keep.txt", root.display())));
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_subdirectory_created_with_files_is_indexed_one_level_down() {
         let root = temp_root("deep");
@@ -748,6 +915,71 @@ mod tests {
                 println!("  lost: {l}");
             }
         }
+    }
+
+    /// What one launch's slice costs on a real index, and how many launches a
+    /// whole cycle takes.
+    ///
+    /// The number that matters is not "how long is the sweep" but "how much of
+    /// the user's start does it take", so this walks the cycle with the shipped
+    /// budget and stops when the cycle closes:
+    ///
+    ///   KESTREL_INDEX=%APPDATA%\com.kestrel.launcher\index.bin \
+    ///   cargo test --lib reports_what_one_sweep_slice_costs -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_one_sweep_slice_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(
+            crate::index::load(&index, std::path::Path::new(&path)).is_some(),
+            "load failed"
+        );
+        let roots = vec!["C:\\".to_string(), "D:\\".to_string()];
+        // Prepared once per cycle, exactly as the background walk does it.
+        let prepare_start = std::time::Instant::now();
+        let prepared = prepare(&index);
+        let prepare_ms = prepare_start.elapsed().as_millis();
+        let mut after: Option<String> = None;
+        let mut total = 0usize;
+        let mut launches = 0usize;
+        let mut worst = 0u128;
+        let cycle_start = std::time::Instant::now();
+        loop {
+            let (stats, next) = sweep_dirs(
+                &index,
+                &prepared,
+                &roots,
+                after.as_deref(),
+                SWEEP_BUDGET_MS,
+                SWEEP_MIN_PROGRESS,
+            );
+            launches += 1;
+            total += stats.checked;
+            worst = worst.max(stats.ms);
+            println!(
+                "launch {launches}: checked={} gone={} offline={} took={}ms cursor={}",
+                stats.checked,
+                stats.gone,
+                stats.offline,
+                stats.ms,
+                next.as_deref().unwrap_or("cycle-done")
+            );
+            if next.is_none() || launches >= 40 {
+                break;
+            }
+            after = next;
+        }
+        println!(
+            "cycle: {launches} slices, {total} directories, worst slice {worst}ms, cycle {}ms, budget {}ms, prepared {} in {}ms",
+            cycle_start.elapsed().as_millis(),
+            SWEEP_BUDGET_MS,
+            prepared.len(),
+            prepare_ms
+        );
     }
 
     #[test]

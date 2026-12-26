@@ -27,6 +27,69 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.38.0",
+    date: "2026-12-27",
+    title: {
+      zh: "启动不再替整个盘对账",
+      en: "A start no longer audits a whole disk",
+      ja: "起動時にディスク全体を照合しない",
+      es: "Un arranque ya no audita un disco entero",
+      "zh-TW": "啟動不再替整個盤對帳",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "核对改为按时间切片：每次启动最多 1.5 s，整圈 11.5 s 分 7 片",
+          en: "The \"is this folder still there\" check is now sliced by time: at most 1.5 s per start, 11.5 s in 7 slices in all",
+          ja: "「フォルダーが残っているか」の確認を時間で分割：1 回の起動で最大 1.5 秒、全体は 11.5 秒を 7 分割",
+          es: "La comprobación de «¿sigue existiendo esta carpeta?» va por tramos de tiempo: 1,5 s por arranque, 11,5 s en 7 tramos",
+          "zh-TW": "核對改為按時間切片：每次啟動最多 1.5 s，整圈 11.5 s 分 7 片",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "断点存本地，下次启动接着走；余下后台每 15 s 一片",
+          en: "Each slice stores where it stopped, so the next start carries on; the rest runs in the background, one slice every 15 s",
+          ja: "位置をローカルに保存し、次の起動は続きから。残りはバックグラウンドで 15 秒ごとに 1 分割",
+          es: "Cada tramo guarda dónde se quedó y el siguiente arranque continúa; el resto va en segundo plano, un tramo cada 15 s",
+          "zh-TW": "斷點存本地，下次啟動接著走；餘下後台每 15 s 一片",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每日完整对账照旧，跑完把断点归零，切片只让删除更早消失",
+          en: "The daily full pass is unchanged and resets the cursor when it ends, so slicing only makes deletions vanish sooner",
+          ja: "毎日の完全照合は従来どおりで、終わると位置をリセット。分割は削除の反映を早めるだけです",
+          es: "La pasada completa diaria no cambia y reinicia el cursor al terminar, así que los tramos solo adelantan las eliminaciones",
+          "zh-TW": "每日完整對帳照舊，跑完把斷點歸零，切片只讓刪除更早消失",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "修掉并行核对把「第 i 段」切成「i 段到尾」：6 线程各扫全量、短清单越界",
+          en: "Fixed duplicated work in the parallel check: \"chunk i\" meant \"chunk i to the end\", so six threads each walked everything and a short list went out of bounds",
+          ja: "並列確認の重複を修正：「i 番目の分割」が「i 番目から末尾」になっていて、6 スレッドが全体を走査し、短いリストでは範囲外参照に",
+          es: "Corregido el trabajo duplicado en la comprobación en paralelo: «el tramo i» era «del tramo i al final», así que seis hilos recorrían todo y una lista corta se salía de rango",
+          "zh-TW": "修掉並行核對把「第 i 段」切成「i 段到尾」：6 執行緒各掃全量、短清單越界",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "USN 日志只捞删除路径已实测否掉：非特权无文件名、C: 只留 4.9 小时",
+          en: "Taking only the deleted paths from the USN journal was measured and dropped: unprivileged records carry no name, and C: keeps 4.9 hours",
+          ja: "USN ジャーナルから削除パスだけ取る案は実測で却下：非特権では名前が無く、C: は 4.9 時間分のみ",
+          es: "Tomar del diario USN solo las rutas borradas se midió y se descartó: sin privilegios no hay nombre y C: guarda 4,9 horas",
+          "zh-TW": "USN 日誌只撈刪除路徑已實測否掉：非特權無檔名、C: 只留 4.9 小時",
+        },
+      },
+    ],
+  },
+  {
     version: "1.37.0",
     date: "2026-12-27",
     title: {

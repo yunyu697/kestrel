@@ -23,6 +23,11 @@ impl Paths {
     pub fn index(&self) -> PathBuf {
         self.base.join("index.bin")
     }
+    /// Where the last "are you still there" pass stopped, so the next start
+    /// continues the cycle instead of starting over.
+    pub fn sweep(&self) -> PathBuf {
+        self.base.join("sweep.json")
+    }
     pub fn apps(&self) -> PathBuf {
         self.base.join("apps.json")
     }

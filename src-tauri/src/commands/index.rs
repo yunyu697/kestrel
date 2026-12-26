@@ -129,6 +129,23 @@ pub fn last_reconcile() -> Option<(i64, idx::reconcile::Stats)> {
     LAST_RECONCILE.lock().ok().and_then(|g| g.clone())
 }
 
+/// Take the index for a pass, waiting for a gap instead of giving up.
+///
+/// The sweep holds the index per slice, not per cycle, so a pass that arrives
+/// mid-slice only has to wait for the pause.
+fn claim_index(index: &idx::Index, patience: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + patience;
+    loop {
+        if !index.scanning.swap(true, Ordering::SeqCst) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 /// Bring the loaded index up to date with the disks without walking them.
 ///
 /// This replaces the day-old full rebuild on startup and the rebuild after a
@@ -136,7 +153,11 @@ pub fn last_reconcile() -> Option<(i64, idx::reconcile::Stats)> {
 /// was watching", which every indexed directory's own mtime can answer on its
 /// own — see `index::reconcile`.
 pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
-    if state.index.scanning.swap(true, Ordering::SeqCst) {
+    // Wait for the sweep's next pause instead of giving up: the sweep hands the
+    // index back between slices, and a daily pass that silently skipped itself
+    // because a slice happened to be running is the one failure this cannot have.
+    if !claim_index(&state.index, std::time::Duration::from_secs(90)) {
+        crate::debug_log::qs_log("index: reconcile gave up waiting for the sweep to pause");
         return;
     }
     state.index.cancel.store(false, Ordering::Relaxed);
@@ -166,6 +187,10 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
             if let Ok(mut slot) = LAST_RECONCILE.lock() {
                 *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
             }
+            // A full pass has just verified every directory, so the sweep's
+            // cycle starts over from the beginning rather than resuming a cursor
+            // that was measured against an older index.
+            reset_sweep_cursor(&state.paths);
             // Compressing and rewriting ~20 MB is the only heavy thing a pass
             // does. It now runs on every start rather than once a day, so the
             // "nothing changed" case has to stay free: a quiet pass (nothing
@@ -198,12 +223,31 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
 
 /// Drop the index entries whose directories are gone, on every start.
 ///
+/// Catch up on deletions without a pass that owns the disk.
+///
 /// The full pass below also re-reads every directory whose mtime moved, which
 /// measures 96–254 s on this machine: right once a day, wrong on every launch.
 /// The ghosts this exists for (folders deleted while the app was closed) are
-/// answered by the metadata probes alone — no `read_dir` at all — so the pass
-/// only asks each known directory "are you still there". Measured here on
-/// 69,110 directories: 14,968 ms, 0.22 ms per directory.
+/// answered by the metadata probes alone — no `read_dir` at all — so the work
+/// only asks each known directory "are you still there". Even that is not cheap
+/// here: 69,100 directories measured 222 s of walking in this session's
+/// measurement, most of it on cloud-placeholder and recycle-bin trees, and a
+/// 14.9 s reading for the same code earlier in the day turned out to be a warm
+/// cache rather than the price.
+///
+/// So no launch pays for the whole cycle. A launch pays one slice: walk on from
+/// the cursor in `sweep.json`, stop at `SWEEP_BUDGET_MS`, write back where it
+/// got to. The rest of the cycle trickles in the background, one slice every
+/// [15 s] `SWEEP_PAUSE`, because a slice per launch would need about a hundred
+/// launches to close a cycle — the same as never on a machine that is restarted
+/// once a day. What that costs: a folder deleted between sessions is dropped
+/// when the cycle reaches it, not on the next start. Correctness keeps its own
+/// 24-hour pass, which reads every directory again (deleted subtrees included)
+/// and resets the cycle, so the slice walk only ever shortens the wait.
+///
+/// The index is borrowed for a slice, never for the cycle: the daily pass and an
+/// overflow reconcile both have to be able to step in between slices, and a
+/// sweep holding the index for an hour would starve them into "not today".
 ///
 /// The probe threads run at **normal** priority on purpose. Dropping them to
 /// `THREAD_PRIORITY_LOWEST` looked like the polite thing to do and cost the
@@ -212,57 +256,129 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
 /// on a spinning disk it simply never gets the head. Being cheap is the way to
 /// stay out of the user's way; being last in line is not.
 pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
-    if state.index.scanning.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    state.index.sweeping.store(true, Ordering::SeqCst);
-    state.index.cancel.store(false, Ordering::Relaxed);
     std::thread::Builder::new()
         .name("kestrel-sweep".into())
         .spawn(move || {
             let settings = state.settings.read().clone();
-            let started = std::time::Instant::now();
-            let stats = idx::reconcile::sweep_gone(&state.index, &settings.indexed_drives);
-            crate::debug_log::qs_log(&format!(
-                "index: sweep checked={} gone={} offline={} took {}ms",
-                stats.checked, stats.gone, stats.offline, stats.ms
-            ));
-            if let Ok(mut slot) = LAST_RECONCILE.lock() {
-                *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
-            }
-            // Only a pass that dropped something has anything to write.
-            if stats.gone > 0 && !state.index.cancel.load(Ordering::Relaxed) {
-                // The file's own timestamp is what the next start reads as the
-                // cache's age, and that age decides when fresh files get picked
-                // up. A sweep learns about deletions only, so it must not be
-                // able to push the day-old pass back by a day every time the
-                // user deletes a folder between sessions.
-                let written = std::fs::metadata(state.paths.index())
-                    .and_then(|m| m.modified())
-                    .ok();
-                if let Err(e) = idx::save(&state.index, &state.paths.index()) {
-                    crate::debug_log::qs_log(&format!("index: saving after sweep failed: {e}"));
-                } else if let Some(t) = written {
-                    if let Ok(f) = std::fs::OpenOptions::new()
-                        .write(true)
-                        .open(state.paths.index())
-                    {
-                        let _ = f.set_times(std::fs::FileTimes::new().set_modified(t));
+            let roots = settings.indexed_drives.clone();
+            let cursor_path = state.paths.sweep();
+            let cycle_start = std::time::Instant::now();
+            let mut after = read_sweep_cursor(&cursor_path);
+            // Prepared once per cycle: sorting 69,100 paths again for every
+            // slice would cost more than the probes it schedules.
+            let mut dirs: Option<Vec<(String, String, i64)>> = None;
+            loop {
+                if state.index.scanning.swap(true, Ordering::SeqCst) {
+                    std::thread::sleep(SWEEP_PAUSE);
+                    continue;
+                }
+                state.index.sweeping.store(true, Ordering::SeqCst);
+                if dirs.is_none() {
+                    dirs = Some(idx::reconcile::prepare(&state.index));
+                }
+                let list = dirs.as_deref().unwrap_or(&[]);
+                let (stats, next) = idx::reconcile::sweep_dirs(
+                    &state.index,
+                    list,
+                    &roots,
+                    after.as_deref(),
+                    idx::reconcile::SWEEP_BUDGET_MS,
+                    idx::reconcile::SWEEP_MIN_PROGRESS,
+                );
+                crate::debug_log::qs_log(&format!(
+                    "index: sweep checked={} gone={} offline={} took {}ms cursor={}",
+                    stats.checked,
+                    stats.gone,
+                    stats.offline,
+                    stats.ms,
+                    next.as_deref().unwrap_or("cycle-done")
+                ));
+                // Written even when nothing was found: reaching the end is what
+                // tells the next start to begin again, and a stale cursor means
+                // the same stretch gets walked twice.
+                write_sweep_cursor(&cursor_path, next.as_deref());
+                if let Ok(mut slot) = LAST_RECONCILE.lock() {
+                    *slot = Some((chrono::Local::now().timestamp(), stats.clone()));
+                }
+                // Only a slice that dropped something has anything to write.
+                if stats.gone > 0 && !state.index.cancel.load(Ordering::Relaxed) {
+                    save_after_sweep(&state);
+                }
+                state.index.sweeping.store(false, Ordering::SeqCst);
+                state.index.scanning.store(false, Ordering::SeqCst);
+                match next {
+                    Some(n) => {
+                        after = Some(n);
+                        std::thread::sleep(SWEEP_PAUSE);
+                    }
+                    None => {
+                        let _ = app.emit(
+                            "index://done",
+                            serde_json::json!({
+                                "count": state.index.count(),
+                                "ms": cycle_start.elapsed().as_millis() as u64,
+                                "reconciled": true,
+                            }),
+                        );
+                        break;
                     }
                 }
             }
-            state.index.sweeping.store(false, Ordering::SeqCst);
-            state.index.scanning.store(false, Ordering::SeqCst);
-            let _ = app.emit(
-                "index://done",
-                serde_json::json!({
-                    "count": state.index.count(),
-                    "ms": started.elapsed().as_millis() as u64,
-                    "reconciled": true,
-                }),
-            );
         })
         .ok();
+}
+
+/// How long the background walk waits between slices.
+///
+/// Long enough that the disk is idle most of the time and the user only ever
+/// sees one short slice at a time; short enough that a cycle closes inside one
+/// session rather than across a week of launches.
+const SWEEP_PAUSE: std::time::Duration = std::time::Duration::from_secs(15);
+
+fn read_sweep_cursor(path: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| {
+            v.get("after")
+                .and_then(|a| a.as_str())
+                .map(|s| s.to_string())
+        })
+}
+
+fn write_sweep_cursor(path: &std::path::Path, after: Option<&str>) {
+    let _ = std::fs::write(path, serde_json::json!({ "after": after }).to_string());
+}
+
+/// Persist what a slice dropped, without ageing the cache's own timestamp.
+///
+/// The file's own mtime is what the next start reads as the cache's age, and
+/// that age decides when fresh files get picked up. A sweep learns about
+/// deletions only, so it must not be able to push the day-old pass back by a
+/// day every time the user deletes a folder between sessions.
+fn save_after_sweep(state: &Arc<AppState>) {
+    let written = std::fs::metadata(state.paths.index())
+        .and_then(|m| m.modified())
+        .ok();
+    if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+        crate::debug_log::qs_log(&format!("index: saving after sweep failed: {e}"));
+    } else if let Some(t) = written {
+        if let Ok(f) = std::fs::OpenOptions::new()
+            .write(true)
+            .open(state.paths.index())
+        {
+            let _ = f.set_times(std::fs::FileTimes::new().set_modified(t));
+        }
+    }
+}
+
+/// Point the sweep back at the beginning of its cycle.
+///
+/// A full pass (or a rebuild) has just looked at every directory itself, so
+/// resuming an older cursor would only re-walk a stretch already known good —
+/// and, worse, would silently skip the head of the list for a whole cycle.
+fn reset_sweep_cursor(paths: &crate::state::Paths) {
+    write_sweep_cursor(&paths.sweep(), None);
 }
 
 pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
@@ -282,6 +398,7 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
         .store(state.index.count() > 0, Ordering::Relaxed);
     state.index.cancel.store(false, Ordering::Relaxed);
     state.index.scanned.store(0, Ordering::Relaxed);
+    reset_sweep_cursor(&state.paths);
     if let Some(w) = state.watcher.lock().as_ref() {
         w.paused.store(true, Ordering::Relaxed);
     }
