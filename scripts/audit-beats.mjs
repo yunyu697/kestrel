@@ -699,11 +699,138 @@ if (!/\.shell\[data-preview="bottom"\] \.preview-stack\s*\{[^}]*flex-direction:\
   }
 }
 
+// 15. 跨断点收放的第一帧必须已经收着。断点标志由 ResizeObserver 给出：它在布局后、
+//     绘制前触发，但普通 setState 在那里只是「排了个渲染」，React 会把这一帧先画出去 ——
+//     这一帧里 CSS 的 `clamp(…, 32%, …)` 已经按新窗口宽重算过，面板却是按宽档挂着的，
+//     于是条先缩到 195 px（底部 142 px）再开始收（K-266，1.30.1 实测 86 / 61 px 跳变）。
+//     判据钉四件事：观察器里换挡必须 `flushSync` 落定、槽的收放状态必须在渲染期就并上
+//     `narrow`、摘节点必须排在 `beatMs() + 24` 之后且被打断能取消、两档都要有收放规则。
+//     反证三条，各只红一条：观察器去掉 flushSync / 把收放状态退回只看 previewSqueezed /
+//     把摘节点时机的 `beatMs() + 24` 改成 0。
+{
+  const blocks = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const rule = (css, sel) => {
+    const hit = blocks(css).find((m) => m[1].split(',').some((s) => s.trim() === sel));
+    return hit ? hit[2] : '';
+  };
+  const measure = /const measure = \(\) => \{([\s\S]*?)\n    \};/.exec(launcherTsx)?.[1] ?? '';
+  if (!measure) {
+    fail('squeeze-beat', 'src/launcher/Launcher.tsx', '找不到窗口宽度观察器里的 measure()：第十五类判据失去对象');
+  } else if (!/flushSync\(/.test(measure)) {
+    fail(
+      'squeeze-beat',
+      'src/launcher/Launcher.tsx',
+      '换挡没有同步落定：断点那一帧会先按旧版式画出去，条先缩一半再收（K-266）',
+    );
+  }
+  for (const fn of ['setNarrow', 'setTight']) {
+    if (measure && !new RegExp(`${fn}\\(`).test(measure)) {
+      fail('squeeze-beat', 'src/launcher/Launcher.tsx', `观察器没写 ${fn}：宽度档位不会跟着窗口走`);
+    }
+  }
+  if (!/const slotSqueezed = narrow \|\| previewSqueezed;/.test(launcherTsx)) {
+    fail(
+      'squeeze-beat',
+      'src/launcher/Launcher.tsx',
+      '槽的收放状态没在渲染期并上 `narrow`：新宽度档那一帧槽还是开的',
+    );
+  }
+  if (!/data-squeeze=\{slotSqueezed \? "true" : undefined\}/.test(launcherTsx)) {
+    fail('squeeze-beat', 'src/launcher/Launcher.tsx', '槽的 `data-squeeze` 没接上并好的状态');
+  }
+  if (!/setTimeout\(\(\) => setPreviewMounted\(false\), beatMs\(\) \+ 24\)/.test(launcherTsx)) {
+    fail(
+      'squeeze-beat',
+      'src/launcher/Launcher.tsx',
+      '摘节点的时机不是「收完再加一帧」：面板会在还看得见的时候被拿掉',
+    );
+  }
+  if (!/return \(\) => window\.clearTimeout\(timer\)/.test(launcherTsx)) {
+    fail('squeeze-beat', 'src/launcher/Launcher.tsx', '摘节点的计时器取消不掉：窗口来回拖会留下旧 timer');
+  }
+  const previewEffect = /const slotSqueezed[\s\S]*?\}, \[wantPreview, narrow, previewMounted\]\);/.exec(launcherTsx)?.[0] ?? '';
+  if ((previewEffect.match(/still\(\)/g) || []).length < 2) {
+    fail('squeeze-beat', 'src/launcher/Launcher.tsx', '收放没在两条路径上尊重 `still()`：关掉动效后还会等一拍');
+  }
+  for (const [dock, axis, val] of [
+    ['right', 'width', '0'],
+    ['bottom', 'height', '0'],
+  ]) {
+    const squeeze = rule(cssBare, `.shell[data-preview="${dock}"] .preview-slot[data-squeeze="true"]`);
+    if (!squeeze) {
+      fail('squeeze-beat', 'src/launcher/launcher.css', `「${dock}」档没有收放规则：槽收不起来`);
+    } else {
+      if (!new RegExp(`(^|\\s)${axis}:\\s*${val};`).test(squeeze)) {
+        fail('squeeze-beat', 'src/launcher/launcher.css', `「${dock}」档收放没收 ${axis}: ${val}`);
+      }
+      if (!/pointer-events:\s*none/.test(squeeze)) {
+        fail('squeeze-beat', 'src/launcher/launcher.css', `「${dock}」档收起来时还能被点到：看不见的条会吃掉点击`);
+      }
+    }
+  }
+
+  // 宽档的尺寸必须是「上一次量出来的像素」，不能是重排时由百分比重算的值：
+  // 百分比在同一次样式重算里已经变成新窗口的值，抽屉就会从 195 起手（K-266）。
+  for (const [dock, axis, v] of [
+    ['right', 'width', '--slot-w'],
+    ['bottom', 'height', '--slot-h'],
+  ]) {
+    const wide = rule(cssBare, `.shell[data-preview="${dock}"] .preview-slot`);
+    if (!wide) {
+      fail('squeeze-beat', 'src/launcher/launcher.css', `「${dock}」档没有宽档尺寸`);
+    } else if (!new RegExp(`${axis}:\\s*var\\(${v}`).test(wide)) {
+      fail(
+        'squeeze-beat',
+        'src/launcher/launcher.css',
+        `「${dock}」档的 ${axis} 还是百分比：重排那一次重算会把它改成新窗口的值，抽屉从半截起手`,
+      );
+    }
+    if (measure && !new RegExp(`setProperty\\("${v}"`).test(measure)) {
+      fail('squeeze-beat', 'src/launcher/Launcher.tsx', `观察器没写 ${v}：宽档尺寸没人更新`);
+    }
+  }
+
+  // JS 追不上换挡那一帧，只能靠同断点的媒体查询在窗口重排的同一次样式重算里把槽收起来。
+  // 两处断点必须是同一个数（媒体查询 `max-width: Npx` ↔ JS `clientWidth < N+1`），
+  // 各写各的就会在中间那 1–2 px 里来回抽。
+  const mq = /@media \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/.exec(cssBare);
+  if (!mq) {
+    fail('squeeze-beat', 'src/launcher/launcher.css', '没有同断点的媒体查询：换宽度档那一帧只能等 JS 追上（K-266）');
+  } else {
+    const bp = Number(mq[1]);
+    const jsBp = Number(/el\.clientWidth < (\d+)/.exec(measure)?.[1] ?? NaN);
+    if (!Number.isFinite(jsBp)) {
+      fail('squeeze-beat', 'src/launcher/Launcher.tsx', '观察器里读不到断点常数：两处断点没法比对');
+    } else if (jsBp !== bp + 1) {
+      fail(
+        'squeeze-beat',
+        'src/launcher/launcher.css',
+        `媒体查询断点 ${bp}px 与观察器的 ${jsBp} 对不上：中间那 1–2 px 会一边收一边放`,
+      );
+    }
+    for (const [dock, axis] of [
+      ['right', 'width'],
+      ['bottom', 'height'],
+    ]) {
+      const hit = new RegExp(
+        `\\.shell\\[data-preview="${dock}"\\] \\.preview-slot \\{[^}]*${axis}:\\s*0;`,
+      ).test(mq[2]);
+      if (!hit) {
+        fail(
+          'squeeze-beat',
+          'src/launcher/launcher.css',
+          `媒体查询里没有把「${dock}」档的槽收在 ${axis}: 0：这一档过断点时还是先缩半截`,
+        );
+      }
+    }
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）；关第二次就立刻关；让位槽自裁且槽里的表每档都满格。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）；关第二次就立刻关；让位槽自裁且槽里的表每档都满格；跨断点那一帧已经收着（换挡同步落定、摘节点排在收完之后）。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

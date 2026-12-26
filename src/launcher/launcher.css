@@ -931,15 +931,23 @@
     width var(--dur-fast) var(--ease-in-out),
     height var(--dur-fast) var(--ease-in-out);
 }
+/* The wide size is a pixel value written by the launcher on every resize
+   (`--slot-w` / `--slot-h`), not a percentage resolved here. A `%` is re-clamped
+   inside the very style recalc that the window resize triggers, and a transition
+   that starts in that recalc takes the *new* percentage as its starting value:
+   1120→660 started the drawer at 195 px instead of the 281 px that had been
+   painted (K-266). Reading a variable leaves that recalc with the last written
+   pixel value, so the drawer starts where it was last seen. The clamp stays as
+   the fallback for the first frame, before any measurement exists. */
 .shell[data-preview="right"] .preview-slot {
-  width: clamp(200px, 32%, 288px);
+  width: var(--slot-w, clamp(200px, 32%, 288px));
 }
 .shell[data-preview="right"] .preview-slot[data-squeeze="true"] {
   width: 0;
   pointer-events: none;
 }
 .shell[data-preview="bottom"] .preview-slot {
-  height: clamp(142px, 40%, 208px);
+  height: var(--slot-h, clamp(142px, 40%, 208px));
 }
 .shell[data-preview="bottom"] .preview-slot[data-squeeze="true"] {
   height: 0;
@@ -1862,8 +1870,24 @@
 
 /* ---------------- narrow layout ---------------- */
 
-.shell[data-narrow="true"] .preview {
-  display: none;
+/* The slot has to close inside the style recalc that the window resize itself
+   triggers: the observer fires a frame later, and in that gap the wide layout
+   has already re-clamped the slot to its new percentage (195 px, bottom dock
+   142 px) — the strip snapped before the drawer started (K-266). A media query
+   at the same breakpoint closes it in that recalc; the starting value it
+   animates from is the last pixel width the launcher wrote (`--slot-w`), not the
+   percentage this recalc would resolve. `data-narrow` still drives mounting and
+   `aria-hidden`; the two thresholds must stay in step (the audit reads both
+   numbers, `audit-beats.mjs` 15). */
+@media (max-width: 699px) {
+  .shell[data-preview="right"] .preview-slot {
+    width: 0;
+    pointer-events: none;
+  }
+  .shell[data-preview="bottom"] .preview-slot {
+    height: 0;
+    pointer-events: none;
+  }
 }
 .shell[data-narrow="true"] .foot .optional {
   display: none;

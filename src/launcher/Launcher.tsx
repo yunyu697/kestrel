@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
 import { arriveFlight, beatMs, curveOf, exitRow, ghostBlock, glideRowIntoView, lengthOf, still, widthFlight } from "../shared/motion";
@@ -452,6 +453,10 @@ export default function Launcher() {
   const qsSeq = useRef(0);
   const [narrow, setNarrow] = useState(false);
   const [tight, setTight] = useState(false);
+  // Last value written for each flag, so the resize observer only pays for a
+  // synchronous render when the width class actually flips (K-266).
+  const narrowRef = useRef(false);
+  const tightRef = useRef(false);
   // Icon cache lives in a ref so the loader callback stays stable.
   const iconCache = useRef<Record<string, string>>({});
   const iconPending = useRef<Set<string>>(new Set());
@@ -824,15 +829,45 @@ export default function Launcher() {
   }, [listenEvents]);
 
   // ---- resize observer for narrow layout ----
+  // The observer fires after layout but *before* paint, yet a plain `setState`
+  // there is only scheduled: React renders it after the frame has already been
+  // painted. That one frame is where the breakpoint jump lived — the CSS clamp
+  // (`32%`) had already recomputed against the new window width while the panel
+  // was still mounted on the wide layout, so the strip showed at 195 px for a
+  // frame before the drawer started closing (K-266). Two halves close it:
+  //   · the slot's wide size is a pixel value written here every measure, so the
+  //     recalc that resizes the window still reads the *previous* width and the
+  //     drawer has somewhere to start from (a `%` would hand it the new one);
+  //   · a media query at the same breakpoint closes the slot in that same
+  //     recalc, so the drawer is already leaving on the first frame.
+  // `flushSync` keeps the width class, the mount decision and `aria-hidden` in
+  // that frame too. Both flags are flips only: writing the same value would
+  // re-render the whole launcher on every frame of a drag.
   useEffect(() => {
     const el = shellRef.current;
     if (!el) return;
     const measure = () => {
-      setNarrow(el.clientWidth < 700);
+      const body = bodyRef.current;
+      if (body) {
+        const w = Math.round(Math.min(288, Math.max(200, body.clientWidth * 0.32)));
+        const h = Math.round(Math.min(208, Math.max(142, body.clientHeight * 0.4)));
+        el.style.setProperty("--slot-w", `${w}px`);
+        el.style.setProperty("--slot-h", `${h}px`);
+      }
+      const nextNarrow = el.clientWidth < 700;
       // The footer's search hint is a whole sentence while the index builds.
       // Below this width it cannot sit beside the count and the two buttons
       // without one of them being clipped by the row, so it steps aside.
-      setTight(el.clientWidth < 900);
+      const nextTight = el.clientWidth < 900;
+      const flips =
+        (nextNarrow !== narrowRef.current) || (nextTight !== tightRef.current);
+      if (!flips) return;
+      flushSync(() => {
+        narrowRef.current = nextNarrow;
+        tightRef.current = nextTight;
+        setNarrow(nextNarrow);
+        setTight(nextTight);
+      });
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -1978,6 +2013,11 @@ export default function Launcher() {
   const wantPreview = !!settings?.showPreview && !isPanelMode;
   const [previewMounted, setPreviewMounted] = useState(false);
   const [previewSqueezed, setPreviewSqueezed] = useState(false);
+  // The squeeze has to be readable in the very render that carries the new
+  // width class: `narrow` alone would leave one frame in which the wide layout
+  // had already re-clamped to 195 px (K-266). Both signals mean the same thing
+  // here — the slot is closed — and the effect below only adds the timing.
+  const slotSqueezed = narrow || previewSqueezed;
   useEffect(() => {
     if (!wantPreview) {
       setPreviewMounted(false);
@@ -2563,7 +2603,7 @@ export default function Launcher() {
             /* beat:mount — mounts already squeezed and opens over `--dur-fast` */
             <div
               className="preview-slot"
-              data-squeeze={previewSqueezed ? "true" : undefined}
+              data-squeeze={slotSqueezed ? "true" : undefined}
               aria-hidden={narrow || undefined}
             >
               <PreviewPanel hit={selHit} info={preview} onCopyPath={(p) => { api.clipboardPushText(p); showToast(t("已复制路径")); }} onOpen={(p) => api.openPath(p)} onReveal={(p) => api.revealPath(p)} onRun={(h) => { void runHit(h); }} />

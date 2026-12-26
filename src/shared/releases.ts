@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.31.0",
+    date: "2026-12-26",
+    title: {
+      zh: "断点那一帧",
+      en: "The frame at the breakpoint",
+      ja: "境目に落ちる一コマ",
+      es: "El fotograma del umbral",
+      "zh-TW": "斷點那一幀",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "拖窄窗口时，预览条不再先缩到一半再收：跨过断点的那一帧就已经在收着让位",
+          en: "Narrowing the window no longer shows the preview strip half-shrunk before it starts closing: the frame that crosses the breakpoint is already the strip giving way",
+          ja: "ウィンドウを狭くしたとき、プレビュー欄が半分縮んでから収まることはなくなりました。境目を越える一コマ目から、すでに場所を譲っています",
+          es: "Al estrechar la ventana, la franja de vista previa ya no aparece a medio encoger antes de cerrarse: el fotograma que cruza el umbral ya está cediendo el sitio",
+          "zh-TW": "拖窄視窗時，預覽條不再先縮到一半再收：跨過斷點的那一幀就已經在收著讓位",
+        },
+      },
+    ],
+  },
+  {
     version: "1.30.1",
     date: "2026-12-26",
     title: {
