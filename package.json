@@ -1,7 +1,7 @@
 {
   "name": "kestrel",
   "private": true,
-  "version": "1.31.0",
+  "version": "1.32.0",
   "type": "module",
   "description": "Kestrel - instant file search and launcher for Windows",
   "scripts": {
@@ -30,6 +30,8 @@
     "test:motion": "node scripts/audit-transitions.mjs",
     "test:beats": "node scripts/audit-beats.mjs",
     "perf": "node scripts/perf-smoke.mjs",
+    "res": "pwsh -NoProfile -File scripts/resource-smoke.ps1",
+    "res:check": "pwsh -NoProfile -File scripts/resource-smoke.ps1 -Check",
     "test:perfbaseline": "node scripts/test-perf-baseline.mjs",
     "test:installer": "esbuild scripts/test-installer.mjs --bundle --platform=node --format=esm --outfile=.tmp/installer-test.mjs && node .tmp/installer-test.mjs",
     "test:updatejob": "esbuild scripts/test-updatejob.mjs --bundle --platform=node --format=esm --external:@tauri-apps/* --outfile=.tmp/updatejob-test.mjs && node .tmp/updatejob-test.mjs",

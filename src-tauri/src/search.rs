@@ -462,7 +462,7 @@ impl<'a> Scorer<'a> {
                 _ => {}
             }
         }
-        if !q.exts.is_empty() && (e.is_dir || !q.exts.iter().any(|x| x.as_str() == &*e.ext)) {
+        if !q.exts.is_empty() && (e.is_dir || !q.exts.iter().any(|x| x.as_str() == e.ext())) {
             return None;
         }
         if let Some(min) = q.min_size {
@@ -514,16 +514,16 @@ impl<'a> Scorer<'a> {
             // matching. One AND prunes most entries with zero string work.
             if tmask == 0 || (e.mask & tmask) == tmask {
                 merge_best(&mut best, match_score(e.lower(), term, self.fuzzy));
-                if best.is_none() && self.pinyin && !e.py.is_empty() {
+                if best.is_none() && self.pinyin && !e.py().is_empty() {
                     merge_best(
                         &mut best,
-                        match_score(&e.py, term, self.fuzzy).map(|s| s * 0.94),
+                        match_score(e.py(), term, self.fuzzy).map(|s| s * 0.94),
                     );
                 }
-                if best.is_none() && self.pinyin && !e.pyf.is_empty() {
+                if best.is_none() && self.pinyin && !e.pyf().is_empty() {
                     merge_best(
                         &mut best,
-                        match_score(&e.pyf, term, self.fuzzy).map(|s| s * 0.86),
+                        match_score(e.pyf(), term, self.fuzzy).map(|s| s * 0.86),
                     );
                 }
             }
@@ -576,7 +576,7 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
     SearchHit {
         id: e.path.to_string(),
         kind: kind_of(e).to_string(),
-        title: e.name.to_string(),
+        title: e.name().to_string(),
         subtitle: e.dir().to_string(),
         path: Some(e.path.to_string()),
         icon: None,
@@ -584,7 +584,7 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
         badge: if e.is_dir {
             None
         } else {
-            Some(e.ext.to_string())
+            Some(e.ext().to_string())
         },
         // Size and modification time come straight out of the index entry, so
         // the row can say how big a file is and when it changed without a
@@ -1001,8 +1001,8 @@ mod tests {
         assert!(
             scorer.score(&entry).is_some(),
             "py={:?} pyf={:?}",
-            entry.py,
-            entry.pyf
+            entry.py(),
+            entry.pyf()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1046,7 +1046,7 @@ mod tests {
         let entries = entries(&dir);
         let e = entries
             .iter()
-            .find(|e| &*e.name == "plain.md")
+            .find(|e| e.name() == "plain.md")
             .expect("entry");
         let hit = entry_to_hit(e, 1.0);
         assert_eq!(hit.title, "plain.md");
@@ -1067,7 +1067,7 @@ mod tests {
     fn entry_hit_carries_size_and_mtime() {
         let dir = tree("meta");
         let list = entries(&dir);
-        let file = list.iter().find(|e| &*e.name == "plain.md").expect("file");
+        let file = list.iter().find(|e| e.name() == "plain.md").expect("file");
         let hit = entry_to_hit(file, 1.0);
         let meta = hit.meta.as_ref().expect("meta");
         assert_eq!(meta["size"].as_u64(), Some(file.size));
@@ -1320,18 +1320,18 @@ mod tests {
                 };
                 let name = format!("report{}.txt", i % 40);
                 let path: std::sync::Arc<str> = std::sync::Arc::from(format!(r"{prefix}\{name}"));
-                Entry {
+                Entry::new(
                     path,
-                    name: name.clone().into_boxed_str(),
-                    lower: None,
-                    ext: "txt".into(),
-                    is_dir: false,
-                    size: (i as u64) * 7,
-                    mtime: 0,
-                    py: "".into(),
-                    pyf: "".into(),
-                    mask: 0,
-                }
+                    &name,
+                    None,
+                    "txt",
+                    "",
+                    "",
+                    false,
+                    (i as u64) * 7,
+                    0,
+                    0,
+                )
             })
             .collect()
     }

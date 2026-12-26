@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.32.0",
+    date: "2026-12-26",
+    title: {
+      zh: "起步不排队，条目收成一条",
+      en: "No queue at start, one block per entry",
+      ja: "起動で待たない、項目は一まとめ",
+      es: "Sin cola al arrancar, una pieza por entrada",
+      "zh-TW": "起步不排隊，條目收成一條",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引装载与窗口创建同时开工：能搜的那一刻取两者较慢的一个，不再把两段相加",
+          en: "The index loads while the window is being created: searchable is now the slower of the two, not their sum",
+          ja: "索引の読み込みとウィンドウ生成を同時に始めます。検索できる時刻は遅いほうに合わせ、二つの合計を待ちません",
+          es: "El índice se carga mientras se crea la ventana: poder buscar tarda lo que el más lento, no la suma de ambos",
+          "zh-TW": "索引裝載與視窗建立同時開工：能搜的那一刻取兩者較慢的一個，不再把兩段相加",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "每条索引从 128 字节收到 56 字节：名字、小写与拼音合成一条，常驻跟着降",
+          en: "Each index entry went from 128 bytes to 56: name, lowercased name, extension and pinyin now share one block, and the resident footprint drops with it",
+          ja: "索引 1 件あたり 128 バイトを 56 バイトにしました。名前・小文字名・拡張子・ピンインを一まとめにし、常駐メモリが減ります",
+          es: "Cada entrada del índice pasó de 128 a 56 bytes: nombre, nombre en minúsculas, extensión y pinyin comparten un bloque, y baja el consumo residente",
+          "zh-TW": "每條索引從 128 位元組收到 56 位元組：名字、小寫名、後綴與拼音合成一條，常駐佔用隨之下降",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "占用有了发版前量具：主进程与网页进程一起量，空闲占用涨过基线就见红",
+          en: "A footprint gauge before every release: the app process and its web processes are measured together, and idle usage above the baseline turns red",
+          ja: "発版前の占有量を測る道具を用意しました。本体と Web 側のプロセスをまとめて測り、アイドル時の使用量が基準を超えれば赤になります",
+          es: "Una medida de consumo antes de cada versión: se mide el proceso de la app junto con los de la web, y el uso en reposo por encima de la base se marca en rojo",
+          "zh-TW": "佔用有了發版前量具：主進程與網頁進程一起量，閒置佔用漲過基準就見紅",
+        },
+      },
+    ],
+  },
+  {
     version: "1.31.0",
     date: "2026-12-26",
     title: {

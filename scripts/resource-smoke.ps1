@@ -1,0 +1,192 @@
+# 启动与占用冒烟：量「索引多久就绪」和「常驻吃到多少」。
+#
+#   pwsh -NoProfile -File scripts\resource-smoke.ps1 -Exe <kestrel.exe> [-Check] [-Json]
+#
+# 五段读数（同一台机器、同一个索引、每次都是全新进程）：
+#   1. 索引就绪：qs.log 里这一轮的 `setup: index loaded=… (boot Nms)`，即
+#      「进程起来到索引能搜」——注意这不是用户能打字的那一刻（页面自绘更晚，
+#      那一段归 scripts/perf-smoke.mjs 的「可输入」读数量）。1.32.0 之前索引线程
+#      排在窗口创建之后，这个数必然 ≥ 窗口创建耗时；现在两者并行，它会先落地。
+#   2. 主进程常驻：工作集 / 私有字节（安静 14 秒后取，避开解码期间的尖峰）。
+#   3. WebView2 子进程：本轮新起来的 msedgewebview2 合计，单列出来是因为
+#      它不归 Kestrel 的代码管，但用户看到的是「这个应用吃了多少」。
+#   4. 空闲 CPU：10 秒内不碰窗口，主进程 + 子进程各自占了多少核。
+#   5. 索引条目数：读数没有条目数就没有可比性，换个机器、换个索引全变。
+#
+# -Check 与 docs/perf-res-baseline.json 比，超限 exit 1。这条不进 `npm run gate`
+# （门禁是源码级的，这里要一个官方产物），它是发版链上的一步，理由同
+# test:footer / design:verify。
+param(
+  [string]$Exe,
+  [int]$SettleMs = 14000,
+  [int]$IdleMs = 10000,
+  [switch]$Check,
+  [switch]$Json
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+if (-not $Exe) {
+  # 官方产物可能落在三处：门禁默认 target、本机为省盘配的 CARGO_TARGET_DIR、
+  # 以及 build 脚本里写死的那一个。按顺序找第一份存在的。
+  $candidates = @()
+  if ($env:CARGO_TARGET_DIR) { $candidates += (Join-Path $env:CARGO_TARGET_DIR 'release\kestrel.exe') }
+  $candidates += (Join-Path $root 'src-tauri\target\release\kestrel.exe')
+  $candidates += 'D:\cargo-target\folio\release\kestrel.exe'
+  $Exe = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+if (-not (Test-Path -LiteralPath $Exe)) {
+  Write-Error "找不到产物：$Exe（先出一版官方 CLI 产物，裸 cargo release 产物不作数）"
+  exit 2
+}
+
+$logPath = Join-Path $env:LOCALAPPDATA 'Kestrel\qs.log'
+function Log-Size {
+  if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
+}
+function Log-Since([long]$offset) {
+  if (-not (Test-Path -LiteralPath $logPath)) { return '' }
+  # The writer holds the file open: share it rather than failing the whole run.
+  try {
+    $fs = [IO.File]::Open($logPath, 'Open', 'Read', 'ReadWrite')
+  } catch {
+    return ''
+  }
+  try {
+    if ($offset -ge $fs.Length) { return '' }
+    $fs.Position = $offset
+    $buf = New-Object byte[] ($fs.Length - $offset)
+    $read = $fs.Read($buf, 0, $buf.Length)
+    [Text.Encoding]::UTF8.GetString($buf, 0, $read)
+  } finally {
+    $fs.Dispose()
+  }
+}
+
+Get-Process kestrel -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 400
+
+$webviewBefore = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+$offset = Log-Size
+$started = Get-Date
+$proc = Start-Process -FilePath $Exe -PassThru
+
+function New-WebviewSet {
+  Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+    Where-Object { $webviewBefore -notcontains $_.ProcessId }
+}
+function Sum-Webview([string]$field) {
+  $sum = 0.0
+  foreach ($c in (New-WebviewSet)) {
+    $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+    if ($cp) { $sum += $cp.$field }
+  }
+  $sum
+}
+
+# 1) 索引就绪：等这一轮自己写下的那行（最多 45 s）
+$bootMs = $null; $loadMs = $null; $entries = $null; $decodeMs = $null
+$deadline = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $deadline) {
+  $chunk = Log-Since $offset
+  if ($chunk -match 'setup: index loaded=\S+ count=(\d+) in (\d+)ms \(boot (\d+)ms\)') {
+    $entries = [int]$Matches[1]; $loadMs = [int]$Matches[2]; $bootMs = [int]$Matches[3]
+    if ($chunk -match 'index: load phases read=(\d+)ms decode=(\d+)ms') { $decodeMs = [int]$Matches[2] }
+    break
+  }
+  Start-Sleep -Milliseconds 100
+}
+
+# 2) 安静下来再取占用：解码与重建都在这之后
+$quiet = $SettleMs - [int]((Get-Date) - $started).TotalMilliseconds
+if ($quiet -gt 0) { Start-Sleep -Milliseconds $quiet }
+
+$k = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
+if (-not $k) {
+  Write-Error '进程提前退出了（先确认没有别的 Kestrel 实例占着实例锁）'
+  exit 2
+}
+$webviewCount = (New-WebviewSet | Measure-Object).Count
+$mainWs = [Math]::Round($k.WorkingSet64 / 1MB, 1)
+$mainPriv = [Math]::Round($k.PrivateMemorySize64 / 1MB, 1)
+$webviewWs = [Math]::Round((Sum-Webview 'WorkingSet64') / 1MB, 1)
+$webviewPriv = [Math]::Round((Sum-Webview 'PrivateMemorySize64') / 1MB, 1)
+$totalWs = [Math]::Round($mainWs + $webviewWs, 1)
+# 工作集之和会把各进程共享的 DLL 页重复计一遍，私有字节不会：拿它当主判据。
+$totalPriv = [Math]::Round($mainPriv + $webviewPriv, 1)
+
+# 3) 空闲 CPU
+$cpu0 = $k.TotalProcessorTime.TotalSeconds
+$wcpu0 = Sum-Webview 'TotalProcessorTime'
+$wcpu0s = 0.0
+foreach ($c in (New-WebviewSet)) {
+  $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+  if ($cp) { $wcpu0s += $cp.TotalProcessorTime.TotalSeconds }
+}
+Start-Sleep -Milliseconds $IdleMs
+$k.Refresh()
+$cpu1 = $k.TotalProcessorTime.TotalSeconds
+$wcpu1s = 0.0
+foreach ($c in (New-WebviewSet)) {
+  $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+  if ($cp) { $wcpu1s += $cp.TotalProcessorTime.TotalSeconds }
+}
+$idleCpuPct = [Math]::Round((($cpu1 - $cpu0) / ($IdleMs / 1000.0)) * 100, 2)
+$webviewCpuPct = [Math]::Round((($wcpu1s - $wcpu0s) / ($IdleMs / 1000.0)) * 100, 2)
+
+Get-Process -Id $proc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
+
+$report = [ordered]@{
+  exe            = $Exe
+  indexReadyMs = $bootMs
+  indexLoadMs    = $loadMs
+  indexDecodeMs  = $decodeMs
+  indexEntries   = $entries
+  mainWsMB       = $mainWs
+  mainPrivMB     = $mainPriv
+  webviewCount   = $webviewCount
+  webviewWsMB    = $webviewWs
+  webviewPrivMB  = $webviewPriv
+  totalWsMB      = $totalWs
+  totalPrivMB    = $totalPriv
+  idleCpuPct     = $idleCpuPct
+  webviewCpuPct  = $webviewCpuPct
+}
+
+if ($Json) {
+  $report | ConvertTo-Json -Compress
+} else {
+  $ms = { param($v) if ($null -eq $v) { '—' } else { "$v ms" } }
+  "exe            $($report.exe)"
+  "索引就绪        $(& $ms $bootMs)（加载 $(& $ms $loadMs)，解码 $(& $ms $decodeMs)，$entries 条）"
+  "主进程常驻      $mainWs MB（私有 $mainPriv MB）"
+  "WebView2 子进程 $webviewWs MB（私有 $webviewPriv MB）/ $webviewCount 个"
+  "合计常驻        $totalWs MB（私有 $totalPriv MB）"
+  "空闲 CPU        kestrel $idleCpuPct% / webview $webviewCpuPct% / 合计 $([Math]::Round($idleCpuPct + $webviewCpuPct, 2))%"
+}
+
+if ($Check) {
+  $basePath = Join-Path $root 'docs\perf-res-baseline.json'
+  if (-not (Test-Path -LiteralPath $basePath)) {
+    Write-Error "没有基线文件：$basePath"
+    exit 2
+  }
+  $base = Get-Content -LiteralPath $basePath -Raw | ConvertFrom-Json
+  $tol = [double]$base.tolerance
+  $bad = 0
+  ''
+  "基线（$($base.measuredOn)，容差 $([int]($tol * 100))%）"
+  foreach ($key in $base.metrics.PSObject.Properties.Name) {
+    $want = [double]$base.metrics.$key
+    $got = if ($key -eq 'indexReadyMs') { $bootMs } else { $report[$key] }
+    if ($null -eq $got) { "  · $key 未量到（基线 $want）"; continue }
+    $limit = $want * (1 + $tol)
+    $ok = [double]$got -le $limit
+    if (-not $ok) { $bad++ }
+    "  $(if ($ok) { '✓' } else { '✗' }) $key  $got（基线 $want，上限 $([Math]::Round($limit, 1))）"
+  }
+  if ($bad) {
+    "`n$bad 项超出基线：先确认是不是回退，再决定改代码还是改基线"
+    exit 1
+  }
+}

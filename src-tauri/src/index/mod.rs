@@ -28,34 +28,156 @@ use std::sync::Arc;
 ///   now shares this same `Arc<str>` allocation, so a path costs its bytes once.
 /// * `lower` was a copy of `name` for the 48% of files whose name is already
 ///   lowercase. Those now store `None`.
+///
+/// The five per-name strings, in tail order.
+///
+/// Order is load-bearing: `field()` walks the length header, so appending a
+/// field means appending both the header slot and the accessor.
+const TAIL_NAME: usize = 0;
+const TAIL_LOWER: usize = 1;
+const TAIL_EXT: usize = 2;
+const TAIL_PY: usize = 3;
+const TAIL_PYF: usize = 4;
+const TAIL_FIELDS: usize = 5;
+/// One `u16` byte length per field, at the head of the tail.
+const TAIL_HEADER: usize = TAIL_FIELDS * 2;
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     /// Full path. Shared with the `by_path` key — never store it twice.
     pub path: Arc<str>,
-    pub name: Box<str>,
-    /// Lowercased name, kept for fast matching without re-allocating. `None`
-    /// when `name` is already lowercase, which is the common case.
-    pub lower: Option<Box<str>>,
-    pub ext: Box<str>,
+    /// `name`, lowercased name, `ext`, pinyin initials and full pinyin —
+    /// one allocation, `TAIL_HEADER` bytes of little-endian `u16` lengths then
+    /// the bytes back to back.
+    ///
+    /// These used to be four `Box<str>`s plus an `Option<Box<str>>`: 80 bytes of
+    /// pointers in the struct (the struct itself was 128 B, i.e. 87 MB at 683k
+    /// entries) and three or four heap blocks per entry. The working set that
+    /// bought, and the bar it has to stay under from now on, are recorded in
+    /// `docs/perf-res-baseline.json`. An empty length means "absent", which is
+    /// what `lower` uses to say "the name is already lowercase".
+    tail: Box<str>,
     pub is_dir: bool,
     pub size: u64,
     pub mtime: i64,
-    /// Pinyin initials ("wj" for 文件).
-    pub py: Box<str>,
-    /// Full pinyin without separators.
-    pub pyf: Box<str>,
     /// Bitmap of ASCII letters (bit 0 = 'a') present in name/pinyin — lets the
     /// searcher reject entries with a single AND before any string work.
     pub mask: u32,
 }
 
+/// Largest byte prefix of `s` that fits a `u16` length and does not split a
+/// character. Names are never close to 64 KB; this exists so the unchecked
+/// re-assembly of the tail cannot be handed a broken boundary.
+fn tail_slice(s: &str) -> &[u8] {
+    let bytes = s.as_bytes();
+    if bytes.len() <= u16::MAX as usize {
+        return bytes;
+    }
+    let mut end = u16::MAX as usize;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &bytes[..end]
+}
+
 impl Entry {
+    /// Build an entry, packing the five name strings into one allocation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        path: Arc<str>,
+        name: &str,
+        lower: Option<&str>,
+        ext: &str,
+        py: &str,
+        pyf: &str,
+        is_dir: bool,
+        size: u64,
+        mtime: i64,
+        mask: u32,
+    ) -> Entry {
+        let fields = [
+            (TAIL_NAME, name),
+            (TAIL_LOWER, lower.unwrap_or("")),
+            (TAIL_EXT, ext),
+            (TAIL_PY, py),
+            (TAIL_PYF, pyf),
+        ];
+        let parts: Vec<&[u8]> = fields.iter().map(|(_, f)| tail_slice(f)).collect();
+        let mut buf = Vec::with_capacity(TAIL_HEADER + parts.iter().map(|p| p.len()).sum::<usize>());
+        buf.resize(TAIL_HEADER, 0);
+        for (i, part) in parts.iter().enumerate() {
+            let len = part.len() as u16;
+            buf[2 * i] = (len & 0xff) as u8;
+            buf[2 * i + 1] = (len >> 8) as u8;
+            buf.extend_from_slice(part);
+        }
+        // SAFETY: every part is a byte range of a `&str` that was cut on a char
+        // boundary (`tail_slice`), and concatenating UTF-8 is UTF-8.
+        let tail = unsafe { String::from_utf8_unchecked(buf) }.into_boxed_str();
+        Entry {
+            path,
+            tail,
+            is_dir,
+            size,
+            mtime,
+            mask,
+        }
+    }
+
+    /// One field out of the packed tail.
+    #[inline]
+    fn field(&self, which: usize) -> &str {
+        let b = self.tail.as_bytes();
+        let mut off = TAIL_HEADER;
+        for k in 0..which {
+            off += u16::from_le_bytes([b[2 * k], b[2 * k + 1]]) as usize;
+        }
+        let len = u16::from_le_bytes([b[2 * which], b[2 * which + 1]]) as usize;
+        // SAFETY: the tail was assembled from `&str` byte ranges, so every
+        // length in the header ends on a char boundary.
+        unsafe { std::str::from_utf8_unchecked(&b[off..off + len]) }
+    }
+
+    /// File name as indexed.
+    #[inline]
+    pub fn name(&self) -> &str {
+        self.field(TAIL_NAME)
+    }
+
+    /// Stored lowercase copy, when the name was not already lowercase.
+    #[inline]
+    pub fn lower_raw(&self) -> Option<&str> {
+        let s = self.field(TAIL_LOWER);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+
+    #[inline]
+    pub fn ext(&self) -> &str {
+        self.field(TAIL_EXT)
+    }
+
+    /// Pinyin initials ("wj" for 文件). Empty for ASCII names.
+    #[inline]
+    pub fn py(&self) -> &str {
+        self.field(TAIL_PY)
+    }
+
+    /// Full pinyin without separators. Empty for ASCII names.
+    #[inline]
+    pub fn pyf(&self) -> &str {
+        self.field(TAIL_PYF)
+    }
+
     /// Lowercased name to match against.
     #[inline]
     pub fn lower(&self) -> &str {
-        match &self.lower {
+        match self.lower_raw() {
             Some(l) => l,
-            None => &self.name,
+            None => self.name(),
         }
     }
 
@@ -87,14 +209,14 @@ impl Serialize for Entry {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut t = s.serialize_tuple(ENTRY_FIELDS)?;
         t.serialize_element(&*self.path)?;
-        t.serialize_element(&*self.name)?;
-        t.serialize_element(&self.lower.as_deref())?;
-        t.serialize_element(&*self.ext)?;
+        t.serialize_element(self.name())?;
+        t.serialize_element(&self.lower_raw())?;
+        t.serialize_element(self.ext())?;
         t.serialize_element(&self.is_dir)?;
         t.serialize_element(&self.size)?;
         t.serialize_element(&self.mtime)?;
-        t.serialize_element(&*self.py)?;
-        t.serialize_element(&*self.pyf)?;
+        t.serialize_element(self.py())?;
+        t.serialize_element(self.pyf())?;
         t.serialize_element(&self.mask)?;
         t.end()
     }
@@ -132,18 +254,18 @@ impl<'de> Deserialize<'de> for Entry {
                 let py: String = field(&mut seq, 7)?;
                 let pyf: String = field(&mut seq, 8)?;
                 let mask: u32 = field(&mut seq, 9)?;
-                Ok(Entry {
-                    path: Arc::from(path),
-                    name: name.into_boxed_str(),
-                    lower: lower.map(String::into_boxed_str),
-                    ext: ext.into_boxed_str(),
+                Ok(Entry::new(
+                    Arc::from(path),
+                    &name,
+                    lower.as_deref(),
+                    &ext,
+                    &py,
+                    &pyf,
                     is_dir,
                     size,
                     mtime,
-                    py: py.into_boxed_str(),
-                    pyf: pyf.into_boxed_str(),
                     mask,
-                })
+                ))
             }
         }
 
@@ -1125,11 +1247,7 @@ pub fn make_entry_with(path: &Path, meta: Option<std::fs::Metadata>) -> Option<E
     // Only keep a lowercased copy when it actually differs: for the ~48% of
     // names that are already lowercase this would be a duplicate string.
     let lower = name.to_lowercase();
-    let lower = if lower == name {
-        None
-    } else {
-        Some(lower.into_boxed_str())
-    };
+    let lower = if lower == name { None } else { Some(lower) };
     let ext = if is_dir {
         String::new()
     } else {
@@ -1155,18 +1273,18 @@ pub fn make_entry_with(path: &Path, meta: Option<std::fs::Metadata>) -> Option<E
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let path_str = path.to_string_lossy().to_string();
-    Some(Entry {
-        mask: letter_mask(&[lower.as_deref().unwrap_or(&name), &pyf]),
-        name: name.into_boxed_str(),
-        lower,
-        path: Arc::from(path_str),
-        ext: ext.into_boxed_str(),
+    Some(Entry::new(
+        Arc::from(path_str),
+        &name,
+        lower.as_deref(),
+        &ext,
+        &py,
+        &pyf,
         is_dir,
-        size: if is_dir { 0 } else { meta.len() },
+        if is_dir { 0 } else { meta.len() },
         mtime,
-        py: py.into_boxed_str(),
-        pyf: pyf.into_boxed_str(),
-    })
+        letter_mask(&[lower.as_deref().unwrap_or(&name), &pyf]),
+    ))
 }
 
 #[cfg(test)]
@@ -1205,9 +1323,9 @@ mod tests {
         let plain = entry(&plain.to_string_lossy());
         let shouty = entry(&shouty.to_string_lossy());
 
-        assert!(plain.lower.is_none(), "already lowercase, no copy needed");
+        assert!(plain.lower_raw().is_none(), "already lowercase, no copy needed");
         assert_eq!(plain.lower(), "readme.txt");
-        assert_eq!(shouty.lower.as_deref(), Some("readme.txt"));
+        assert_eq!(shouty.lower_raw(), Some("readme.txt"));
         assert_eq!(shouty.lower(), "readme.txt");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1274,14 +1392,14 @@ mod tests {
 
         for (i, (a, b)) in entries.iter().zip(store.entries.iter()).enumerate() {
             assert_eq!(a.path, b.path);
-            assert_eq!(a.name, b.name);
-            assert_eq!(a.lower, b.lower);
-            assert_eq!(a.ext, b.ext);
+            assert_eq!(a.name(), b.name());
+            assert_eq!(a.lower(), b.lower());
+            assert_eq!(a.ext(), b.ext());
             assert_eq!(a.is_dir, b.is_dir);
             assert_eq!(a.size, b.size);
             assert_eq!(a.mtime, b.mtime);
-            assert_eq!(a.py, b.py);
-            assert_eq!(a.pyf, b.pyf);
+            assert_eq!(a.py(), b.py());
+            assert_eq!(a.pyf(), b.pyf());
             assert_eq!(a.mask, b.mask);
             assert_eq!(a.dir(), b.dir());
             // The map key must be the same allocation as the entry's path.
@@ -1300,9 +1418,9 @@ mod tests {
         let cjk = store
             .entries
             .iter()
-            .find(|e| e.name.ends_with("中文文件.txt"))
+            .find(|e| e.name().ends_with("中文文件.txt"))
             .expect("cjk");
-        assert!(!cjk.pyf.is_empty(), "pinyin was lost");
+        assert!(!cjk.pyf().is_empty(), "pinyin was lost");
         drop(store);
 
         let _ = std::fs::remove_dir_all(&dir);

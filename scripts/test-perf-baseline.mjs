@@ -68,6 +68,45 @@ check(smoke.includes("--check") && smoke.includes("perf-baseline.json"), "perf-s
 // 4) 门禁里必须有这一步，否则这份测试只是摆设
 check(/"perfbaseline"/.test(read("scripts/gate.mjs")), "gate.mjs 里有 perfbaseline 步骤");
 
+// 5) 占用基线（1.32.0）：内存与空闲 CPU 走同一套「比基线」的口径。
+// 它不进 gate（要一个官方产物），但同样是门禁输入：脚本改名、指标被删、
+// 容差被放宽，都必须在这里见红。
+const RES = ["mainWsMB", "mainPrivMB", "totalPrivMB"];
+let res = null;
+try {
+  res = JSON.parse(read("docs/perf-res-baseline.json"));
+} catch (err) {
+  console.error(`✗ docs/perf-res-baseline.json 读不出来：${err.message}`);
+  process.exit(1);
+}
+const resMetrics = res.metrics ?? {};
+for (const key of RES) {
+  const value = resMetrics[key];
+  check(
+    typeof value === "number" && Number.isFinite(value) && value >= 0,
+    `占用基线 ${key} 是数字（${value}）`,
+  );
+}
+const resExtra = Object.keys(resMetrics).filter((k) => !RES.includes(k));
+check(resExtra.length === 0, `没有多余的占用基线指标（${resExtra.join(", ") || "无"}）`);
+check(
+  typeof res.tolerance === "number" && res.tolerance > 0 && res.tolerance <= 0.5,
+  `占用容差在 (0, 50%] 之间（${res.tolerance}）`,
+);
+check(
+  typeof res.measuredOn === "string" && /\d{4}-\d{2}-\d{2}/.test(res.measuredOn),
+  `占用基线标了量于何时何版（${res.measuredOn}）`,
+);
+const resScript = read("scripts/resource-smoke.ps1");
+for (const key of RES) {
+  check(resScript.includes(key), `resource-smoke 里还有 ${key} 这个读数`);
+}
+check(
+  resScript.includes("-Check") && resScript.includes("perf-res-baseline.json"),
+  "resource-smoke 支持 -Check 并读同一份基线",
+);
+check(/"res:check"/.test(read("package.json")), "package.json 里有 res:check 入口");
+
 if (failures) {
   console.error(`\n${failures} 项不通过`);
   process.exit(1);

@@ -716,7 +716,7 @@ mod tests {
         std::fs::write(root.join("settings.conf"), b"x").expect("file");
 
         let entries = scan::scan_subtree(&root.to_string_lossy(), &[], false, 1000).expect("walk");
-        let names: Vec<&str> = entries.iter().map(|e| &*e.name).collect();
+        let names: Vec<&str> = entries.iter().map(|e| e.name()).collect();
 
         let _ = std::fs::remove_dir_all(&base);
         assert!(names.contains(&"triune-panel"), "missing dir: {names:?}");

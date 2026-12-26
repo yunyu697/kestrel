@@ -296,7 +296,7 @@ fn frequent_hits(
             } else {
                 "file".into()
             },
-            title: e.name.to_string(),
+            title: e.name().to_string(),
             subtitle: e.dir().to_string(),
             path: Some(e.path.to_string()),
             icon: None,
