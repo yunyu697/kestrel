@@ -18,6 +18,10 @@
 //     layer is, not from the settled frame — the keyframes only name their end
 //     state, so the CSS exit would start at opacity 1. `exitFromHere` (below)
 //     takes that flight over.
+//   * Closing *again* while that exit is running must land at once: the beat
+//     already committed to the dismissal, so a second click on the same entrance
+//     is 「别等了，马上关」 — never a cancel. Swallowing it while `busy` was a dead
+//     button for the length of the beat (batch X: click at 590, gone at 707).
 //
 // Measured reason to keep the timer off the render path: the dismissed node owns
 // focus. Unmounting it in the same tick as the click is what makes Vim-style
@@ -93,7 +97,16 @@ export function useLayerState<T>(
         return;
       }
       if (next === null || next === false) {
-        if (busy.current) return;
+        // Closing an already-closing layer means "now", not "never mind": the
+        // exit beat has already committed to the dismissal, so a second click
+        // on the same entrance cannot mean its opposite. Swallowing it (the
+        // 1.27.0 shape, `if (busy.current) return`) left the click dead for the
+        // rest of the beat — measured in batch X: click at t=590, layer gone at
+        // t=707, 117 ms of a button that does nothing.
+        if (busy.current) {
+          commit(null);
+          return;
+        }
         if (still()) {
           commit(null);
           return;

@@ -571,11 +571,40 @@ if (!/\.shell\[data-preview="bottom"\] \.preview-stack\s*\{[^}]*flex-direction:\
   fail('reflow-hand-over', 'src/launcher/launcher.css', '底部停靠时 .preview-stack 没横过来：窄条里字段与动作会叠成一列');
 }
 
+// 12. 关第二次就立刻关。退场一启动，这次关闭就已经决了；同一入口再点一次是
+//     「别等了，马上关」，不是撤销。`busy` 里 `return` 等于把按钮按掉一个节拍：
+//     1.27.0 上量到点击 t=590、层到 t=707 才消失，117 ms 里界面毫无反应。
+//     落终态时还必须把在跑的退场计时器停掉，否则这一拍过完旧 timer 再写一次。
+//     反证三条，各只红一条：把 `commit(null)` 改回 `return` → 「又被 return 吞」；
+//     把 busy 分支整段删掉 → 「没落终态」；把 commit 里的 `cancel()` 删掉 →
+//     「没停退场计时器」。
+{
+  const layerState = read('src/shared/layerState.ts');
+  const setBody = /const set = useCallback<LayerSet<T>>\([\s\S]*?\n    \[[\s\S]{0,40}?\n  \);/.exec(layerState)?.[0] ?? '';
+  if (!setBody) {
+    fail('close-ack', 'src/shared/layerState.ts', '找不到 set()：第 12 类判据失去对象');
+  }
+  // 「被 return 吞」与「没落终态」是同一件事的两面，合成一条报：否则一处退步
+  // 会红两行，读的人会以为是两个问题。
+  const swallows = /if \(busy\.current\)\s*return;/.test(setBody);
+  const closesNow = /if \(busy\.current\)\s*\{[\s\S]{0,200}?commit\(null\)/.test(setBody);
+  if (swallows || !closesNow) {
+    fail('close-ack', 'src/shared/layerState.ts', '退场挂起期的第二次关闭被吞掉或还在等剩余节拍：它得马上落终态');
+  }
+  const commitBody = /const commit = useCallback\([\s\S]*?\n    \[/.exec(layerState)?.[0] ?? '';
+  if (!commitBody) {
+    fail('close-ack', 'src/shared/layerState.ts', '找不到 commit()：落终态时清不掉在跑的退场计时器');
+  }
+  if (!/cancel\(\)/.test(commitBody)) {
+    fail('close-ack', 'src/shared/layerState.ts', 'commit() 没停退场计时器：立即关之后旧 timer 还会把同一个层再关一次');
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）；关第二次就立刻关。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

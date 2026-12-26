@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.29.0",
+    date: "2026-12-26",
+    title: {
+      zh: "关第二次就立刻关",
+      en: "Second close, close now",
+      ja: "二度目の「閉じる」はすぐ閉じる",
+      es: "Segundo cierre, cierre inmediato",
+      "zh-TW": "關第二次就立刻關",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "退场还在走时又点了一次同一入口：这一层立刻关掉，不等剩余节拍",
+          en: "Clicking the same entrance again while it is leaving now closes it at once instead of waiting out the rest of the beat",
+          ja: "退出の途中でもう一度同じ入口を押すと、残りのテンポを待たずにその場で閉じます",
+          es: "Volver a pulsar la misma entrada mientras se está cerrando la cierra al instante, sin esperar el resto del compás",
+          "zh-TW": "退場還在走時又點了一次同一入口：這一層立刻關掉，不等剩餘節拍",
+        },
+      },
+    ],
+  },
+  {
     version: "1.28.0",
     date: "2026-12-26",
     title: {
