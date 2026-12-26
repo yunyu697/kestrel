@@ -1,6 +1,6 @@
 //! Query parsing and ranking.
 
-use crate::index::Entry;
+use crate::index::{EntryView, Store};
 use crate::model::SearchHit;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -441,7 +441,7 @@ pub struct Scorer<'a> {
 impl<'a> Scorer<'a> {
     /// Score with no path prefilter — the whole-array shape the tests use.
     #[cfg(test)]
-    pub fn score(&self, e: &Entry) -> Option<f64> {
+    pub fn score(&self, e: &EntryView<'_>) -> Option<f64> {
         self.score_with(e, Self::PATH_TERMS_UNKNOWN)
     }
 
@@ -453,35 +453,35 @@ impl<'a> Scorer<'a> {
     /// occurs somewhere in this path, not where or with what boundaries.
     pub const PATH_TERMS_UNKNOWN: u8 = u8::MAX;
 
-    pub fn score_with(&self, e: &Entry, path_terms: u8) -> Option<f64> {
+    pub fn score_with(&self, e: &EntryView<'_>, path_terms: u8) -> Option<f64> {
         let q = self.query;
         if let Some(kind) = &q.kind {
             match kind.as_str() {
-                "file" if e.is_dir => return None,
-                "folder" | "dir" if !e.is_dir => return None,
+                "file" if e.is_dir() => return None,
+                "folder" | "dir" if !e.is_dir() => return None,
                 _ => {}
             }
         }
-        if !q.exts.is_empty() && (e.is_dir || !q.exts.iter().any(|x| x.as_str() == e.ext())) {
+        if !q.exts.is_empty() && (e.is_dir() || !q.exts.iter().any(|x| x.as_str() == e.ext())) {
             return None;
         }
         if let Some(min) = q.min_size {
-            if e.size < min {
+            if e.entry().size < min {
                 return None;
             }
         }
         if let Some(max) = q.max_size {
-            if e.size > max {
+            if e.entry().size > max {
                 return None;
             }
         }
         if let Some(after) = q.after {
-            if e.mtime < after {
+            if e.entry().mtime < after {
                 return None;
             }
         }
         if let Some(before) = q.before {
-            if e.mtime > before {
+            if e.entry().mtime > before {
                 return None;
             }
         }
@@ -517,7 +517,7 @@ impl<'a> Scorer<'a> {
             // Letters required by the term must be present in name/pinyin for
             // those matches to be possible; otherwise skip straight to path
             // matching. One AND prunes most entries with zero string work.
-            if tmask == 0 || (e.mask & tmask) == tmask {
+            if tmask == 0 || (e.entry().mask & tmask) == tmask {
                 merge_best(&mut best, match_score(e.lower(), term, self.fuzzy));
                 if best.is_none() && self.pinyin && !e.py().is_empty() {
                     merge_best(
@@ -574,21 +574,21 @@ impl<'a> Scorer<'a> {
         };
         let depth = e.dir().matches('\\').count() as f64 + 1.0;
         let depth_penalty = depth.min(12.0) * 1.6;
-        let dir_bonus = if e.is_dir { 8.0 } else { 0.0 };
+        let dir_bonus = if e.is_dir() { 8.0 } else { 0.0 };
 
         Some(total + usage_boost - depth_penalty + dir_bonus)
     }
 }
 
-pub fn kind_of(e: &Entry) -> &'static str {
-    if e.is_dir {
+pub fn kind_of(e: &EntryView<'_>) -> &'static str {
+    if e.is_dir() {
         "folder"
     } else {
         "file"
     }
 }
 
-pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
+pub fn entry_to_hit(e: &EntryView<'_>, score: f64) -> SearchHit {
     SearchHit {
         id: e.path(),
         kind: kind_of(e).to_string(),
@@ -597,7 +597,7 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
         path: Some(e.path()),
         icon: None,
         score,
-        badge: if e.is_dir {
+        badge: if e.is_dir() {
             None
         } else {
             Some(e.ext().to_string())
@@ -605,10 +605,10 @@ pub fn entry_to_hit(e: &Entry, score: f64) -> SearchHit {
         // Size and modification time come straight out of the index entry, so
         // the row can say how big a file is and when it changed without a
         // stat() per hit. A folder carries no size (0 would read as "empty").
-        meta: Some(if e.is_dir {
-            serde_json::json!({ "mtime": e.mtime })
+        meta: Some(if e.is_dir() {
+            serde_json::json!({ "mtime": e.entry().mtime })
         } else {
-            serde_json::json!({ "size": e.size, "mtime": e.mtime })
+            serde_json::json!({ "size": e.entry().size, "mtime": e.entry().mtime })
         }),
     }
 }
@@ -716,8 +716,8 @@ impl TopK {
 /// The whole-array search. Only the tests need this shape now; the command
 /// goes through `search_entries_in`, which can also narrow.
 #[cfg(test)]
-pub fn search_entries(entries: &[Entry], scorer: &Scorer, limit: usize) -> (Vec<SearchHit>, usize) {
-    let (hits, total, _) = search_entries_in(entries, scorer, limit, None);
+pub fn search_entries(store: &Store, scorer: &Scorer, limit: usize) -> (Vec<SearchHit>, usize) {
+    let (hits, total, _) = search_entries_in(store, scorer, limit, None);
     (hits, total)
 }
 
@@ -769,12 +769,12 @@ pub struct Only<'a> {
 /// The whole-array search without a path prefilter — tests only.
 #[cfg(test)]
 pub fn search_entries_in(
-    entries: &[Entry],
+    store: &Store,
     scorer: &Scorer,
     limit: usize,
     only: Option<Only<'_>>,
 ) -> (Vec<SearchHit>, usize, Vec<u32>) {
-    search_entries_with_arena(entries, scorer, limit, only, None)
+    search_entries_with_arena(store, scorer, limit, only, None)
 }
 
 /// Same search, with the entry path arena available as a prefilter.
@@ -785,13 +785,13 @@ pub fn search_entries_in(
 /// scan to completion on purpose (`do_search` uses the cancellable form).
 #[allow(dead_code)]
 pub fn search_entries_with_arena(
-    entries: &[Entry],
+    store: &Store,
     scorer: &Scorer,
     limit: usize,
     only: Option<Only<'_>>,
     arena: Option<&crate::index::PathArena>,
 ) -> (Vec<SearchHit>, usize, Vec<u32>) {
-    search_entries_cancellable(entries, scorer, limit, only, arena, None)
+    search_entries_cancellable(store, scorer, limit, only, arena, None)
         .expect("no cancel probe was passed, so the scan cannot abort")
 }
 
@@ -802,7 +802,7 @@ pub fn search_entries_with_arena(
 /// `None` when it was abandoned — the caller must then drop the result instead of
 /// publishing it, because the match list it collected is partial.
 pub fn search_entries_cancellable(
-    entries: &[Entry],
+    store: &Store,
     scorer: &Scorer,
     limit: usize,
     only: Option<Only<'_>>,
@@ -817,10 +817,10 @@ pub fn search_entries_cancellable(
     const ARENA_MIN_SCAN: usize = 40_000;
     let scanned = match &only {
         Some(o) => {
-            let end = o.tail.end.min(entries.len()).max(o.tail.start);
+            let end = o.tail.end.min(store.len()).max(o.tail.start);
             o.slots.len() + (end - o.tail.start)
         }
-        None => entries.len(),
+        None => store.len(),
     };
     // Only worth computing when the scorer would probe paths at all, when the
     // scan is big enough to amortise it, and only for terms the run uses (the
@@ -828,7 +828,7 @@ pub fn search_entries_cancellable(
     let path_bits = match arena {
         Some(a)
             if scorer.match_path
-                && a.len() == entries.len()
+                && a.len() == store.len()
                 && scanned >= ARENA_MIN_SCAN
                 && scorer.query.terms.iter().any(|t| t.len() >= 2) =>
         {
@@ -863,7 +863,7 @@ pub fn search_entries_cancellable(
             Some(b) => b[i as usize],
             None => Scorer::PATH_TERMS_UNKNOWN,
         };
-        match scorer.score_with(&entries[i as usize], bits) {
+        match scorer.score_with(&store.view(i as usize), bits) {
             Some(score) => {
                 top.push(Cand { score, idx: i });
                 matched.push(i);
@@ -880,7 +880,7 @@ pub fn search_entries_cancellable(
 
     let (top, total, matched) = match only {
         Some(only) => {
-            let end = only.tail.end.min(entries.len()).max(only.tail.start);
+            let end = only.tail.end.min(store.len()).max(only.tail.start);
             only.slots
                 .par_iter()
                 .copied()
@@ -893,7 +893,7 @@ pub fn search_entries_cancellable(
                 .fold(init, one)
                 .reduce(init, join)
         }
-        None => (0..entries.len() as u32)
+        None => (0..store.len() as u32)
             .into_par_iter()
             .fold(init, one)
             .reduce(init, join),
@@ -903,7 +903,7 @@ pub fn search_entries_cancellable(
         .into_sorted()
         .into_iter()
         .take(limit)
-        .map(|c| entry_to_hit(&entries[c.idx as usize], c.score))
+        .map(|c| entry_to_hit(&store.view(c.idx as usize), c.score))
         .collect();
     if aborted.load(std::sync::atomic::Ordering::Relaxed) {
         // A partial match list must never reach the caller: the next query would
@@ -931,11 +931,13 @@ mod tests {
         dir
     }
 
-    fn entries(dir: &Path) -> Vec<Entry> {
-        ["README.TXT", r"docs\plain.md", r"docs\会议记录.txt", "docs"]
-            .iter()
-            .map(|p| crate::index::make_entry(&dir.join(p)).expect("entry"))
-            .collect()
+    fn entries(dir: &Path) -> Store {
+        crate::index::store_from(
+            ["README.TXT", r"docs\plain.md", r"docs\会议记录.txt", "docs"]
+                .iter()
+                .map(|p| crate::index::make_entry(&dir.join(p)).expect("entry"))
+                .collect(),
+        )
     }
 
     fn run(dir: &Path, raw: &str, match_path: bool) -> Vec<SearchHit> {
@@ -1014,6 +1016,8 @@ mod tests {
             fuzzy: false,
             wildcard: false,
         };
+        let store = crate::index::store_from(vec![entry]);
+        let entry = store.view(0);
         assert!(
             scorer.score(&entry).is_some(),
             "py={:?} pyf={:?}",
@@ -1064,7 +1068,7 @@ mod tests {
             .iter()
             .find(|e| e.name() == "plain.md")
             .expect("entry");
-        let hit = entry_to_hit(e, 1.0);
+        let hit = entry_to_hit(&e, 1.0);
         assert_eq!(hit.title, "plain.md");
         assert_eq!(hit.subtitle, e.dir());
         assert!(
@@ -1084,16 +1088,16 @@ mod tests {
         let dir = tree("meta");
         let list = entries(&dir);
         let file = list.iter().find(|e| e.name() == "plain.md").expect("file");
-        let hit = entry_to_hit(file, 1.0);
+        let hit = entry_to_hit(&file, 1.0);
         let meta = hit.meta.as_ref().expect("meta");
-        assert_eq!(meta["size"].as_u64(), Some(file.size));
-        assert_eq!(meta["mtime"].as_i64(), Some(file.mtime));
+        assert_eq!(meta["size"].as_u64(), Some(file.entry().size));
+        assert_eq!(meta["mtime"].as_i64(), Some(file.entry().mtime));
 
-        let folder = list.iter().find(|e| e.is_dir).expect("folder");
-        let hit = entry_to_hit(folder, 1.0);
+        let folder = list.iter().find(|e| e.is_dir()).expect("folder");
+        let hit = entry_to_hit(&folder, 1.0);
         let meta = hit.meta.as_ref().expect("meta");
         assert!(meta.get("size").is_none(), "a folder has no size");
-        assert_eq!(meta["mtime"].as_i64(), Some(folder.mtime));
+        assert_eq!(meta["mtime"].as_i64(), Some(folder.entry().mtime));
     }
 
     /// Run real queries against a real index file. Skipped unless
@@ -1152,7 +1156,7 @@ mod tests {
             };
             let store = index.store.read();
             let t = std::time::Instant::now();
-            let (hits, total) = search_entries(&store.entries, &scorer, 10);
+            let (hits, total) = search_entries(&store, &scorer, 10);
             println!(
                 "{raw:>16} -> {total} matched, top {} in {:?}: {:?}",
                 hits.len(),
@@ -1268,7 +1272,10 @@ mod tests {
         // string no file can carry on Windows, so it must match nothing.
         let dir = tree("wildcard-off");
         std::fs::write(dir.join("abc.md"), b"x").expect("file");
-        let e = crate::index::make_entry(&dir.join("abc.md")).expect("entry");
+        let store = crate::index::store_from(vec![
+            crate::index::make_entry(&dir.join("abc.md")).expect("entry"),
+        ]);
+        let e = store.view(0);
         for (on, expect_hit) in [(true, true), (false, false)] {
             let q = parse("a?c*");
             let scorer = Scorer {
@@ -1321,8 +1328,8 @@ mod tests {
     /// A synthetic corpus: `n` files whose names and depths collide on purpose,
     /// because ties are exactly where a bounded top-K can differ from a full
     /// sort if the tie-break is not written down.
-    fn corpus(n: usize) -> Vec<Entry> {
-        (0..n)
+    fn corpus(n: usize) -> Store {
+        let entries: Vec<crate::index::PendingEntry> = (0..n)
             .map(|i| {
                 let depth = i % 7;
                 let dir = (0..depth)
@@ -1336,7 +1343,7 @@ mod tests {
                 };
                 let name = format!("report{}.txt", i % 40);
                 let path: std::sync::Arc<str> = std::sync::Arc::from(format!(r"{prefix}\{name}"));
-                Entry::new(
+                crate::index::PendingEntry::new(
                     path,
                     &name,
                     None,
@@ -1349,10 +1356,11 @@ mod tests {
                     0,
                 )
             })
-            .collect()
+            .collect();
+        crate::index::store_from(entries)
     }
 
-    fn brute_force(entries: &[Entry], raw: &str, limit: usize) -> Vec<String> {
+    fn brute_force(entries: &Store, raw: &str, limit: usize) -> Vec<String> {
         let q = parse(raw);
         let usage = HashMap::new();
         let scorer = Scorer {
@@ -1366,7 +1374,7 @@ mod tests {
         let mut all: Vec<(f64, usize)> = entries
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| scorer.score(e).map(|s| (s, i)))
+            .filter_map(|(i, e)| scorer.score(&e).map(|s| (s, i)))
             .collect();
         // Same order the heap is supposed to produce: score first, index as the
         // tie-break so two identical queries can never swap rows.
@@ -1377,7 +1385,7 @@ mod tests {
         });
         all.into_iter()
             .take(limit)
-            .map(|(_, i)| entries[i].path())
+            .map(|(_, i)| entries.view(i).path())
             .collect()
     }
 
@@ -1455,9 +1463,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("alphabet")).expect("dir");
         std::fs::write(dir.join("alphabet").join("nope.bin"), b"x").expect("file");
-        let entries: Vec<Entry> = crate::index::make_entry(&dir.join("alphabet").join("nope.bin"))
-            .into_iter()
-            .collect();
+        let entries = crate::index::store_from(
+            crate::index::make_entry(&dir.join("alphabet").join("nope.bin"))
+                .into_iter()
+                .collect(),
+        );
         let usage = HashMap::new();
         let hits = |raw: &str| {
             let q = parse(raw);
@@ -1492,10 +1502,12 @@ mod tests {
         for i in 0..80 {
             std::fs::write(dir.join(format!("ch{i:02}.txt")), b"x").expect("file");
         }
-        let entries: Vec<Entry> = std::fs::read_dir(&dir)
-            .expect("read")
-            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
-            .collect();
+        let entries = crate::index::store_from(
+            std::fs::read_dir(&dir)
+                .expect("read")
+                .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+                .collect(),
+        );
         assert!(entries.len() >= 80);
         let usage = HashMap::new();
         let q = parse("ch");
@@ -1541,11 +1553,13 @@ mod tests {
         ] {
             std::fs::write(dir.join(extra), b"x").expect("file");
         }
-        let entries: Vec<Entry> = std::fs::read_dir(&dir)
-            .expect("read")
-            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
-            .chain([crate::index::make_entry(&dir.join("chrome-profile")).expect("entry")])
-            .collect();
+        let entries = crate::index::store_from(
+            std::fs::read_dir(&dir)
+                .expect("read")
+                .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+                .chain([crate::index::make_entry(&dir.join("chrome-profile")).expect("entry")])
+                .collect(),
+        );
         assert!(entries.len() > 40);
 
         let usage = HashMap::new();
@@ -1589,10 +1603,12 @@ mod tests {
     #[test]
     fn a_narrowed_search_still_sees_entries_appended_meanwhile() {
         let dir = tree("narrow-tail");
-        let mut entries: Vec<Entry> = std::fs::read_dir(&dir)
-            .expect("read")
-            .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
-            .collect();
+        let mut entries = crate::index::store_from(
+            std::fs::read_dir(&dir)
+                .expect("read")
+                .filter_map(|e| crate::index::make_entry(&e.ok()?.path()))
+                .collect(),
+        );
         let usage = HashMap::new();
         let score = |raw: &str| Scorer {
             query: Box::leak(Box::new(parse(raw))),
@@ -1675,15 +1691,15 @@ mod tests {
         let ver = crate::index::load(&index, &file);
         eprintln!("load {:?} -> {:?}", t0.elapsed(), ver);
         let store = index.store.read();
-        let entries = &store.entries;
+        let entries = &store;
         eprintln!("entries = {}", entries.len());
 
         for term in ["c", "chr", "chrom", "chrome", "zzzzzz"] {
             let tmask = term.bytes().fold(0u32, |m, b| m | 1 << (b - b'a'));
             let t = Instant::now();
             let mut n = 0usize;
-            for e in entries {
-                if e.mask & tmask == tmask {
+            for e in entries.iter() {
+                if e.entry().mask & tmask == tmask {
                     n += 1;
                 }
             }
@@ -1773,7 +1789,7 @@ mod tests {
         let index = crate::index::Index::new();
         let _ = crate::index::load(&index, &file);
         let store = index.store.read();
-        let entries = &store.entries;
+        let entries = &store;
         eprintln!("entries = {}", entries.len());
 
         for term in [
@@ -1800,7 +1816,7 @@ mod tests {
             let tmask = term.bytes().fold(0u32, |m, b| m | 1 << (b - b'a'));
             let mut pass = 0u64;
             for e in entries.iter() {
-                if e.mask & tmask == tmask {
+                if e.entry().mask & tmask == tmask {
                     pass += 1;
                 }
             }
@@ -1813,7 +1829,7 @@ mod tests {
             let t = Instant::now();
             let mut name_hits = 0u64;
             for e in entries.iter() {
-                if e.mask & tmask == tmask
+                if e.entry().mask & tmask == tmask
                     && find_ci(e.lower().as_bytes(), term.as_bytes()).is_some()
                 {
                     name_hits += 1;
@@ -1861,7 +1877,7 @@ mod tests {
             return;
         }
         let store = index.store.read();
-        let entries = &store.entries;
+        let entries = &store;
         eprintln!("entries = {}", entries.len());
 
         let t = Instant::now();
@@ -1942,7 +1958,7 @@ mod tests {
             return;
         }
         let store = index.store.read();
-        let entries = &store.entries;
+        let entries = &store;
         let arena = crate::index::PathArena::build(entries, 0);
         eprintln!("entries = {} / arena {} dirs", entries.len(), arena.dir_count());
 
@@ -2013,7 +2029,7 @@ mod tests {
             return;
         }
         let store = index.store.read();
-        let entries = &store.entries;
+        let entries = &store;
         let arena = crate::index::PathArena::build(entries, 0);
         let cores = std::thread::available_parallelism()
             .map(|n| n.get())

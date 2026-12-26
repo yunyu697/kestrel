@@ -265,8 +265,7 @@ fn app_group(lnk: &str, name: &str) -> String {
 }
 
 fn frequent_hits(
-    entries: &[crate::index::Entry],
-    by_path: &std::collections::HashMap<u64, u32>,
+    store: &crate::index::Store,
     usage: &std::collections::HashMap<String, u32>,
     fav_paths: &std::collections::HashSet<String>,
     lang: &str,
@@ -286,20 +285,21 @@ fn frequent_hits(
         // the entry behind it confirms the path — a stale usage record for a
         // file that moved must fall through to the disk, not render the
         // neighbour that happens to share the slot.
-        let idx = by_path
+        let idx = store
+            .by_path
             .get(&crate::index::path_hash(path))
             .map(|&i| i as usize)
-            .filter(|&i| entries.get(i).is_some_and(|e| e.path() == path.as_str()));
+            .filter(|&i| i < store.len() && store.view(i).path() == path.as_str());
         let Some(idx) = idx else {
             if let Some(hit) = hit_from_disk(path, *count, lang) {
                 out.push(hit);
             }
             continue;
         };
-        let e = &entries[idx];
+        let e = store.view(idx);
         out.push(SearchHit {
             id: e.path(),
-            kind: if e.is_dir {
+            kind: if e.is_dir() {
                 "folder".into()
             } else {
                 "file".into()
@@ -466,8 +466,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         {
             let store = st.index.store.read();
             let frequent = frequent_hits(
-                &store.entries,
-                &store.by_path,
+                &store,
                 &usage,
                 &fav_paths,
                 &settings.language,
@@ -621,7 +620,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         // Read under the same read lock as the entries themselves: mutators
         // bump `shape` while holding the write lock, so this pair is coherent.
         let shape = st.index.shape();
-        let base_len = store.entries.len();
+        let base_len = store.len();
         let only = prev.as_ref().and_then(|p| {
             (p.shape == shape && search::narrows_from(&p.query, raw)).then_some(search::Only {
                 slots: &p.matched,
@@ -633,7 +632,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         // index. Built (or extended) here, under the same read lock as the
         // entries it describes.
         let t_arena = std::time::Instant::now();
-        let arena = st.index.arena_for(&store.entries, shape);
+        let arena = st.index.arena_for(&store, shape);
         if first {
             arena_ms = t_arena.elapsed().as_secs_f64() * 1000.0;
             // Touching the pool here makes its one-off init land in the mark
@@ -645,7 +644,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         }
         let t_scan = std::time::Instant::now();
         let scanned = search::search_entries_cancellable(
-            &store.entries,
+            &store,
             &scorer,
             max,
             only.clone(),
@@ -671,7 +670,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
                 aborted: true,
             };
         };
-        entries_seen = store.entries.len();
+        entries_seen = store.len();
         narrowed_used = only.is_some();
         scan_shape = shape;
         total_matched = total;
@@ -880,15 +879,12 @@ mod tests {
         let used = dir.join("notes.txt");
         std::fs::write(&used, b"x").expect("file");
 
-        let entries: Vec<crate::index::Entry> = [&fav, &used]
-            .iter()
-            .map(|p| crate::index::make_entry(p).expect("entry"))
-            .collect();
-        let by_path: std::collections::HashMap<u64, u32> = entries
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (crate::index::parts_hash(e.dir(), e.name()), i as u32))
-            .collect();
+        let entries = crate::index::store_from(
+            [&fav, &used]
+                .iter()
+                .map(|p| crate::index::make_entry(p).expect("entry"))
+                .collect(),
+        );
         let fav_path = fav.to_string_lossy().to_string();
         let used_path = used.to_string_lossy().to_string();
         let usage: HashMap<String, u32> = [(fav_path.clone(), 9u32), (used_path.clone(), 2u32)]
@@ -896,13 +892,13 @@ mod tests {
             .collect();
         let favs: HashSet<String> = [fav_path.to_lowercase()].into_iter().collect();
 
-        let out = frequent_hits(&entries, &by_path, &usage, &favs, "zh", 10);
+        let out = frequent_hits(&entries, &usage, &favs, "zh", 10);
         assert_eq!(out.len(), 1, "收藏夹里已有的目录不该再当常用行出现一次");
         assert_eq!(out[0].title, "notes.txt");
         assert_eq!(out[0].badge.as_deref(), Some("常用"));
 
         // 同一个集合为空时，两条都应在：跳过是因为「已是收藏」，不是因为丢行。
-        let out = frequent_hits(&entries, &by_path, &usage, &HashSet::new(), "zh", 10);
+        let out = frequent_hits(&entries, &usage, &HashSet::new(), "zh", 10);
         assert_eq!(out.len(), 2);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -919,7 +915,8 @@ mod tests {
         let usage: HashMap<String, u32> = [(used_path.clone(), 3u32)].into_iter().collect();
 
         // Empty index: the same shape the first seconds after a cold start have.
-        let out = frequent_hits(&[], &HashMap::new(), &usage, &HashSet::new(), "zh", 10);
+        let empty = crate::index::Store::default();
+        let out = frequent_hits(&empty, &usage, &HashSet::new(), "zh", 10);
         assert_eq!(out.len(), 1, "索引还没读进来时，常用行不该整段消失");
         assert_eq!(out[0].title, "cold.txt");
         assert_eq!(out[0].kind, "file");
@@ -927,7 +924,7 @@ mod tests {
 
         // A path that no longer exists is still dropped — the probe is the liveness check.
         std::fs::remove_file(&used).expect("remove");
-        let out = frequent_hits(&[], &HashMap::new(), &usage, &HashSet::new(), "zh", 10);
+        let out = frequent_hits(&empty, &usage, &HashSet::new(), "zh", 10);
         assert!(out.is_empty(), "已经删掉的路径不该出现在常用里");
 
         let _ = std::fs::remove_dir_all(&dir);

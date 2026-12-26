@@ -265,12 +265,12 @@ fn probe_mtimes(pending: &[(String, String, i64)]) -> Vec<Probe> {
 /// Index snapshot: every indexed directory with its path, lowercase key and mtime.
 fn snapshot(index: &Index) -> Vec<(String, String, i64)> {
     let store = index.store.read();
-    let mut dirs = Vec::with_capacity(store.entries.len() / 10);
-    for e in store.entries.iter() {
-        if e.is_dir {
+    let mut dirs = Vec::with_capacity(store.len() / 10);
+    for e in store.iter() {
+        if e.is_dir() {
             let path = e.path();
             let lower = path.to_lowercase();
-            dirs.push((path, lower, e.mtime));
+            dirs.push((path, lower, e.entry().mtime));
         }
     }
     dirs
@@ -287,14 +287,14 @@ fn children_of(index: &Index, wanted: &HashSet<&str>) -> HashMap<String, Vec<Kno
         return map;
     }
     let store = index.store.read();
-    for e in store.entries.iter() {
+    for e in store.iter() {
         let parent = e.dir();
         if wanted.contains(parent) {
             map.entry(parent.to_string()).or_default().push(Known {
                 path: e.path(),
-                size: e.size,
-                mtime: e.mtime,
-                is_dir: e.is_dir,
+                size: e.entry().size,
+                mtime: e.entry().mtime,
+                is_dir: e.is_dir(),
             });
         }
     }
@@ -311,7 +311,6 @@ fn prune_excluded(index: &Index, ex: &Excludes) -> usize {
     let doomed: Vec<String> = {
         let store = index.store.read();
         store
-            .entries
             .iter()
             .filter(|e| ex.matches(&e.path()))
             .map(|e| e.path())

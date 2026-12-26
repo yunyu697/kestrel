@@ -1,6 +1,6 @@
 //! Parallel filesystem walker that feeds the index.
 
-use super::{dir_of, make_entry_in, Entry};
+use super::{dir_of, make_entry_in, PendingEntry};
 use jwalk::WalkDir;
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -247,7 +247,7 @@ pub fn scan<F>(
     cancel: &AtomicBool,
     counter: &AtomicUsize,
     progress: F,
-) -> Vec<Entry>
+) -> Vec<PendingEntry>
 where
     F: Fn(usize, &str) + Sync,
 {
@@ -261,7 +261,7 @@ pub fn scan_ticked<F>(
     counter: &AtomicUsize,
     progress: F,
     ticker: &Arc<Progress>,
-) -> Vec<Entry>
+) -> Vec<PendingEntry>
 where
     F: Fn(usize, &str) + Sync,
 {
@@ -292,7 +292,7 @@ pub(crate) fn scan_subtree(
     excludes: &[String],
     include_hidden: bool,
     budget: usize,
-) -> Option<Vec<Entry>> {
+) -> Option<Vec<PendingEntry>> {
     let roots = [path.to_string()];
     let opts = ScanOptions {
         roots: &roots,
@@ -320,15 +320,15 @@ fn walk<F>(
     stride: usize,
     parallel: bool,
     ticker: Option<Arc<Progress>>,
-) -> Vec<Entry>
+) -> Vec<PendingEntry>
 where
     F: Fn(usize, &str) + Sync,
 {
     let excludes = build_excludes(opts.excludes);
     // Entries are built on the parallel walker threads and handed over here.
     // Arc because jwalk's callback requires 'static.
-    let sink: Arc<Mutex<Vec<Entry>>> = Arc::new(Mutex::new(Vec::with_capacity(200_000)));
-    let mut all: Vec<Entry> = Vec::with_capacity(200_000);
+    let sink: Arc<Mutex<Vec<PendingEntry>>> = Arc::new(Mutex::new(Vec::with_capacity(200_000)));
+    let mut all: Vec<PendingEntry> = Vec::with_capacity(200_000);
 
     for root in opts.roots {
         if cancel.load(Ordering::Relaxed) {
@@ -369,7 +369,7 @@ where
                         return;
                     }
                 }
-                let mut batch: Vec<Entry> = Vec::with_capacity(children.len());
+                let mut batch: Vec<PendingEntry> = Vec::with_capacity(children.len());
                 // Every child of this directory shares one `Arc<str>`: the
                 // directory is the half of the path that repeats, so it is
                 // allocated once here instead of once per file below.
@@ -454,7 +454,7 @@ where
             }
         }
 
-        let batch: Vec<Entry> = std::mem::take(&mut *sink.lock());
+        let batch: Vec<PendingEntry> = std::mem::take(&mut *sink.lock());
         let total = base + batch.len();
         counter.store(total, Ordering::Relaxed);
         all.extend(batch);

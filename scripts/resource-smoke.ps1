@@ -67,61 +67,44 @@ function Log-Since([long]$offset) {
   }
 }
 
-Get-Process kestrel -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 400
+# 1) 索引就绪：冷启动 BootRuns 次，取中位。
+# 单次冷启的 boot ms 被文件缓存与磁盘忙闲左右，同一份产物实测能在 640–830 ms 之间跳；
+# 拿一次读数去比 15% 容差的基线，红绿由运气决定。三次取中位，噪声不再冒充回退。
+# 最后一次启动的进程留着做内存测量，前几次读完就关。
+$BootRuns = 3
+$boots = New-Object System.Collections.ArrayList
+$proc = $null
+for ($run = 1; $run -le $BootRuns; $run++) {
+  Get-Process kestrel -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 400
+  $offset = Log-Size
+  $started = Get-Date
+  $proc = Start-Process -FilePath $Exe -PassThru
 
-$offset = Log-Size
-$started = Get-Date
-$proc = Start-Process -FilePath $Exe -PassThru
-
-# 只认自己这棵树：msedgewebview2 是很多应用共用的宿主，按「本轮新出现的进程」
-# 筛会把别的 WebView2 应用在测量期间重启的那一套也算进来 —— 实测凭空多出 6 个
-# 进程、合计私有虚高约 170 MB。改成从被测进程往下走父子链。
-function New-WebviewSet {
-  $byParent = @{}
-  foreach ($p in @(Get-CimInstance Win32_Process)) {
-    $pp = [int]$p.ParentProcessId
-    if (-not $byParent.ContainsKey($pp)) { $byParent[$pp] = New-Object System.Collections.ArrayList }
-    [void]$byParent[$pp].Add($p)
-  }
-  $seen = New-Object 'System.Collections.Generic.HashSet[int]'
-  $queue = New-Object System.Collections.Queue
-  $queue.Enqueue([int]$proc.Id)
-  [void]$seen.Add([int]$proc.Id)
-  $set = New-Object System.Collections.ArrayList
-  while ($queue.Count -gt 0) {
-    $id = [int]$queue.Dequeue()
-    if (-not $byParent.ContainsKey($id)) { continue }
-    foreach ($c in $byParent[$id]) {
-      if (-not $seen.Add([int]$c.ProcessId)) { continue }
-      if ($c.Name -eq 'msedgewebview2.exe') { [void]$set.Add($c) }
-      $queue.Enqueue([int]$c.ProcessId)
+  # 只认这一轮自己写下的那行（最多 45 s）
+  $bootMs = $null; $loadMs = $null; $entries = $null; $decodeMs = $null
+  $deadline = (Get-Date).AddSeconds(45)
+  while ((Get-Date) -lt $deadline) {
+    $chunk = Log-Since $offset
+    if ($chunk -match 'setup: index loaded=\S+ count=(\d+) in (\d+)ms \(boot (\d+)ms\)') {
+      $entries = [int]$Matches[1]; $loadMs = [int]$Matches[2]; $bootMs = [int]$Matches[3]
+      if ($chunk -match 'index: load phases read=(\d+)ms decode=(\d+)ms') { $decodeMs = [int]$Matches[2] }
+      break
     }
+    Start-Sleep -Milliseconds 100
   }
-  $set
-}
-function Sum-Webview([string]$field) {
-  $sum = 0.0
-  foreach ($c in (New-WebviewSet)) {
-    $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
-    if ($cp) { $sum += $cp.$field }
+  if ($null -eq $bootMs) {
+    Write-Error "第 $run 次启动 45 s 内没看到索引就绪行（先确认没有别的 Kestrel 实例占着实例锁）"
+    exit 2
   }
-  $sum
-}
-
-# 1) 索引就绪：等这一轮自己写下的那行（最多 45 s）
-$bootMs = $null; $loadMs = $null; $entries = $null; $decodeMs = $null
-$deadline = (Get-Date).AddSeconds(45)
-while ((Get-Date) -lt $deadline) {
-  $chunk = Log-Since $offset
-  if ($chunk -match 'setup: index loaded=\S+ count=(\d+) in (\d+)ms \(boot (\d+)ms\)') {
-    $entries = [int]$Matches[1]; $loadMs = [int]$Matches[2]; $bootMs = [int]$Matches[3]
-    if ($chunk -match 'index: load phases read=(\d+)ms decode=(\d+)ms') { $decodeMs = [int]$Matches[2] }
-    break
+  [void]$boots.Add($bootMs)
+  if ($run -lt $BootRuns) {
+    Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+    $proc = $null
   }
-  Start-Sleep -Milliseconds 100
 }
-
+$bootSamples = @($boots)
+$bootMs = [int](($bootSamples | Sort-Object)[[int][Math]::Floor($bootSamples.Count / 2)])
 # 2) 安静下来再取占用：解码与重建都在这之后
 $quiet = $SettleMs - [int]((Get-Date) - $started).TotalMilliseconds
 if ($quiet -gt 0) { Start-Sleep -Milliseconds $quiet }
@@ -182,6 +165,7 @@ Get-Process -Id $proc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
 $report = [ordered]@{
   exe            = $Exe
   indexReadyMs = $bootMs
+  indexReadyMsSamples = $bootSamples
   indexLoadMs    = $loadMs
   indexDecodeMs  = $decodeMs
   indexEntries   = $entries
@@ -202,7 +186,7 @@ if ($Json) {
 } else {
   $ms = { param($v) if ($null -eq $v) { '—' } else { "$v ms" } }
   "exe            $($report.exe)"
-  "索引就绪        $(& $ms $bootMs)（加载 $(& $ms $loadMs)，解码 $(& $ms $decodeMs)，$entries 条）"
+  "索引就绪        $(& $ms $bootMs)（中位，样本 $($bootSamples -join "/")；加载 $(& $ms $loadMs)，解码 $(& $ms $decodeMs)，$entries 条）"
   "主进程常驻      $mainWs MB（私有 $mainPriv MB）"
   "WebView2 子进程 $webviewWs MB（私有 $webviewPriv MB）/ $webviewCount 个"
   foreach ($g in $groups) {

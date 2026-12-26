@@ -599,12 +599,7 @@ mod tests {
         let wait = |wanted: String, present: bool| {
             let deadline = std::time::Instant::now() + Duration::from_secs(6);
             loop {
-                let found = index
-                    .store
-                    .read()
-                    .entries
-                    .iter()
-                    .any(|e| e.path() == wanted);
+                let found = index.store.read().iter().any(|e| e.path() == wanted);
                 if found == present || std::time::Instant::now() > deadline {
                     return found;
                 }
@@ -678,12 +673,7 @@ mod tests {
             .to_string();
         let deadline = std::time::Instant::now() + Duration::from_secs(6);
         let found = loop {
-            let hit = index
-                .store
-                .read()
-                .entries
-                .iter()
-                .any(|e| e.path() == wanted);
+            let hit = index.store.read().iter().any(|e| e.path() == wanted);
             if hit || std::time::Instant::now() > deadline {
                 break hit;
             }
