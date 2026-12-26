@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import "./launcher.css";
-import { arriveFlight, exitRow, glideRowIntoView, lengthOf, still, widthFlight } from "../shared/motion";
+import { arriveFlight, beatMs, curveOf, exitRow, ghostBlock, glideRowIntoView, lengthOf, still, widthFlight } from "../shared/motion";
 import { useLayerState } from "../shared/layerState";
 import { TOAST_EXIT_MS, TOAST_HOLD, TOAST_ICON, type ToastKind } from "../shared/toast";
 import { Icon } from "../shared/icons";
@@ -313,6 +313,10 @@ export default function Launcher() {
       // deeper in the order comes from the right, shallower leaves to the left.
       modeDirRef.current =
         MODE_ORDER.indexOf(target) > MODE_ORDER.indexOf(mode) ? "in" : "back";
+      // 交接：这一格没动、格里整块内容换了。旧面板在同一个 commit 里被摘掉，
+      // 新面板从 `arriveFlight` 的 opacity 0 起步 —— 1.27.0 实测中间有 54 ms 的
+      // 空格（见 motion.ts › ghostBlock）。所以先留一张旧内容的影子再提交。
+      ghostBlock(bodyRef.current);
     }
     arriveRef.current = true;
     setMode(target);
@@ -1144,12 +1148,22 @@ export default function Launcher() {
     };
     const out: { key: string; head?: string; hit?: SearchHit; i?: number }[] = [];
     let prev = "";
+    // 分组盒的 key 不许带索引。带着索引时，同一个分组只要在列表里的位置挪一格，
+    // 这一盒就整块重挂，盒里的行全部重建 —— 1.28.0 基线（1.27.0 产物，1120×780）：
+    // 筛一次 "a"→"ab"，60 行里只有 8 个 DOM 节点活下来，另外 52 个被丢掉重做，
+    // 每敲一个字都如此。行本身早就以命中 id 作 key（`renderRow`），被索引打散的
+    // 是外面这层盒子，所以「格子没动、格子里的东西换了」在线上是真的。
+    const runs = new Map<string, number>();
     navHits.forEach((h, i) => {
       const raw = typeof h.meta?.section === "string" ? (h.meta.section as string) : "";
       const head = labels[raw] ?? (mode === "apps" ? raw : "");
-      if (head && raw !== prev) out.push({ key: `head:${raw}:${i}`, head });
+      if (head && raw !== prev) {
+        const n = (runs.get(raw) ?? 0) + 1;
+        runs.set(raw, n);
+        out.push({ key: `head:${raw}#${n}`, head });
+      }
       prev = raw;
-      out.push({ key: `${h.id}:${i}`, hit: h, i });
+      out.push({ key: h.id, hit: h, i });
     });
     return out;
     // `lang` is a dependency so the labels follow the interface language.
@@ -2929,6 +2943,7 @@ function Row(props: {
   return (
     <div
       data-idx={idx}
+      data-row-id={hit.id}
       data-selected={selected}
       data-anim={anim && idx < 40}
       className={className ? `row ${className}` : "row"}
@@ -3004,6 +3019,43 @@ function PreviewPanel(props: {
   onRun: (hit: SearchHit) => void;
 }) {
   const { hit, info } = props;
+  // 下半块（字段 + 动作）在身份块换了高度之后会被整块顶走，一帧完成。
+  // 1.27.0 实测（1120×780，CDP 逐帧）：`.hero` 115.9 → 134.2 px，`.meta` 的 top
+  // 同帧 216.0 → 234.3 px，中间没有任何一帧。上半块的 `swap-in` 只管自己那 2 px，
+  // 管不到被顶走的邻居。
+  //
+  // 做法是 FLIP，但记账放在每次提交之后：先量「这一帧的静态 top」，下一次提交再
+  // 量一遍，差多少先从那个位置起步、再归零。接管一个还在飞的位移时从**屏幕上**的
+  // 位置起步（和 `arriveFlight` 同一条规矩），不然连按 ↓ 会看见它往回跳。
+  const stackRef = useRef<HTMLDivElement | null>(null);
+  const stackFrom = useRef<number | null>(null);
+  const stackAnim = useRef<Animation | null>(null);
+  useLayoutEffect(() => {
+    const el = stackRef.current;
+    if (!el) {
+      stackAnim.current?.cancel();
+      stackAnim.current = null;
+      stackFrom.current = null;
+      return;
+    }
+    const flying = stackAnim.current !== null && stackAnim.current.playState === "running";
+    const visual = flying ? el.getBoundingClientRect().top : null;
+    if (stackAnim.current) {
+      stackAnim.current.cancel();
+      stackAnim.current = null;
+    }
+    const now = el.getBoundingClientRect().top;
+    const from = visual ?? stackFrom.current;
+    stackFrom.current = now;
+    if (from === null || still()) return;
+    const dy = from - now;
+    if (Math.abs(dy) < 1) return;
+    stackAnim.current = el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
+      duration: beatMs(),
+      easing: curveOf("--ease", "cubic-bezier(0.16, 1, 0.3, 1)"),
+      fill: "none",
+    });
+  });
   // Never unmount the panel: an empty result list must not make the sidebar
   // disappear (that looked like "the sidebar only shows sometimes").
   if (!hit) {
@@ -3033,11 +3085,13 @@ function PreviewPanel(props: {
           <div className="name">{hit.title}</div>
           <div className="type">{t("网页搜索")}</div>
         </div>
-        <div className="meta" key={`m-${hit.id}`}>
-          <div className="item"><span className="k">{t("地址")}</span><span className="v mono">{hit.subtitle}</span></div>
-        </div>
-        <div className="quick">
-          <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("打开")}</button>
+        <div className="preview-stack" ref={stackRef}>
+          <div className="meta" key={`m-${hit.id}`}>
+            <div className="item"><span className="k">{t("地址")}</span><span className="v mono">{hit.subtitle}</span></div>
+          </div>
+          <div className="quick">
+            <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("打开")}</button>
+          </div>
         </div>
       </aside>
     );
@@ -3050,11 +3104,13 @@ function PreviewPanel(props: {
           <div className="name">{hit.title}</div>
           <div className="type">{hit.badge || t("命令")}</div>
         </div>
-        <div className="meta" key={`m-${hit.id}`}>
-          <div className="item"><span className="k">{t("说明")}</span><span className="v">{hit.subtitle}</span></div>
-        </div>
-        <div className="quick">
-          <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("运行")}</button>
+        <div className="preview-stack" ref={stackRef}>
+          <div className="meta" key={`m-${hit.id}`}>
+            <div className="item"><span className="k">{t("说明")}</span><span className="v">{hit.subtitle}</span></div>
+          </div>
+          <div className="quick">
+            <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>{t("运行")}</button>
+          </div>
         </div>
       </aside>
     );
@@ -3066,6 +3122,7 @@ function PreviewPanel(props: {
           <div className="ico" data-glyph><Icon name={glyphFor(hit)} size={56} /></div>
           <div className="name">{hit.title}</div>
         </div>
+        <div className="preview-stack" ref={stackRef} />
       </aside>
     );
   }
@@ -3081,20 +3138,22 @@ function PreviewPanel(props: {
           <div className="type">{info.typeName}</div>
         </div>
       )}
-      <div className="meta" key={`m-${hit.id}`}>
-        {/* beat:instant — 元信息行是值，不是层 */}
-        {!info.thumb && <div className="item"><span className="k">{t("类型")}</span><span className="v">{info.typeName}</span></div>}
-        {/* beat:instant — 元信息行是值，不是层 */}
-        {!info.isDir && <div className="item"><span className="k">{t("大小")}</span><span className="v">{formatBytes(info.size)}</span></div>}
-        {/* beat:instant — 元信息行是值，不是层 */}
-        {info.isDir && info.itemCount != null && <div className="item"><span className="k">{t("项目")}</span><span className="v">{info.itemCount} 个</span></div>}
-        <div className="item"><span className="k">{t("修改")}</span><span className="v">{formatDate(info.modified)}</span></div>
-        <div className="item"><span className="k">{t("路径")}</span><span className="v mono">{info.path}</span></div>
-      </div>
-      <div className="quick">
-        <button className="btn" data-variant="primary" onClick={() => props.onOpen(info.path)}>{t("打开")}</button>
-        <button className="btn" onClick={() => props.onReveal(info.path)}>{t("定位")}</button>
-        <button className="btn" data-variant="ghost" onClick={() => props.onCopyPath(info.path)}><Icon name="copy" size={15} /></button>
+      <div className="preview-stack" ref={stackRef}>
+        <div className="meta" key={`m-${hit.id}`}>
+          {/* beat:instant — 元信息行是值，不是层 */}
+          {!info.thumb && <div className="item"><span className="k">{t("类型")}</span><span className="v">{info.typeName}</span></div>}
+          {/* beat:instant — 元信息行是值，不是层 */}
+          {!info.isDir && <div className="item"><span className="k">{t("大小")}</span><span className="v">{formatBytes(info.size)}</span></div>}
+          {/* beat:instant — 元信息行是值，不是层 */}
+          {info.isDir && info.itemCount != null && <div className="item"><span className="k">{t("项目")}</span><span className="v">{info.itemCount} 个</span></div>}
+          <div className="item"><span className="k">{t("修改")}</span><span className="v">{formatDate(info.modified)}</span></div>
+          <div className="item"><span className="k">{t("路径")}</span><span className="v mono">{info.path}</span></div>
+        </div>
+        <div className="quick">
+          <button className="btn" data-variant="primary" onClick={() => props.onOpen(info.path)}>{t("打开")}</button>
+          <button className="btn" onClick={() => props.onReveal(info.path)}>{t("定位")}</button>
+          <button className="btn" data-variant="ghost" onClick={() => props.onCopyPath(info.path)}><Icon name="copy" size={15} /></button>
+        </div>
       </div>
     </aside>
   );

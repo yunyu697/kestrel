@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.28.0",
+    date: "2026-12-26",
+    title: {
+      zh: "同一格换内容",
+      en: "Same cell, new content",
+      ja: "同じ枠の中身が入れ替わるとき",
+      es: "Mismo hueco, contenido nuevo",
+      "zh-TW": "同一格換內容",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "切面板时旧面板留在格里淡走，新面板接着进来",
+          en: "Switching panels keeps the old one fading in its cell while the new one comes in, instead of a blank beat between them",
+          ja: "パネルを切り替えるとき、前のパネルはその枠の中で薄れて消え、次のパネルが続けて入ります。間が空白になりません",
+          es: "Al cambiar de panel, el anterior se desvanece en su hueco mientras entra el siguiente, sin un compás en blanco entre ambos",
+          "zh-TW": "切面板時舊面板留在格裡淡走，新面板接著進來",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "筛选时保留下来的结果行不再重建，滚动位置也不跳",
+          en: "Rows that survive a filter are no longer rebuilt, and the scroll position stays put",
+          ja: "絞り込みで残った行は作り直されず、スクロール位置も飛びません",
+          es: "Las filas que sobreviven a un filtro ya no se reconstruyen, y la posición de desplazamiento se mantiene",
+          "zh-TW": "篩選時保留下來的結果列不再重建，捲動位置也不跳",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "预览换字段时下半块从原处滑到新位，不再一帧顶走",
+          en: "When the preview swaps fields, the lower block slides from where it was to its new place instead of snapping there",
+          ja: "プレビューの項目が変わるとき、下側の塊は元の位置から新しい位置へ滑ります。一瞬で飛ぶことはありません",
+          es: "Cuando la vista previa cambia de campo, el bloque inferior se desliza desde donde estaba hasta su nueva posición, sin saltar",
+          "zh-TW": "預覽換欄位時下半塊從原處滑到新位，不再一幀頂走",
+        },
+      },
+    ],
+  },
+  {
     version: "1.27.0",
     date: "2026-12-26",
     title: {

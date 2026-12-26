@@ -21,6 +21,10 @@
 // 空的」—— 旧页在同一个 commit 里消失、新页从 opacity 0 起步，中间的空白不是任何一条
 // 动画的属性；提示换字时药丸的宽度、入场没走完就退场时从静止态重开，同理。
 //
+// 第十一类（1.28.0）：同一格换内容。第十类认的是「有名字的旧东西」（一页、一颗药丸）；
+// 这一类认容器没动、容器里整块换掉的那种 —— 切面板的 `.body`、被索引打散的分组盒、
+// 身份块高度一变就被顶走的预览下半块。判据落在「换之前有没有记账」上。
+//
 // 用法：node scripts/audit-beats.mjs [--json]
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -396,27 +400,36 @@ if (!flight) {
 //     两边各弹 18 px，而 `toast-renew` 的 3 px 推背还在说「同一颗药丸」。
 //   退场重开 —— `fade-out` 只写终态，CSS 从元素 base（opacity 1）起步：入场没走完
 //     就关，实测 0.764 → 1.000 回到满不透明再退，等于闪一下。
-const ghost = /export function ghostPane\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
-if (!ghost) {
-  fail('hand-over', 'src/shared/motion.ts', '缺 ghostPane()：切页没有旧页的影子');
+const paint = /function paintGhost\([\s\S]*?\n}/.exec(motion)?.[0] ?? '';
+if (!paint) {
+  fail('hand-over', 'src/shared/motion.ts', '缺 paintGhost()：切页 / 切面板都没有旧内容的影子');
 } else {
-  if (!/cloneNode\(true\)/.test(ghost)) {
-    fail('hand-over', 'src/shared/motion.ts', '旧页影子不是 clone：要么没交接，要么把页面副作用跑了两遍');
+  if (!/cloneNode\(true\)/.test(paint)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子不是 clone：要么没交接，要么把页面的副作用跑了两遍');
   }
-  if (!/"pane-ghost"/.test(ghost)) {
-    fail('hand-over', 'src/shared/motion.ts', '旧页影子没有 pane-ghost 这个类名：量具认不出它，取证只能靠猜');
-  }
-  if (!/removeAttribute\("id"\)/.test(ghost)) {
+  if (!/removeAttribute\("id"\)/.test(paint)) {
     fail('hand-over', 'src/shared/motion.ts', '影子没摘 id：文档里会出现重复 id');
   }
-  if (!/Math\.min\(box\.right, clip\.right\)/.test(ghost)) {
-    fail('hand-over', 'src/shared/motion.ts', '影子没裁到滚动容器：比工作区高的页会画到标题栏上');
+  if (!/Math\.min\(box\.right, clip\.right\)/.test(paint)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没裁到给定的可见框：比工作区高的块会画到标题栏上');
   }
-  if (!/exitMs\(\)/.test(ghost) || !/--ease-exit/.test(ghost)) {
+  if (!/scrollTop > 0/.test(paint) || !/scrollTop = n\.scrollTop/.test(paint)) {
+    fail('hand-over', 'src/shared/motion.ts', '影子没抄滚动位置：半卷的列表会从顶部重画一遍');
+  }
+  if (!/exitMs\(\)/.test(paint) || !/--ease-exit/.test(paint)) {
     fail('hand-over', 'src/shared/motion.ts', '影子没走 --dur-exit / --ease-exit：退场族不一致');
   }
-  if (!/still\(\)/.test(ghost)) {
-    fail('hand-over', 'src/shared/motion.ts', '影子没尊重动效开关：关掉动效还会留一张图');
+}
+if (!/export function ghostPane\([\s\S]{0,200}?"pane-ghost"/.test(motion)) {
+  fail('hand-over', 'src/shared/motion.ts', 'ghostPane 没把 pane-ghost 这个类名交下去：量具认不出切页影子');
+}
+if (!/export function ghostBlock\([\s\S]{0,200}?"block-ghost"/.test(motion)) {
+  fail('hand-over', 'src/shared/motion.ts', 'ghostBlock 没把 block-ghost 这个类名交下去：量具认不出切面板影子');
+}
+for (const fn of ['ghostPane', 'ghostBlock']) {
+  const body = new RegExp(`export function ${fn}\\([\\s\\S]*?\\n}`).exec(motion)?.[0] ?? '';
+  if (body && !/still\(\)/.test(body)) {
+    fail('hand-over', 'src/shared/motion.ts', `${fn} 没尊重动效开关：关掉动效还会留一张图`);
   }
 }
 if (!/showPage\(it\.id\)/.test(settings)) {
@@ -491,11 +504,78 @@ if (!/held\.current = opacitySnapshot\(\)[\s\S]{0,40}setLeaving\(true\)/.test(la
   fail('hand-over', 'src/shared/layerState.ts', '快照没在 setLeaving(true) 之前取：属性落地后读到的是退场的首帧');
 }
 
+// --- 11. 同一格换内容：格子不动，格里那份要有交接 -------------------------
+// 第十类管的是「一页换一页」「一颗药丸换一句话」——那两处的旧东西有名字（页、提示），
+// 留一张影子、带一拍宽度就够了。这一类管的是第三种换法：**容器没动，容器里整块换了**。
+//   切面板 —— `.body` 是所有面板共用的一格，`arriveFlight` 管的是这一格自己的入场；
+//     格里那份在同一个 commit 里被摘掉，格子带着 opacity 0 站在那儿，实测 54 ms 空着。
+//   筛选 —— 结果行的外层分组盒以 `head:${raw}:${i}` 作 key，索引一动整盒重挂，盒里的
+//     行跟着全部重建：1.28.0 基线 60 行里只有 8 个 DOM 节点活下来。行本身早就是
+//     `key={h.id}`，被索引打散的是外面的盒子 —— 所以「同一个格子换内容」在线上是真的。
+//   预览下半块 —— 身份块高度一变，下面两块被顶走，一帧完成（216.0 → 234.3 px）。
+// 三处都判在「换之前有没有记账」上，而不是判某一条动画：静态肯认的是机制，具体读数
+// 靠真机量具。
+const enterBody = /const enterMode = \([\s\S]*?\n  \};/.exec(launcherTsx)?.[0] ?? '';
+if (!enterBody) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '找不到 enterMode()：第 11 类判据失去对象');
+} else {
+  const ghostAt = enterBody.indexOf('ghostBlock(bodyRef.current)');
+  const commitAt = enterBody.indexOf('setMode(target)');
+  // 三种失败各报一条，不叠报：影子没留 / 留晚了 / 留在了错的分支上。
+  if (ghostAt < 0) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '切面板没调 ghostBlock()：旧面板在同一个 commit 里被摘掉，格子空一格');
+  } else if (commitAt >= 0 && ghostAt > commitAt) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', 'ghostBlock() 写在 setMode() 之后：影子量到的是新内容');
+  } else if (!/if \(target !== mode\)[\s\S]{0,800}ghostBlock\(bodyRef\.current\)/.test(enterBody)) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', 'ghostBlock() 不在「真的换面板」那一条分支里：同一面板重复调用会白留一张影子');
+  }
+}
+// 同样只报一条：key 带索引，或者根本没按分节取。
+if (/head:\$\{raw\}:\$\{i\}/.test(launcherTsx)) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '分组盒的 key 又带上了索引：索引一动整盒重挂，盒里的行全部重建');
+} else if (!/head:\$\{raw\}#\$\{n\}/.test(launcherTsx)) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '分组盒的 key 没按分节本身取：行集一变就要整片重排');
+}
+if (!/out\.push\(\{ key: h\.id, hit: h, i \}\)/.test(launcherTsx)) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '行没有以命中 id 记账：同一行换了位置就当成新行');
+}
+if (!/data-row-id=\{hit\.id\}/.test(launcherTsx)) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '`.row` 没有 data-row-id：量具分不清「同一个格子」和「另一个格子」');
+}
+
+const preview = /function PreviewPanel\([\s\S]*?\n}\n/.exec(launcherTsx)?.[0] ?? '';
+if (!preview) {
+  fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '找不到 PreviewPanel：第 11 类判据失去对象');
+} else {
+  const stacks = preview.split('ref={stackRef}').length - 1;
+  if (stacks < 3) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', `只有 ${stacks} 个分支把下半块放进 .preview-stack：剩下的分支换内容时还会一帧顶走`);
+  }
+  if (!/stackFrom\.current = now;/.test(preview) || !/const dy = from - now;/.test(preview)) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '下半块没有成对记 rect：位移没有被记账，归零等于没做');
+  }
+  if (!/playState === "running"/.test(preview)) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '接管一个还在飞的位移时不看它在不在飞：连按 ↓ 会往回跳');
+  }
+  if (!/beatMs\(\)/.test(preview) || !/curveOf\("--ease"/.test(preview)) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '下半块的位移没跑令牌：和块自己的 swap-in 不同拍');
+  }
+  if (!/still\(\)/.test(preview)) {
+    fail('reflow-hand-over', 'src/launcher/Launcher.tsx', '下半块的位移没读 still()：关掉动效还会动');
+  }
+}
+if (!/\.preview-stack\s*\{[^}]*flex-direction:\s*column/.test(cssBare)) {
+  fail('reflow-hand-over', 'src/launcher/launcher.css', '缺 .preview-stack 的纵向布局：字段与动作不再共用一个被顶走的盒子');
+}
+if (!/\.shell\[data-preview="bottom"\] \.preview-stack\s*\{[^}]*flex-direction:\s*row/.test(cssBare)) {
+  fail('reflow-hand-over', 'src/launcher/launcher.css', '底部停靠时 .preview-stack 没横过来：窄条里字段与动作会叠成一列');
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

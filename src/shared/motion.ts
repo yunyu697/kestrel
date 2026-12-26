@@ -176,51 +176,57 @@ export function arriveFlight(el: HTMLElement, offsetPx: number, curveToken = "--
 }
 
 let paneGhost: HTMLDivElement | null = null;
+const GHOST_CLIP_MIN = 8;
 
 /**
- * Leave a still copy of the page that is leaving on stage, and fade it out under
- * the page that arrives.
+ * Put a still copy of one visible slice of the UI on stage and fade it out.
  *
- * `.sb-pane` is keyed on the page id, so a switch unmounts the outgoing pane in
- * the same commit that mounts the incoming one — and the incoming one begins at
- * `layer-in`'s `from` frame, opacity 0. Measured on 1.26.0 (CDP, every frame):
- * the old pane was gone at t=60 ms and the new one was still at 0 until t=72 ms,
- * so the column read as empty for a frame band while the rail was already
- * pointing somewhere else. Rendering the old page a second time to fade it would
- * run its effects twice (the row walk, the status poll); a clone has no state,
- * no handlers and no focus, and it is gone in one `--dur-exit`.
+ * Shared by the two places that hand a *whole block* over: the settings page's
+ * column (`.sb-pane`, 1.27.0) and the launcher's panel slot (`.body`, 1.28.0).
+ * Both are one node that every screen reuses, so the next screen mounts in the
+ * same commit that unmounts the old one, and the incoming one starts at its
+ * own `from` frame — opacity 0. Rendering the old screen a second time to fade
+ * it would run its effects twice (the row walk, the status poll); a clone has
+ * no state, no handlers and no focus, and it is gone in one `--dur-exit`.
  *
- * Clipped to the scroller, not to the pane: a page taller than the work area
- * must not paint over the header, and a page scrolled halfway has to show the
- * slice the reader was looking at, not its top.
+ * Clipped to `clip`, not to the target: a block taller than its port must not
+ * paint over the header, and a block scrolled halfway has to show the slice the
+ * reader was looking at, not its top — so every scrolled descendant gets its
+ * `scrollTop` copied across too. A `fixed` overlay keeps the copy out of the
+ * layout of the thing that is about to be replaced.
  */
-export function ghostPane(content: HTMLElement | null): void {
-  const pane = content?.querySelector<HTMLElement>(".sb-pane");
-  if (!content || !pane || still()) return;
-  const box = pane.getBoundingClientRect();
-  const clip = content.getBoundingClientRect();
+function paintGhost(target: HTMLElement, clip: DOMRect, cls: string): void {
+  const box = target.getBoundingClientRect();
   const left = Math.max(box.left, clip.left);
   const top = Math.max(box.top, clip.top);
   const width = Math.min(box.right, clip.right) - left;
   const height = Math.min(box.bottom, clip.bottom) - top;
-  if (width < 8 || height < 8) return;
+  if (width < GHOST_CLIP_MIN || height < GHOST_CLIP_MIN) return;
   paneGhost?.remove();
   const ghost = document.createElement("div");
-  ghost.className = "pane-ghost";
+  ghost.className = cls;
   ghost.setAttribute("aria-hidden", "true");
   ghost.setAttribute("inert", "");
   ghost.style.cssText =
     `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;` +
     "overflow:hidden;pointer-events:none;z-index:40";
-  const copy = pane.cloneNode(true) as HTMLElement;
+  const copy = target.cloneNode(true) as HTMLElement;
   // Ids would be duplicated into the document while the copy is up.
   copy.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
   copy.style.cssText =
     `position:absolute;left:${box.left - left}px;top:${box.top - top}px;` +
-    `width:${box.width}px;margin:0`;
+    `width:${box.width}px;height:${box.height}px;margin:0`;
   ghost.appendChild(copy);
   document.body.appendChild(ghost);
   paneGhost = ghost;
+  // Scroll offsets do not survive `cloneNode`, and they only stick once the
+  // copy is in the document: set them after mounting, pairing by document
+  // order (which `cloneNode` preserves exactly).
+  const live = target.querySelectorAll<HTMLElement>("*");
+  const twin = copy.querySelectorAll<HTMLElement>("*");
+  live.forEach((n, i) => {
+    if (n.scrollTop > 0 && twin[i]) twin[i].scrollTop = n.scrollTop;
+  });
   const rise = lengthOf("--rise-row", 3);
   const anim = ghost.animate(
     [
@@ -240,6 +246,31 @@ export function ghostPane(content: HTMLElement | null): void {
   anim.onfinish = drop;
   anim.oncancel = drop;
 }
+
+/** A settings page leaving the column — clipped to the work area. */
+export function ghostPane(content: HTMLElement | null): void {
+  const pane = content?.querySelector<HTMLElement>(".sb-pane");
+  if (!content || !pane || still()) return;
+  paintGhost(pane, content.getBoundingClientRect(), "pane-ghost");
+}
+
+/**
+ * The launcher's panel slot (`.body`) leaving stage on a mode swap.
+ *
+ * `.body` is one node every panel shares, and the arrival is already handled by
+ * `arriveFlight` — but the arrival starts at opacity 0, while the outgoing
+ * panel is unmounted in the same commit. Measured on the 1.27.0 build (1120×780,
+ * CDP, every frame): the old panel's last visible frame was t=46104, the next
+ * commit had `.body` at opacity 0 with the *new* panel already inside it, and
+ * the first non-zero frame was t=46158 — 54 ms of a slot that is structurally
+ * the same box holding nothing. The box does not move; only what is in it is
+ * replaced, so the handover is a ghost of the old content, not a second arrival.
+ */
+export function ghostBlock(box: HTMLElement | null): void {
+  if (!box || still()) return;
+  paintGhost(box, box.getBoundingClientRect(), "block-ghost");
+}
+
 
 /**
  * Freeze what every mid-flight element is showing right now.

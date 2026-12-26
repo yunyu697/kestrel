@@ -946,6 +946,20 @@
   animation: swap-in var(--dur-fast) var(--ease);
 }
 
+/* ---- 下半块：字段 + 动作，跟着身份块的高度走 ----
+   身份块（缩略图或图标块）换内容时高度会变，下面这两块只是被顶走：1.27.0 实测
+   （1120×780）`.hero` 115.9 → 134.2 px 与 `.meta` 的 top 216.0 → 234.3 px 发生在
+   同一帧，中间没有一帧。`swap-in` 管的是块自己的 2 px 起点，管不到被推开的邻居，
+   所以这两块收进一个盒子，换内容前后成对量 rect、把差值先推回去再归零 —— 位移的
+   来源是布局而不是令牌，插值仍跑 `--dur-fast` / `--ease`（见 `PreviewPanel`）。 */
+.preview-stack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
 /* ---- preview docked at the bottom (设置 → 外观 → 预览位置 = 底部) ----
    The panel turns into a short strip under the result list: icon on the left,
    fields flowing to its right, actions pinned to the far right. */
@@ -965,6 +979,13 @@
   gap: var(--sp-4);
   overflow: hidden;
   animation: preview-up var(--dur) var(--ease) both;
+}
+/* 底部停靠是一行：图标在左、字段在中间、动作在右，所以下半块也横过来。 */
+.shell[data-preview="bottom"] .preview-stack {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--sp-4);
+  min-width: 0;
 }
 @keyframes preview-up {
   from {

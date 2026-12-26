@@ -431,7 +431,7 @@ assert.ok(
     "输入框没按「空态 ↔ 结果」的翻转开窗：逐字输入又会整屏重播入场",
   );
   assert.ok(
-    /const enterMode = \(next: Mode \| \(\(prev: Mode\) => Mode\)\) => \{[\s\S]{0,400}?arriveRef\.current = true;\s*\n\s*setMode\(target\);/m.test(
+    /const enterMode = \(next: Mode \| \(\(prev: Mode\) => Mode\)\) => \{[\s\S]{0,900}?arriveRef\.current = true;\s*\n\s*setMode\(target\);/m.test(
       tsx,
     ),
     "切面板没走 enterMode：面板到来了却不播入场，或者有人绕过它直接 setMode",
@@ -661,8 +661,8 @@ assert.ok(
   "exitRow 没量高度或没用 --dur-exit：塌陷要么不做，要么走错节拍",
 );
 assert.ok(
-  /import \{ arriveFlight, exitRow, glideRowIntoView, lengthOf, still, widthFlight \} from "\.\.\/shared\/motion"/.test(launcherTsx),
-  "Launcher.tsx 没从 shared/motion 取 exitRow / still / arriveFlight / lengthOf / widthFlight",
+  /import \{ arriveFlight, beatMs, curveOf, exitRow, ghostBlock, glideRowIntoView, lengthOf, still, widthFlight \} from "\.\.\/shared\/motion"/.test(launcherTsx),
+  "Launcher.tsx 没从 shared/motion 取 exitRow / still / arriveFlight / lengthOf / widthFlight / ghostBlock / beatMs / curveOf",
 );
 assert.ok(
   /const leaveRow = useCallback\(/.test(launcherTsx),
