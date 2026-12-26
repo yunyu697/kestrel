@@ -890,6 +890,13 @@ textarea.input {
   gap: 10px;
   min-height: 34px;
   padding: 0 16px;
+  /* Same two-beat rule as the launcher's selected rows: the wash comes in over
+     `--dur-fast`, and the row being left has to be gone before the next one
+     fills — at a held ↓↑ both washes showed for a frame and the list read as
+     "two rows are current". This row's wash only appears under the pointer
+     (its checked state is the box on the left), so there is no exit beat to
+     own: leaving the row drops straight back to the surface. */
+  transition: background var(--dur-fast) var(--ease);
 }
 .acc-row:hover {
   background: var(--surface-2);

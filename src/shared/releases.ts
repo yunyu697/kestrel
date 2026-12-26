@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.30.0",
+    date: "2026-12-26",
+    title: {
+      zh: "让位与两拍",
+      en: "Yielding, and two beats",
+      ja: "場所を譲るとき、二拍のとき",
+      es: "Ceder espacio y dos tiempos",
+      "zh-TW": "讓位與兩拍",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "窗口拖窄时预览面板收着让位，列表逐帧跟着变宽",
+          en: "Narrowing the window now closes the preview panel over a beat and lets the list grow with it, instead of the column vanishing in one frame",
+          ja: "ウィンドウを狭くすると、プレビュー欄は一拍かけて幅を譲り、一覧がそれに合わせて広がります。一瞬で消えることはありません",
+          es: "Al estrechar la ventana, el panel de vista previa cede su ancho con un compás y la lista crece acompañándolo, en vez de desaparecer de golpe",
+          "zh-TW": "視窗拖窄時預覽面板收著讓位，列表逐幀跟著變寬",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "设置页的分组行也有了入拍：指针扫过不再整行硬切",
+          en: "Rows in settings now bring their hover fill in over the beat instead of switching colour under the pointer",
+          ja: "設定画面の行も、ホバーの色が一拍で入るようになりました。ポインタが通っても一瞬で切り替わりません",
+          es: "Las filas de ajustes introducen su color al pasar el puntero con el compás, en vez de cambiar de golpe",
+          "zh-TW": "設定頁的分組行也有了入拍：指標掃過不再整行硬切",
+        },
+      },
+    ],
+  },
+  {
     version: "1.29.0",
     date: "2026-12-26",
     title: {

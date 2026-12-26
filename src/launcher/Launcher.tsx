@@ -1962,7 +1962,48 @@ export default function Launcher() {
     void api.saveSettings(next);
   };
 
-  const showPreview = !!settings?.showPreview && !narrow && !isPanelMode;
+  // The preview panel yields its width when the window crosses into the narrow
+  // layout. It used to be `!narrow` inside the render condition, so the 200–288
+  // px column was dropped and the list grew into it in the same frame (1.29.0,
+  // 1120×780 → 660×500: `.preview` 281 → gone, `.list-wrap` 372 → 567 between two
+  // frames). Width is a drawer here: squeeze to 0 on the beat, unmount after it
+  // has finished; on the way back, mount squeezed and open on the next frame so
+  // the width has somewhere to start from.
+  //
+  // Only width, padding and the border go: `.preview` plays `preview-in` with
+  // `fill: both`, which keeps opacity at its end value for the life of the
+  // element, so an opacity transition on the same node would never run. A window
+  // that is already narrow mounts nothing at all — the common 660×500 case must
+  // not pay for preview IPC it cannot see.
+  const wantPreview = !!settings?.showPreview && !isPanelMode;
+  const [previewMounted, setPreviewMounted] = useState(false);
+  const [previewSqueezed, setPreviewSqueezed] = useState(false);
+  useEffect(() => {
+    if (!wantPreview) {
+      setPreviewMounted(false);
+      setPreviewSqueezed(false);
+      return;
+    }
+    if (!narrow) {
+      setPreviewSqueezed(true);
+      setPreviewMounted(true);
+      if (still()) {
+        setPreviewSqueezed(false);
+        return;
+      }
+      const raf = requestAnimationFrame(() => setPreviewSqueezed(false));
+      return () => cancelAnimationFrame(raf);
+    }
+    if (!previewMounted) return;
+    setPreviewSqueezed(true);
+    if (still()) {
+      setPreviewMounted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setPreviewMounted(false), beatMs() + 24);
+    return () => window.clearTimeout(timer);
+  }, [wantPreview, narrow, previewMounted]);
+
   const togglePreview = () => {
     if (!settings) return;
     const next = { ...settings, showPreview: !settings.showPreview };
@@ -2518,8 +2559,15 @@ export default function Launcher() {
             </div>
           )}
 
-          {showPreview && (
-            <PreviewPanel hit={selHit} info={preview} onCopyPath={(p) => { api.clipboardPushText(p); showToast(t("已复制路径")); }} onOpen={(p) => api.openPath(p)} onReveal={(p) => api.revealPath(p)} onRun={(h) => { void runHit(h); }} />
+          {previewMounted && (
+            /* beat:mount — mounts already squeezed and opens over `--dur-fast` */
+            <div
+              className="preview-slot"
+              data-squeeze={previewSqueezed ? "true" : undefined}
+              aria-hidden={narrow || undefined}
+            >
+              <PreviewPanel hit={selHit} info={preview} onCopyPath={(p) => { api.clipboardPushText(p); showToast(t("已复制路径")); }} onOpen={(p) => api.openPath(p)} onReveal={(p) => api.revealPath(p)} onRun={(h) => { void runHit(h); }} />
+            </div>
           )}
         </div>
 

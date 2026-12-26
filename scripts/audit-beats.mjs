@@ -600,6 +600,49 @@ if (!/\.shell\[data-preview="bottom"\] \.preview-stack\s*\{[^}]*flex-direction:\
   }
 }
 
+// 13. 选中的来去两拍。选中色是同一块底色在行间搬家：来的时候可以补间（`--dur-fast`），
+//     走的时候必须已经走完（`--dur-exit`）—— 两端都用快拍时，按住 ↓↑ 会让两行同时带色，
+//     列表读起来像「选中了两个」。这条在 1.22.0 就写成了实现（launcher 注释里解释了原因），
+//     但判据一直只认「有没有这个过渡」，没有一条钉住「两拍不同长」。
+//     焦点环是反向的约定：`.sb-nav-item:focus-visible` 来去都瞬时（K-214），给它补过渡会
+//     同时留下两个环 —— 所以这里要求它**没有** transition。
+//     反证三条，各只红一条：删掉 `.row` 的 background 过渡 / 把出改成 `--dur-fast` /
+//     给 `.sb-nav-item:focus-visible` 加一行 transition。
+{
+  const blocks = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const rule = (css, sel) => {
+    const hit = blocks(css).find((m) => m[1].split(',').some((s) => s.trim() === sel));
+    return hit ? hit[2] : '';
+  };
+  const rowBase = rule(cssBare, '.row');
+  if (!rowBase) {
+    fail('selection-beat', 'src/launcher/launcher.css', '找不到 `.row` 基础规则：第十三类判据失去对象');
+  } else if (!/transition:\s*background var\(--dur-fast\)/.test(rowBase)) {
+    fail('selection-beat', 'src/launcher/launcher.css', '`.row` 的底色没有入拍：选中色会瞬切');
+  }
+  const follower = rule(cssBare, '.row:not([data-selected="true"])');
+  if (!follower) {
+    fail('selection-beat', 'src/launcher/launcher.css', '找不到「失去选中」那一族：出拍只能靠猜');
+  } else if (!/transition-duration:\s*var\(--dur-exit\)/.test(follower)) {
+    fail('selection-beat', 'src/launcher/launcher.css', '失去选中的行没先走完：按住 ↓↑ 会有两行同时带色');
+  }
+  const accRow = rule(settingsCssBare, '.acc-row');
+  if (!accRow) {
+    fail('selection-beat', 'src/settings/settings.css', '找不到 `.acc-row` 基础规则：设置页的悬停底色没人管');
+  } else if (!/transition:\s*background var\(--dur-fast\)/.test(accRow)) {
+    fail('selection-beat', 'src/settings/settings.css', '`.acc-row` 的悬停底色没有入拍：指针扫过时整行硬切');
+  }
+  const focus = rule(settingsCssBare, '.sb-nav-item:focus-visible');
+  if (!focus) {
+    fail('selection-beat', 'src/settings/settings.css', '找不到 `.sb-nav-item:focus-visible`：焦点环的瞬时约定没人守');
+  } else if (/transition:/.test(focus)) {
+    fail('selection-beat', 'src/settings/settings.css', '焦点环被补了过渡：键盘切换时会同时留下两个环（K-214）');
+  }
+  if (!/\.sb-nav-item:focus-visible/.test(read('scripts/audit-transitions.mjs'))) {
+    fail('selection-beat', 'scripts/audit-transitions.mjs', '焦点环不在过渡白名单的有意硬切名单里：它的瞬时性随时会被当成缺陷改掉');
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
