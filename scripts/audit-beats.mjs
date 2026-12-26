@@ -643,11 +643,67 @@ if (!/\.shell\[data-preview="bottom"\] \.preview-stack\s*\{[^}]*flex-direction:\
   }
 }
 
+// 14. 让位槽与它包住的表同尺。跨窄档让位是「槽收、表被裁」的形态：槽是 flex item，
+//     表在槽里满格。1.30.0 第一版把「表满格」写成一条不带 dock 属性的选择器，而底部停靠
+//     自己有一条带 `[data-preview="bottom"]` 的 `.preview` 规则 —— 权重高的那条赢，表退回
+//     `width: auto`，在 row 槽里按内容撑到 1163 px（槽 1047），右侧动作被 `overflow: hidden`
+//     裁掉 102 px（K-265）。所以这里钉三件事：槽必须自裁、每档只声明自己那条轴、
+//     每一档都必须有一条「槽里的表满格」的规则，且 Actuator 真的把槽接进了渲染。
+//     反证三条，各只红一条：删掉底部那条满格规则 / 槽去掉 `overflow: hidden` /
+//     底部槽去掉高度。
+{
+  const blocks = (css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const rule = (css, sel) => {
+    const hit = blocks(css).find((m) => m[1].split(',').some((s) => s.trim() === sel));
+    return hit ? hit[2] : '';
+  };
+  const slotBase = rule(cssBare, '.preview-slot');
+  if (!slotBase) {
+    fail('slot-fit', 'src/launcher/launcher.css', '找不到 `.preview-slot`：第十四类判据失去对象');
+  } else {
+    if (!/display:\s*flex/.test(slotBase)) {
+      fail('slot-fit', 'src/launcher/launcher.css', '槽不是 flex 容器：表在槽里没法按槽定尺');
+    }
+    if (!/overflow:\s*hidden/.test(slotBase)) {
+      fail('slot-fit', 'src/launcher/launcher.css', '槽不自裁：收窄时表会溢出到列表上');
+    }
+  }
+  for (const [dock, axis] of [
+    ['right', 'width'],
+    ['bottom', 'height'],
+  ]) {
+    const slot = rule(cssBare, `.shell[data-preview="${dock}"] .preview-slot`);
+    if (!slot) {
+      fail('slot-fit', 'src/launcher/launcher.css', `找不到「${dock}」档的槽：这一档没有尺寸来源`);
+    } else if (!new RegExp(`(^|\\s)${axis}\\s*:`).test(slot)) {
+      fail('slot-fit', 'src/launcher/launcher.css', `「${dock}」档的槽没有 ${axis}：收的是空气`);
+    }
+    const inner = rule(cssBare, `.shell[data-preview="${dock}"] .preview-slot > .preview`);
+    if (!inner) {
+      fail(
+        'slot-fit',
+        'src/launcher/launcher.css',
+        `「${dock}」档没有「槽里的表满格」规则：dock 自己的 .preview 权重大，表会退回内容宽度被裁掉（K-265）`,
+      );
+      continue;
+    }
+    if (!/width:\s*100%/.test(inner) || !/height:\s*100%/.test(inner)) {
+      fail('slot-fit', 'src/launcher/launcher.css', `「${dock}」档的表没在两条轴上都满格：收放时表不跟槽`);
+    }
+    if (!/min-width:\s*0/.test(inner)) {
+      fail('slot-fit', 'src/launcher/launcher.css', `「${dock}」档的表缺 min-width: 0：内容比槽宽时不肯收`);
+    }
+  }
+  if (!/className="preview-slot"/.test(launcherTsx) || !/data-squeeze=/.test(launcherTsx)) {
+    fail('slot-fit', 'src/launcher/Launcher.tsx', '渲染里没有接上槽或收放状态：CSS 写好了也没人用');
+  }
+}
+
 if (json) {
   console.log(JSON.stringify({ findings, declared: declared.length }, null, 2));
 } else if (findings.length === 0) {
   console.log(
-    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）；关第二次就立刻关。`,
+    `节拍审计：令牌 ${declared.length} 个全部有人用；滚动按距离分档；整层入场带位移；动效开关被尊重；块级挂载都有归属；层与条关得掉；换值块都以值作 key；退场走退场曲线且被打断时从当前位置接管；两拍之间不留空格（旧页留影子、提示宽度带一拍、退场从原处起）；同一格换内容有交接（切面板留旧内容、分组盒不随索引重挂、预览下半块成对记 rect）；关第二次就立刻关；让位槽自裁且槽里的表每档都满格。`,
   );
 } else {
   for (const f of findings) console.log(`[${f.kind}] ${f.where} — ${f.msg}`);

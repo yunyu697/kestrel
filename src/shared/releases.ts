@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.30.1",
+    date: "2026-12-26",
+    title: {
+      zh: "槽与表同尺",
+      en: "Slot and panel, one size",
+      ja: "受け皿と中身を同じ寸法に",
+      es: "Ranura y panel, misma medida",
+      "zh-TW": "槽與表同尺",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "预览放在底部时，条右侧的打开 / 定位 / 收起被裁掉了；面板现在跟着让位槽满格",
+          en: "With the preview docked at the bottom, the open / reveal / collapse actions on the right were being clipped; the panel now fills its slot exactly",
+          ja: "プレビューを下部に置いたとき、右端の「開く／場所を表示／たたむ」が切れていました。パネルが受け皿にぴったり収まるようになりました",
+          es: "Con la vista previa abajo, los botones de abrir, ubicar y plegar quedaban recortados; ahora el panel ocupa exactamente su ranura",
+          "zh-TW": "預覽放在底部時，條右側的開啟 / 定位 / 收起被裁掉了；面板現在跟著讓位槽滿格",
+        },
+      },
+    ],
+  },
+  {
     version: "1.30.0",
     date: "2026-12-26",
     title: {
