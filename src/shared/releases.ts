@@ -27,6 +27,48 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.36.0",
+    date: "2026-12-26",
+    title: {
+      zh: "索引再瘦一遍",
+      en: "A leaner index",
+      ja: "索引をもう一段軽く",
+      es: "Un índice aún más ligero",
+      "zh-TW": "索引再瘦一遍",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引结构 105.5 → 91.9 MB，父目录改存号、名字收进 arena",
+          en: "Index structures drop from 105.5 MB to 91.9 MB: entries point at their folder with a number, names live in one arena",
+          ja: "索引の構造が 105.5 MB から 91.9 MB に：各項目は親フォルダーを番号で指し、名前は 1 本のアリーナに",
+          es: "La estructura del índice baja de 105,5 MB a 91,9 MB: cada entrada apunta a su carpeta con un número y los nombres viven en una sola arena",
+          "zh-TW": "索引結構 105.5 → 91.9 MB，父目錄改存號、名字收進 arena",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "主进程私有 197.5 → 149.1 MB，合计 337.5 → 286.8",
+          en: "Private memory in the main process falls from 197.5 MB to 149.1 MB; 337.5 MB to 286.8 MB in total",
+          ja: "メイン プロセスのプライベート メモリは 197.5 MB から 149.1 MB に、合計は 337.5 MB から 286.8 MB に",
+          es: "La memoria privada del proceso principal baja de 197,5 MB a 149,1 MB y el total de 337,5 MB a 286,8 MB",
+          "zh-TW": "主行程私有記憶體 197.5 → 149.1 MB，合計私有 337.5 → 286.8 MB",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "启动没变慢：索引就绪 744 / 780 / 750 ms（中位 750）",
+          en: "Startup is not slower: the index is ready in 744 / 780 / 750 ms, median 750",
+          ja: "起動は遅くなっていません：索引の準備は 744 / 780 / 750 ms（中央値 750）",
+          es: "El arranque no se hace más lento: el índice está listo en 744 / 780 / 750 ms, mediana 750",
+          "zh-TW": "啟動沒變慢：索引就緒三次 744 / 780 / 750 ms（中位 750）",
+        },
+      },
+    ],
+  },  {
     version: "1.35.0",
     date: "2026-12-26",
     title: {

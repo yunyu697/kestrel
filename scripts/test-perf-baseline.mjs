@@ -71,7 +71,7 @@ check(/"perfbaseline"/.test(read("scripts/gate.mjs")), "gate.mjs 里有 perfbase
 // 5) 占用基线（1.32.0）：内存与空闲 CPU 走同一套「比基线」的口径。
 // 它不进 gate（要一个官方产物），但同样是门禁输入：脚本改名、指标被删、
 // 容差被放宽，都必须在这里见红。
-const RES = ["mainWsMB", "mainPrivMB", "totalPrivMB"];
+const RES = ["mainWsMB", "mainPrivMB", "totalPrivMB", "indexReadyMs"];
 let res = null;
 try {
   res = JSON.parse(read("docs/perf-res-baseline.json"));
@@ -106,6 +106,12 @@ check(
   "resource-smoke 支持 -Check 并读同一份基线",
 );
 check(/"res:check"/.test(read("package.json")), "package.json 里有 res:check 入口");
+// 索引就绪进基线的前提是它已经不再抖：量具必须是三跑取中位，
+// 否则这条判据会被单次读数（跨轮 640–830 ms）掷骰子。
+check(
+  /BootRuns\s*=\s*3/.test(resScript) && resScript.includes("indexReadyMsSamples"),
+  "索引就绪是三跑取中位（BootRuns = 3，并给出 indexReadyMsSamples）",
+);
 
 if (failures) {
   console.error(`\n${failures} 项不通过`);

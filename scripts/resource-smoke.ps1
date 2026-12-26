@@ -105,6 +105,42 @@ for ($run = 1; $run -le $BootRuns; $run++) {
 }
 $bootSamples = @($boots)
 $bootMs = [int](($bootSamples | Sort-Object)[[int][Math]::Floor($bootSamples.Count / 2)])
+
+# 只认自己这棵树：msedgewebview2 是很多应用共用的宿主，按「本轮新出现的进程」
+# 筛会把别的 WebView2 应用在测量期间重启的那一套也算进来 —— 实测凭空多出 6 个
+# 进程、合计私有虚高约 170 MB。改成从被测进程往下走父子链。
+function New-WebviewSet {
+  $byParent = @{}
+  foreach ($p in @(Get-CimInstance Win32_Process)) {
+    $pp = [int]$p.ParentProcessId
+    if (-not $byParent.ContainsKey($pp)) { $byParent[$pp] = New-Object System.Collections.ArrayList }
+    [void]$byParent[$pp].Add($p)
+  }
+  $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+  $queue = New-Object System.Collections.Queue
+  $queue.Enqueue([int]$proc.Id)
+  [void]$seen.Add([int]$proc.Id)
+  $set = New-Object System.Collections.ArrayList
+  while ($queue.Count -gt 0) {
+    $id = [int]$queue.Dequeue()
+    if (-not $byParent.ContainsKey($id)) { continue }
+    foreach ($c in $byParent[$id]) {
+      if (-not $seen.Add([int]$c.ProcessId)) { continue }
+      if ($c.Name -eq 'msedgewebview2.exe') { [void]$set.Add($c) }
+      $queue.Enqueue([int]$c.ProcessId)
+    }
+  }
+  $set
+}
+function Sum-Webview([string]$field) {
+  $sum = 0.0
+  foreach ($c in (New-WebviewSet)) {
+    $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+    if ($cp) { $sum += $cp.$field }
+  }
+  $sum
+}
+
 # 2) 安静下来再取占用：解码与重建都在这之后
 $quiet = $SettleMs - [int]((Get-Date) - $started).TotalMilliseconds
 if ($quiet -gt 0) { Start-Sleep -Milliseconds $quiet }
