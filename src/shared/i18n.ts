@@ -729,6 +729,10 @@ const en: Dict = {
   "截断点": "Truncates at",
   "开机时会去打开这个路径，Kestrel 自己不会启动。": "Windows opens this path at sign-in, so Kestrel itself never starts.",
   "安装": "Install",
+  "低占用模式": "Low-memory mode",
+  "关闭网页的硬件加速，常驻内存少 30 MB 左右，改由 CPU 绘制；重启应用后生效":
+    "Turn off hardware acceleration for the web layer: about 30 MB less while idle, drawn by the CPU instead; takes effect after a restart",
+  "已保存，重启应用后生效": "Saved — takes effect after a restart",
   "上次启动": "Last start",
   "没有记录": "No record",
 };
@@ -1442,6 +1446,10 @@ const ja: Dict = {
   "截断点": "切れ目",
   "开机时会去打开这个路径，Kestrel 自己不会启动。": "サインイン時はこのパスが開かれ、Kestrel 自体は起動しません。",
   "安装": "インストール",
+  "低占用模式": "低メモリモード",
+  "关闭网页的硬件加速，常驻内存少 30 MB 左右，改由 CPU 绘制；重启应用后生效":
+    "Web 側のハードウェア アクセラレーションを切ります。常駐メモリが 30 MB ほど減り、描画は CPU が担います。再起動後に反映されます",
+  "已保存，重启应用后生效": "保存しました。再起動後に反映されます",
   "上次启动": "前回の起動",
   "没有记录": "記録なし",
 };
@@ -2171,6 +2179,10 @@ const es: Dict = {
   "截断点": "Se corta en",
   "开机时会去打开这个路径，Kestrel 自己不会启动。": "Windows abre esta ruta al iniciar sesión, así que Kestrel no arranca.",
   "安装": "Instalación",
+  "低占用模式": "Modo de bajo consumo",
+  "关闭网页的硬件加速，常驻内存少 30 MB 左右，改由 CPU 绘制；重启应用后生效":
+    "Desactiva la aceleración por hardware de la capa web: unos 30 MB menos en reposo, dibujado por la CPU; se aplica al reiniciar",
+  "已保存，重启应用后生效": "Guardado: se aplica al reiniciar",
   "上次启动": "Último inicio",
   "没有记录": "Sin registro",
 };
@@ -2875,6 +2887,10 @@ const zhTW: Dict = {
   "截断点": "截斷點",
   "开机时会去打开这个路径，Kestrel 自己不会启动。": "開機時會去開啟這個路徑，Kestrel 自己不會啟動。",
   "安装": "安裝",
+  "低占用模式": "低佔用模式",
+  "关闭网页的硬件加速，常驻内存少 30 MB 左右，改由 CPU 绘制；重启应用后生效":
+    "關閉網頁的硬體加速，常駐記憶體少 30 MB 左右，改由 CPU 繪製；重啟應用後生效",
+  "已保存，重启应用后生效": "已儲存，重啟應用後生效",
   "上次启动": "上次啟動",
   "没有记录": "沒有記錄",
 };

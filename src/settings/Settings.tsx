@@ -1840,6 +1840,12 @@ function AppearancePane({
           <Row label={t("动画效果")} desc={t("过渡与微交互；性能较弱设备可关闭")}>
             <Toggle on={s.animations} onChange={(v) => update("animations", v)} />
           </Row>
+          <Row
+            label={t("低占用模式")}
+            desc={t("关闭网页的硬件加速，常驻内存少 30 MB 左右，改由 CPU 绘制；重启应用后生效")}
+          >
+            <Toggle on={s.lowMemoryWebview} onChange={(v) => update("lowMemoryWebview", v)} />
+          </Row>
         </div>
       </Section>
     </>

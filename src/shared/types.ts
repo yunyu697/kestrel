@@ -117,6 +117,7 @@ export interface Settings {
   compactMode: boolean;
   showPreview: boolean;
   previewPosition: string;
+  lowMemoryWebview: boolean;
 
   hotkeyToggle: string;
   hotkeyToggleEnabled: boolean;

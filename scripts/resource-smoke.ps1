@@ -12,6 +12,10 @@
 #      它不归 Kestrel 的代码管，但用户看到的是「这个应用吃了多少」。
 #   4. 空闲 CPU：10 秒内不碰窗口，主进程 + 子进程各自占了多少核。
 #   5. 索引条目数：读数没有条目数就没有可比性，换个机器、换个索引全变。
+#   6. 网页侧分段：按 `--type=` 把 msedgewebview2 拆成 browser / renderer /
+#      gpu-process / utility / crashpad-handler 各自的 WS 与私有。只有一个总数时
+#      「能不能降」无从判断：1.33.0 量下来这 350 MB 里只有 GPU 进程 47 MB 私有
+#      是可动的，其余是 WebView2 的基线，任何参数都改不动。
 #
 # -Check 与 docs/perf-res-baseline.json 比，超限 exit 1。这条不进 `npm run gate`
 # （门禁是源码级的，这里要一个官方产物），它是发版链上的一步，理由同
@@ -134,6 +138,24 @@ foreach ($c in (New-WebviewSet)) {
 $idleCpuPct = [Math]::Round((($cpu1 - $cpu0) / ($IdleMs / 1000.0)) * 100, 2)
 $webviewCpuPct = [Math]::Round((($wcpu1s - $wcpu0s) / ($IdleMs / 1000.0)) * 100, 2)
 
+# 6) 网页侧分段：这 350 MB 分给谁，动哪一块才有用
+$groups = @(
+  foreach ($c in (New-WebviewSet)) {
+    $cp = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+    if (-not $cp) { continue }
+    $type = 'browser'
+    if ($c.CommandLine -match '--type=([\w-]+)') { $type = $Matches[1] }
+    [pscustomobject]@{ type = $type; ws = $cp.WorkingSet64 / 1MB; priv = $cp.PrivateMemorySize64 / 1MB }
+  }
+) | Group-Object type | Sort-Object Name | ForEach-Object {
+  [ordered]@{
+    type   = $_.Name
+    count  = $_.Count
+    wsMB   = [Math]::Round((($_.Group | Measure-Object ws -Sum).Sum), 1)
+    privMB = [Math]::Round((($_.Group | Measure-Object priv -Sum).Sum), 1)
+  }
+}
+
 Get-Process -Id $proc.Id -ErrorAction SilentlyContinue | Stop-Process -Force
 
 $report = [ordered]@{
@@ -147,6 +169,7 @@ $report = [ordered]@{
   webviewCount   = $webviewCount
   webviewWsMB    = $webviewWs
   webviewPrivMB  = $webviewPriv
+  webviewGroups  = $groups
   totalWsMB      = $totalWs
   totalPrivMB    = $totalPriv
   idleCpuPct     = $idleCpuPct
@@ -161,6 +184,9 @@ if ($Json) {
   "索引就绪        $(& $ms $bootMs)（加载 $(& $ms $loadMs)，解码 $(& $ms $decodeMs)，$entries 条）"
   "主进程常驻      $mainWs MB（私有 $mainPriv MB）"
   "WebView2 子进程 $webviewWs MB（私有 $webviewPriv MB）/ $webviewCount 个"
+  foreach ($g in $groups) {
+    "  · $($g.type) ×$($g.count)  $($g.wsMB) MB（私有 $($g.privMB) MB）"
+  }
   "合计常驻        $totalWs MB（私有 $totalPriv MB）"
   "空闲 CPU        kestrel $idleCpuPct% / webview $webviewCpuPct% / 合计 $([Math]::Round($idleCpuPct + $webviewCpuPct, 2))%"
 }

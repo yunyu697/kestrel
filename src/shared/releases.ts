@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.33.0",
+    date: "2026-12-26",
+    title: {
+      zh: "网页那一半，做成开关",
+      en: "The web half, as a switch",
+      ja: "Web 側のぶんを、スイッチに",
+      es: "La mitad web, como interruptor",
+      "zh-TW": "網頁那一半，做成開關",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "新增「低占用模式」：关硬件加速，常驻少约 30 MB，默认关闭、重启后生效",
+          en: "New low-memory mode: turns off hardware acceleration for the web layer for roughly 30 MB less at rest; scrolling and transitions are drawn by the CPU instead. Off by default, applies after a restart",
+          ja: "「低メモリモード」を追加しました。Web 側のハードウェア アクセラレーションを切ると常駐が 30 MB ほど減り、代わりにスクロールとトランジションは CPU が描きます。既定はオフ、再起動後に反映されます",
+          es: "Nuevo modo de bajo consumo: desactiva la aceleración por hardware de la capa web y ahorra unos 30 MB en reposo; el desplazamiento y las transiciones pasan a dibujarse con la CPU. Apagado de serie, se aplica al reiniciar",
+          "zh-TW": "新增「低佔用模式」：關掉網頁層的硬體加速，常駐少 30 MB 左右，代價是捲動與過渡改由 CPU 繪製，預設關閉、重啟後生效",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "网页进程占用按角色拆开：浏览器、渲染、GPU、网络与缓存、崩溃上报各一行",
+          en: "The web-side reading is now split by role: browser, renderer, GPU, network and storage, crash reporting, one line each — and only the GPU one can move",
+          ja: "Web 側の使用量を役割ごとに分けました。ブラウザ・レンダラ・GPU・ネットワークとキャッシュ・クラッシュ報告が一行ずつ並び、動かせるのは GPU のぶんだけだと分かります",
+          es: "La lectura del lado web se separa por rol: navegador, renderizador, GPU, red y caché, informes de fallos, una línea cada uno; solo la GPU se puede mover",
+          "zh-TW": "網頁進程的佔用讀數按角色拆開：瀏覽器、渲染、GPU、網路與快取、當機回報各自一行，能動的只有 GPU 那一塊",
+        },
+      },
+    ],
+  },
+  {
     version: "1.32.0",
     date: "2026-12-26",
     title: {

@@ -312,6 +312,14 @@ pub struct Settings {
     pub compact_mode: bool,
     pub show_preview: bool,
     pub preview_position: String,
+    /// Hand WebView2 a software-compositing flag set (see
+    /// `create_windows`): the GPU process shrinks to a stub and the whole
+    /// web-side private set drops ~32 MB, paid for with CPU compositing.
+    /// Off by default — the interface animates, and that path costs frame
+    /// time — so it is a switch, never a silent choice. Read once when the
+    /// webviews are created: turning it on takes effect on the next start.
+    #[serde(default)]
+    pub low_memory_webview: bool,
 
     // ---- hotkeys ----
     pub hotkey_toggle: String,
@@ -431,6 +439,7 @@ impl Default for Settings {
             compact_mode: false,
             show_preview: true,
             preview_position: "right".into(),
+            low_memory_webview: false,
 
             hotkey_toggle: "Alt+Space".into(),
             hotkey_toggle_enabled: true,
