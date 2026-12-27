@@ -82,13 +82,15 @@ for ($run = 1; $run -le $BootRuns; $run++) {
   $proc = Start-Process -FilePath $Exe -PassThru
 
   # 只认这一轮自己写下的那行（最多 45 s）
-  $bootMs = $null; $loadMs = $null; $entries = $null; $decodeMs = $null
+  $bootMs = $null; $loadMs = $null; $entries = $null; $packMs = $null
   $deadline = (Get-Date).AddSeconds(45)
   while ((Get-Date) -lt $deadline) {
     $chunk = Log-Since $offset
     if ($chunk -match 'setup: index loaded=\S+ count=(\d+) in (\d+)ms \(boot (\d+)ms\)') {
       $entries = [int]$Matches[1]; $loadMs = [int]$Matches[2]; $bootMs = [int]$Matches[3]
-      if ($chunk -match 'index: load phases read=(\d+)ms decode=(\d+)ms') { $decodeMs = [int]$Matches[2] }
+      # 1.41.0 起装载日志分成 read / meta / pack 三段：解压不再单独占一段，
+      # 它和解析、装包在同一个工人里跑，所以「解压+解析」这一段叫 pack。
+      if ($chunk -match 'index: load phases read=(\d+)ms meta=(\d+)ms pack=(\d+)ms') { $packMs = [int]$Matches[3] }
       break
     }
     Start-Sleep -Milliseconds 100
@@ -203,7 +205,7 @@ $report = [ordered]@{
   indexReadyMs = $bootMs
   indexReadyMsSamples = $bootSamples
   indexLoadMs    = $loadMs
-  indexDecodeMs  = $decodeMs
+  indexPackMs    = $packMs
   indexEntries   = $entries
   mainWsMB       = $mainWs
   mainPrivMB     = $mainPriv
@@ -222,7 +224,7 @@ if ($Json) {
 } else {
   $ms = { param($v) if ($null -eq $v) { '—' } else { "$v ms" } }
   "exe            $($report.exe)"
-  "索引就绪        $(& $ms $bootMs)（中位，样本 $($bootSamples -join "/")；加载 $(& $ms $loadMs)，解码 $(& $ms $decodeMs)，$entries 条）"
+  "索引就绪        $(& $ms $bootMs)（中位，样本 $($bootSamples -join "/")；加载 $(& $ms $loadMs)，装包 $(& $ms $packMs)，$entries 条）"
   "主进程常驻      $mainWs MB（私有 $mainPriv MB）"
   "WebView2 子进程 $webviewWs MB（私有 $webviewPriv MB）/ $webviewCount 个"
   foreach ($g in $groups) {

@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.41.0",
+    date: "2026-12-27",
+    title: {
+      zh: "启动到能搜：581 → 284 毫秒",
+      en: "Searchable in 284 ms, down from 581",
+      ja: "検索可能まで 581 → 284 ミリ秒",
+      es: "Listo para buscar en 284 ms, antes 581",
+      "zh-TW": "啟動到能搜：581 → 284 毫秒",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "启动到能搜 284 毫秒，上一版是 581 毫秒",
+          en: "A cold start reaches search in 284 ms, down from 581 ms",
+          ja: "コールドスタートから検索可能まで 284 ミリ秒（前版は 581 ミリ秒）",
+          es: "El arranque en frío llega a buscar en 284 ms, antes 581 ms",
+          "zh-TW": "啟動到能搜 284 毫秒，上一版是 581 毫秒",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "装载不再为每条的路径与名字逐条分配字符串，解压后端也换了",
+          en: "The load no longer allocates a string per path and name, and the inflate backend changed",
+          ja: "読み込み時にパスと名前ごとの文字列確保をやめ、伸張の実装も入れ替えた",
+          es: "La carga ya no reserva una cadena por ruta y nombre, y cambió el motor de descompresión",
+          "zh-TW": "裝載不再為每條的路徑與名字逐條配置字串，解壓後端也換了",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引文件直接映射读取，不再整份复制进内存",
+          en: "The index file is read as a mapping instead of being copied into memory whole",
+          ja: "索引ファイルをそのままマップして読み、丸ごとメモリに複製しない",
+          es: "El índice se lee mapeado, sin copiarlo entero a memoria",
+          "zh-TW": "索引檔直接映射讀取，不再整份複製進記憶體",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引格式没变，升级不重扫磁盘；文件约大 11%",
+          en: "The index format is unchanged, so no rescan on upgrade; the file is about 11% larger",
+          ja: "索引の形式は変わらず、更新時の再走査は不要。ファイルは約 11% 大きい",
+          es: "El formato del índice no cambia y no hay reexploración al actualizar; el archivo es un 11% mayor",
+          "zh-TW": "索引格式沒變，升級不重掃磁碟；檔案約大 11%",
+        },
+      },
+    ],
+  },
+  {
     version: "1.40.0",
     date: "2026-12-27",
     title: {

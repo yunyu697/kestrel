@@ -457,14 +457,44 @@ struct RawEntry {
 struct Dirs {
     list: Vec<Box<str>>,
     map: HashMap<Box<str>, u32>,
-    last: Option<(Box<str>, u32)>,
+    /// (id, hash of its bytes) of the last string interned.
+    ///
+    /// It used to keep a `Box<str>` copy and compare that, which allocated and
+    /// freed one box per *call* — 700k of them on a load, since the fast path is
+    /// the common one. The id plus the hash answers the same question with no
+    /// allocation: compare the hash, then the bytes the table already holds.
+    last: Option<(u32, u64)>,
+    /// For each directory, the FNV state *after* its bytes and the separator —
+    /// i.e. the prefix of every path hash under it.
+    ///
+    /// A path is hashed as "directory, then backslash, then name", so the
+    /// directory half is the same value for every entry in that directory and
+    /// only has to be computed once. On a real index that is ~40 of the ~65
+    /// bytes per entry, and it is the pack that pays for it.
+    seeds: Vec<u64>,
 }
 
 impl Dirs {
+    /// The FNV state a path hash starts from once the directory is known.
+    fn seed_of(dir: &str) -> u64 {
+        let mut h = fnv(PATH_HASH_SEED, dir.as_bytes());
+        if !dir.is_empty() {
+            h = fnv(h, b"\\");
+        }
+        h
+    }
+
+    #[inline]
+    fn seed(&self, id: u32) -> u64 {
+        self.seeds[id as usize]
+    }
+
     fn intern(&mut self, dir: &str) -> u32 {
-        if let Some((key, id)) = &self.last {
-            if &**key == dir {
-                return *id;
+        // Any seed will do: this hash is only compared with itself.
+        let hash = fnv(0, dir.as_bytes());
+        if let Some((id, last_hash)) = self.last {
+            if last_hash == hash && &*self.list[id as usize] == dir {
+                return id;
             }
         }
         let id = match self.map.get(dir) {
@@ -473,10 +503,11 @@ impl Dirs {
                 let id = self.list.len() as u32;
                 self.list.push(Box::from(dir));
                 self.map.insert(Box::from(dir), id);
+                self.seeds.push(Self::seed_of(dir));
                 id
             }
         };
-        self.last = Some((Box::from(dir), id));
+        self.last = Some((id, hash));
         id
     }
 
@@ -487,7 +518,9 @@ impl Dirs {
 
     fn bytes(&self) -> usize {
         let heads = (self.list.capacity() + self.map.capacity()) * std::mem::size_of::<Box<str>>();
-        self.list.iter().map(|d| d.len()).sum::<usize>() + heads
+        self.list.iter().map(|d| d.len()).sum::<usize>()
+            + heads
+            + (self.seeds.capacity() + self.seeds.len()) * std::mem::size_of::<u64>() / 2
     }
 }
 
@@ -536,17 +569,18 @@ impl Builder {
 
     /// One entry straight off disk: the path is split and the five name fields
     /// are packed into the arena, so nothing is allocated per entry.
-    fn push_raw(&mut self, raw: &RawEntry) -> usize {
-        let dir = dir_of(&raw.path);
+    fn push_raw<R: RawFields>(&mut self, raw: &R) -> usize {
+        let raw = raw.fields();
+        let dir = dir_of(raw.path);
         let dir_id = self.dirs.intern(dir);
         let tail_off = self.names.len() as u32;
         pack_tail_into(
             &mut self.names,
-            &raw.name,
-            raw.lower.as_deref(),
-            &raw.ext,
-            &raw.py,
-            &raw.pyf,
+            raw.name,
+            raw.lower,
+            raw.ext,
+            raw.py,
+            raw.pyf,
         );
         let tail_len = self.names.len() as u32 - tail_off;
         let mask = (raw.mask & !MASK_DIR) | if raw.is_dir { MASK_DIR } else { 0 };
@@ -627,6 +661,351 @@ impl<'de> Deserialize<'de> for RawEntry {
         }
 
         d.deserialize_tuple(ENTRY_FIELDS, RawVisitor)
+    }
+}
+
+/// The same ten fields, borrowed from the MessagePack bytes they came in.
+///
+/// The v8 file is read as one buffer per segment, and every field of every entry
+/// is already in it: decoding `String`s here means ~3.5 M small allocations for
+/// 700k entries and measured 130–150 ms of the 200 ms decode — more than the
+/// deflate that produces those bytes (56–71 ms). Borrowing turns that into
+/// slicing.
+///
+/// Only valid for the length of the buffer, which is why the load parses and
+/// packs one segment inside the same step.
+struct RawEntryRef<'a> {
+    path: &'a str,
+    name: &'a str,
+    lower: Option<&'a str>,
+    ext: &'a str,
+    is_dir: bool,
+    size: u64,
+    mtime: i64,
+    py: &'a str,
+    pyf: &'a str,
+    mask: u32,
+}
+
+impl<'de> Deserialize<'de> for RawEntryRef<'de> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct RawRefVisitor;
+
+        impl<'de> Visitor<'de> for RawRefVisitor {
+            type Value = RawEntryRef<'de>;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an index entry")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RawEntryRef<'de>, A::Error> {
+                fn field<'de, A: SeqAccess<'de>, T: Deserialize<'de>>(
+                    seq: &mut A,
+                    at: usize,
+                ) -> Result<T, A::Error> {
+                    seq.next_element()?
+                        .ok_or_else(|| de::Error::invalid_length(at, &"an index entry"))
+                }
+
+                Ok(RawEntryRef {
+                    path: field(&mut seq, 0)?,
+                    name: field(&mut seq, 1)?,
+                    lower: field(&mut seq, 2)?,
+                    ext: field(&mut seq, 3)?,
+                    is_dir: field(&mut seq, 4)?,
+                    size: field(&mut seq, 5)?,
+                    mtime: field(&mut seq, 6)?,
+                    py: field(&mut seq, 7)?,
+                    pyf: field(&mut seq, 8)?,
+                    mask: field(&mut seq, 9)?,
+                })
+            }
+        }
+
+        d.deserialize_tuple(ENTRY_FIELDS, RawRefVisitor)
+    }
+}
+
+/// Read one MessagePack string header and hand back the bytes as a slice.
+///
+/// Only the four string forms the writer can emit are accepted; anything else
+/// means the bytes are not the shape this build wrote, and the caller falls back
+/// to the Serde reader rather than guessing.
+#[inline]
+fn mp_str<'a>(buf: &'a [u8], p: &mut usize) -> Option<&'a str> {
+    let start = *p;
+    let tag = *buf.get(start)?;
+    let (len, hdr) = match tag {
+        0xa0..=0xbf => ((tag & 0x1f) as usize, 1usize),
+        0xd9 => (*buf.get(start + 1)? as usize, 2),
+        0xda => (
+            u16::from_be_bytes(buf.get(start + 1..start + 3)?.try_into().ok()?) as usize,
+            3,
+        ),
+        0xdb => (
+            u32::from_be_bytes(buf.get(start + 1..start + 5)?.try_into().ok()?) as usize,
+            5,
+        ),
+        _ => return None,
+    };
+    let from = start + hdr;
+    let s = std::str::from_utf8(buf.get(from..from.checked_add(len)?)?).ok()?;
+    *p = from + len;
+    Some(s)
+}
+
+#[inline]
+fn mp_uint(buf: &[u8], p: &mut usize) -> Option<u64> {
+    let tag = *buf.get(*p)?;
+    *p += 1;
+    Some(match tag {
+        0x00..=0x7f => tag as u64,
+        0xcc => {
+            let v = *buf.get(*p)? as u64;
+            *p += 1;
+            v
+        }
+        0xcd => {
+            let v = u16::from_be_bytes(buf.get(*p..*p + 2)?.try_into().ok()?);
+            *p += 2;
+            v as u64
+        }
+        0xce => {
+            let v = u32::from_be_bytes(buf.get(*p..*p + 4)?.try_into().ok()?);
+            *p += 4;
+            v as u64
+        }
+        0xcf => {
+            let v = u64::from_be_bytes(buf.get(*p..*p + 8)?.try_into().ok()?);
+            *p += 8;
+            v
+        }
+        // A non-negative value that the writer chose to encode as a signed int.
+        0xd0 => {
+            let v = *buf.get(*p)? as i8;
+            if v < 0 {
+                return None;
+            }
+            *p += 1;
+            v as u64
+        }
+        0xd1 => {
+            let v = i16::from_be_bytes(buf.get(*p..*p + 2)?.try_into().ok()?);
+            if v < 0 {
+                return None;
+            }
+            *p += 2;
+            v as u64
+        }
+        0xd2 => {
+            let v = i32::from_be_bytes(buf.get(*p..*p + 4)?.try_into().ok()?);
+            if v < 0 {
+                return None;
+            }
+            *p += 4;
+            v as u64
+        }
+        0xd3 => {
+            let v = i64::from_be_bytes(buf.get(*p..*p + 8)?.try_into().ok()?);
+            if v < 0 {
+                return None;
+            }
+            *p += 8;
+            v as u64
+        }
+        _ => return None,
+    })
+}
+
+#[inline]
+fn mp_int(buf: &[u8], p: &mut usize) -> Option<i64> {
+    let tag = *buf.get(*p)?;
+    if (0xe0..=0xff).contains(&tag) {
+        *p += 1;
+        return Some((tag as i8) as i64);
+    }
+    match tag {
+        0xd0 => {
+            let v = *buf.get(*p + 1)? as i8;
+            *p += 2;
+            Some(v as i64)
+        }
+        0xd1 => {
+            let v = i16::from_be_bytes(buf.get(*p + 1..*p + 3)?.try_into().ok()?);
+            *p += 3;
+            Some(v as i64)
+        }
+        0xd2 => {
+            let v = i32::from_be_bytes(buf.get(*p + 1..*p + 5)?.try_into().ok()?);
+            *p += 5;
+            Some(v as i64)
+        }
+        0xd3 => {
+            let v = i64::from_be_bytes(buf.get(*p + 1..*p + 9)?.try_into().ok()?);
+            *p += 9;
+            Some(v)
+        }
+        _ => i64::try_from(mp_uint(buf, p)?).ok(),
+    }
+}
+
+/// Walk one v8 segment without Serde and without a vector of entries in between.
+///
+/// Measured, not assumed: with the fields borrowed, the decode was still 40 ms of
+/// a 250 ms load, and almost all of it was Serde's per-field machinery — ten
+/// `Deserialize` calls per entry, 7 M of them, each going through a visitor and an
+/// error type. The bytes are written by this same build, in this same order, with
+/// these same MessagePack forms, so a reader that knows the layout can walk them
+/// with a cursor and a match: 26–30 ms instead of 42–61 for the same 700k entries.
+///
+/// The entries go straight to the caller's sink. Collecting them into a
+/// `Vec<RawEntryRef>` first costs another ~7.7 MB per segment of allocate-write-
+/// free under the copy that fills the builder, for a vector that is read once and
+/// in order. The caller gets the same slices either way.
+///
+/// It is deliberately strict: a form it does not recognize, or bytes left over at
+/// the end, return `None` and the caller uses the Serde reader. A segment from a
+/// future build therefore still loads, just at the old speed.
+fn walk_entries<'a>(buf: &'a [u8], mut sink: impl FnMut(RawEntryRef<'a>)) -> Option<usize> {
+    let mut p = 0usize;
+    let tag = *buf.get(p)?;
+    let n = match tag {
+        0x90..=0x9f => {
+            p += 1;
+            (tag & 0x0f) as usize
+        }
+        0xdc => {
+            let v = u16::from_be_bytes(buf.get(p + 1..p + 3)?.try_into().ok()?) as usize;
+            p += 3;
+            v
+        }
+        0xdd => {
+            let v = u32::from_be_bytes(buf.get(p + 1..p + 5)?.try_into().ok()?) as usize;
+            p += 5;
+            v
+        }
+        _ => return None,
+    };
+    for _ in 0..n {
+        // Every entry is a ten-element tuple, written as a fixarray.
+        if *buf.get(p)? != 0x90 + ENTRY_FIELDS as u8 {
+            return None;
+        }
+        p += 1;
+        let path = mp_str(buf, &mut p)?;
+        let name = mp_str(buf, &mut p)?;
+        let lower = if *buf.get(p)? == 0xc0 {
+            p += 1;
+            None
+        } else {
+            Some(mp_str(buf, &mut p)?)
+        };
+        let ext = mp_str(buf, &mut p)?;
+        let is_dir = match *buf.get(p)? {
+            0xc3 => true,
+            0xc2 => false,
+            _ => return None,
+        };
+        p += 1;
+        let size = mp_uint(buf, &mut p)?;
+        let mtime = mp_int(buf, &mut p)?;
+        let py = mp_str(buf, &mut p)?;
+        let pyf = mp_str(buf, &mut p)?;
+        let mask = u32::try_from(mp_uint(buf, &mut p)?).ok()?;
+        sink(RawEntryRef {
+            path,
+            name,
+            lower,
+            ext,
+            is_dir,
+            size,
+            mtime,
+            py,
+            pyf,
+            mask,
+        });
+    }
+    // Exactly the whole buffer: a short read or a tail this reader does not know
+    // is a mismatch, not something to paper over.
+    if p != buf.len() {
+        return None;
+    }
+    Some(n)
+}
+
+/// The same walk, collected — for the gauge that A/Bs the two readers, which is
+/// the only place that wants the whole segment in hand before packing it.
+#[cfg(test)]
+fn parse_entries_fast(buf: &[u8]) -> Option<Vec<RawEntryRef<'_>>> {
+    let mut out: Vec<RawEntryRef<'_>> = Vec::new();
+    walk_entries(buf, |entry| out.push(entry))?;
+    Some(out)
+}
+
+/// How many entries a segment claims to hold, without decoding any of them.
+fn entry_count(buf: &[u8]) -> Option<usize> {
+    let tag = *buf.first()?;
+    match tag {
+        0x90..=0x9f => Some((tag & 0x0f) as usize),
+        0xdc => Some(u16::from_be_bytes(buf.get(1..3)?.try_into().ok()?) as usize),
+        0xdd => Some(u32::from_be_bytes(buf.get(1..5)?.try_into().ok()?) as usize),
+        _ => None,
+    }
+}
+
+/// What [`Builder::push_raw`] needs from either form of a raw entry.
+/// Two forms exist for one reason: the v8 path must not allocate, so its fields
+/// are slices of the segment buffer; the v6/v7 path decodes one long stream and
+/// keeps its own strings. The packer itself does not care which it got.
+trait RawFields {
+    fn fields(&self) -> RawView<'_>;
+}
+
+/// The ten fields of one entry, seen as slices.
+struct RawView<'a> {
+    path: &'a str,
+    name: &'a str,
+    lower: Option<&'a str>,
+    ext: &'a str,
+    py: &'a str,
+    pyf: &'a str,
+    is_dir: bool,
+    size: u64,
+    mtime: i64,
+    mask: u32,
+}
+
+impl RawFields for RawEntry {
+    fn fields(&self) -> RawView<'_> {
+        RawView {
+            path: &self.path,
+            name: &self.name,
+            lower: self.lower.as_deref(),
+            ext: &self.ext,
+            py: &self.py,
+            pyf: &self.pyf,
+            is_dir: self.is_dir,
+            size: self.size,
+            mtime: self.mtime,
+            mask: self.mask,
+        }
+    }
+}
+
+impl RawFields for RawEntryRef<'_> {
+    fn fields(&self) -> RawView<'_> {
+        RawView {
+            path: self.path,
+            name: self.name,
+            lower: self.lower,
+            ext: self.ext,
+            py: self.py,
+            pyf: self.pyf,
+            is_dir: self.is_dir,
+            size: self.size,
+            mtime: self.mtime,
+            mask: self.mask,
+        }
     }
 }
 
@@ -718,22 +1097,27 @@ impl PathArena {
     }
 
     /// Build from the entries the caller is about to search.
+    ///
+    /// The directory table the store already holds is the one this needs: it is
+    /// dense, it names every directory, and every entry carries its id. Building
+    /// a second table here cost a `HashMap<&str, _>` lookup per entry — 700k of
+    /// them, ~130 ms of a 326 ms load — to re-derive ids that were on disk and
+    /// are still in memory. So the ids are kept as they are and only the bytes
+    /// are lowercased into the flat table, which is one pass over 7.2 MB.
     pub fn build(store: &Store, shape: u64) -> Self {
-        let mut ids: HashMap<&str, u32> = HashMap::with_capacity(store.len() / 8 + 16);
-        let mut dirs = Vec::with_capacity(store.len() * 8);
-        let mut dir_offs = Vec::with_capacity(store.len() / 8 + 2);
-        let mut entry_dir = Vec::with_capacity(store.len());
-        for view in store.iter() {
-            let dir = view.dir();
-            let id = *ids.entry(dir).or_insert_with(|| {
-                let id = dir_offs.len() as u32;
-                dir_offs.push(dirs.len() as u32);
-                dirs.extend(dir.bytes().map(|b| b.to_ascii_lowercase()));
-                id
-            });
-            entry_dir.push(id);
+        let table = &store.core.dirs;
+        let mut dir_offs = Vec::with_capacity(table.list.len() + 1);
+        let mut total = 0usize;
+        for d in &table.list {
+            dir_offs.push(total as u32);
+            total += d.len();
         }
-        dir_offs.push(dirs.len() as u32);
+        dir_offs.push(total as u32);
+        let mut dirs = Vec::with_capacity(total);
+        for d in &table.list {
+            dirs.extend(d.bytes().map(|b| b.to_ascii_lowercase()));
+        }
+        let entry_dir: Vec<u32> = store.core.entries.iter().map(|e| e.dir).collect();
         Self {
             dirs,
             dir_offs,
@@ -1075,19 +1459,18 @@ fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
 
 #[inline]
 pub fn path_hash(path: &str) -> u64 {
-    fnv(0xcbf2_9ce4_8422_2325, path.as_bytes())
+    fnv(PATH_HASH_SEED, path.as_bytes())
 }
+
+/// The starting state of every path hash (FNV-1a's 64-bit offset basis).
+pub const PATH_HASH_SEED: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// The hash of the entry's *whole* path, computed from the two halves it is
 /// stored as — byte for byte the same value [`path_hash`] gives for the
 /// assembled string, which is what keeps the map usable from both sides.
 #[inline]
 pub fn parts_hash(dir: &str, name: &str) -> u64 {
-    let mut h = fnv(0xcbf2_9ce4_8422_2325, dir.as_bytes());
-    if !dir.is_empty() {
-        h = fnv(h, b"\\");
-    }
-    fnv(h, name.as_bytes())
+    fnv(Dirs::seed_of(dir), name.as_bytes())
 }
 
 /// A store built from one batch of walker entries.
@@ -1210,12 +1593,22 @@ impl Store {
     /// Both passes are plain array walks — 684k additions and index loads on
     /// this machine's index is a couple of milliseconds — which is why the
     /// per-entry work happening per segment is worth the merge at the end.
-    fn absorb(&mut self, parts: Vec<Builder>) {
+    fn absorb(&mut self, parts: Vec<Builder>, hashes: Vec<Vec<u64>>) -> Vec<u64> {
         let total: usize = parts.iter().map(|b| b.entries.len()).sum();
         self.core.entries.reserve(total);
-        for part in parts {
+        // Reserve the arena too, and for the same reason `entries` above is
+        // reserved: without it the 36 MB arena grows by doubling, and every
+        // doubling copies what is already there — measured 39 ms of a 59 ms
+        // merge, i.e. more than the copy it was supposed to pay for.
+        let names_total: usize = parts.iter().map(|b| b.names.len()).sum();
+        self.core.names.reserve(names_total);
+        let started = std::time::Instant::now();
+        let mut dirs_ms = 0u128;
+        let mut entries_ms = 0u128;
+        let mut carried: Vec<u64> = Vec::with_capacity(total);
+        for (part, part_hashes) in parts.into_iter().zip(hashes) {
             let Builder {
-                mut entries,
+                entries,
                 dirs,
                 names,
             } = part;
@@ -1224,16 +1617,36 @@ impl Store {
             }
             let base = self.core.names.len() as u32;
             self.core.names.extend_from_slice(&names);
+            let t = std::time::Instant::now();
             let mut remap = Vec::with_capacity(dirs.list.len());
             for d in &dirs.list {
                 remap.push(self.core.dirs.intern(d));
             }
-            for e in &mut entries {
+            dirs_ms += t.elapsed().as_millis();
+            // Rebase and renumber on the way into the store instead of in place
+            // and then copying: the entry is in this core's cache when it is
+            // written, and the merge stops reading the part a second time.
+            let t = std::time::Instant::now();
+            for mut e in entries {
                 e.tail_off += base;
                 e.dir = remap[e.dir as usize];
+                self.core.entries.push(e);
             }
-            self.core.entries.extend_from_slice(&entries);
+            entries_ms += t.elapsed().as_millis();
+            // Hashes travel with the entries they belong to: the pack phase
+            // already had the path in hand, so filling the map does not have to
+            // walk 700k arena entries a second time just to hash them.
+            carried.extend_from_slice(&part_hashes);
         }
+        // Split on purpose: the merge is a copy of 57 MB plus one hash lookup
+        // per distinct directory, and the two halves want different fixes.
+        crate::debug_log::qs_log(&format!(
+            "index: absorb dirs={}ms entries={}ms total={}ms",
+            dirs_ms,
+            entries_ms,
+            started.elapsed().as_millis()
+        ));
+        carried
     }
 
     /// Rebuild the path map from the entries; used after a whole-index adopt.
@@ -1259,7 +1672,17 @@ impl Store {
                 parts_hash(dir, tail_field(tail, TAIL_NAME))
             })
             .collect();
-        let mut map = PathMap::with_entries(n);
+        self.rebuild_map_from(hashes);
+    }
+
+    /// Fill the path map from hashes that were already computed, in entry order.
+    ///
+    /// The load has the path in hand while it packs an entry, so it hands the
+    /// hashes over instead of letting this walk the arena again: that second
+    /// walk is 700k random reads over 36 MB, and it was ~10 ms of the boot.
+    fn rebuild_map_from(&mut self, hashes: Vec<u64>) {
+        debug_assert_eq!(hashes.len(), self.core.entries.len());
+        let mut map = PathMap::with_entries(hashes.len());
         for (i, hash) in hashes.into_iter().enumerate() {
             map.insert(hash, i as u32);
         }
@@ -1491,14 +1914,14 @@ impl Index {
     /// The directory tables of all segments are merged into one here, and only
     /// here: the merge is the single place where a local directory id becomes a
     /// global one, which is why no entry can be read between the two.
-    pub fn adopt_parts(&self, parts: Vec<Builder>, roots: Vec<String>) {
+    pub fn adopt_parts(&self, parts: Vec<Builder>, hashes: Vec<Vec<u64>>, roots: Vec<String>) {
         let mut store = self.store.write();
         let started = std::time::Instant::now();
         store.core = Builder::default();
-        store.absorb(parts);
+        let carried = store.absorb(parts, hashes);
         let absorbed = started.elapsed().as_millis();
         let filling = std::time::Instant::now();
-        store.rebuild_map();
+        store.rebuild_map_from(carried);
         let mapped = filling.elapsed().as_millis();
         crate::debug_log::qs_log(&format!(
             "index: adopt absorb={absorbed}ms map={mapped}ms entries={}",
@@ -1775,15 +2198,28 @@ struct PersistLegacy {
     entries: Vec<RawEntry>,
 }
 
-/// A decoded v8 file: the meta, and the entries still split by segment.
+/// A decoded index file, before anything is packed into a [`Builder`].
 ///
-/// The split is what lets the load intern directories segment by segment, in
-/// parallel — one pool each — instead of walking 684k entries on one thread.
-struct SegmentsOwned {
-    version: u32,
-    roots: Vec<String>,
-    built_at: i64,
-    parts: Vec<Vec<RawEntry>>,
+/// Two shapes, because the two formats want different things. A v8 file is a
+/// meta segment plus entry segments, each its own deflate stream; the segments
+/// are handed on as byte ranges of the file and inflated by the same worker that
+/// parses and packs them, so the ~124 MB of expanded bytes never exists as a
+/// collection and never crosses a phase boundary. A v6/v7 file is one
+/// MessagePack struct holding everything, which cannot be sliced apart without a
+/// second copy, so it still decodes into owned entries.
+enum SegmentsOwned {
+    Spans {
+        version: u32,
+        roots: Vec<String>,
+        built_at: i64,
+        ranges: Vec<(usize, usize)>,
+    },
+    Owned {
+        version: u32,
+        roots: Vec<String>,
+        built_at: i64,
+        parts: Vec<Vec<RawEntry>>,
+    },
 }
 
 /// Everything in a v8 file that is not an entry.
@@ -1968,17 +2404,35 @@ pub fn peek_version(file: &Path) -> Option<u32> {
     u32::try_from(v).ok()
 }
 
-/// Decode a v8 file: header, then one segment per core.
+/// Inflate one deflate stream into a buffer of its own, or `None` if it is not
+/// a deflate stream at all.
 ///
-/// The meta segment is decoded first (it carries the version, which has to be
-/// judged before the entries are worth building), then the entry segments are
-/// inflated and decoded in parallel — each one is an independent deflate stream
-/// and an independent MessagePack array, so nothing is shared between them.
+/// The buffer is the point: the entries are parsed as slices of it, so it has to
+/// outlive the parse. One per segment (~11 MB here) is still less than the
+/// expanded `RawEntry` vector it replaces, because that one held every field as
+/// its own allocation.
+fn inflate_span(span: &[u8]) -> Option<Vec<u8>> {
+    use flate2::read::DeflateDecoder;
+    use std::io::Read;
+
+    let mut out = Vec::with_capacity(span.len() * 8);
+    DeflateDecoder::new(span).read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
+/// Decode a v8 file: header, meta segment, then the byte range of every entry
+/// segment.
+///
+/// The meta segment is decoded here because it carries the version, which has to
+/// be judged before the entries are worth building. The entry segments are not
+/// touched at all: each one is an independent deflate stream, and inflating it in
+/// a phase of its own would mean holding all ~124 MB of expanded bytes at once
+/// and then reading them back from a cold heap in the next phase. Whoever packs a
+/// segment inflates it instead, so the expanded bytes stay in that thread's
+/// cache — the parse only ever borrows them anyway.
 /// Segment order is file order, so the entry order the ranking depends on is
 /// preserved exactly.
 fn decode_segmented(bytes: &[u8]) -> Option<SegmentsOwned> {
-    use rayon::prelude::*;
-
     if bytes.len() < 12 {
         return None;
     }
@@ -1997,42 +2451,76 @@ fn decode_segmented(bytes: &[u8]) -> Option<SegmentsOwned> {
         lengths.push(usize::try_from(len).ok()?);
         offset = end;
     }
-    let mut spans = Vec::with_capacity(segments);
+    let mut ranges = Vec::with_capacity(segments);
     for len in lengths {
         let end = offset.checked_add(len)?;
         if end > bytes.len() {
             return None;
         }
-        spans.push(&bytes[offset..end]);
+        ranges.push((offset, end));
         offset = end;
     }
 
-    let meta: PersistMetaOwned = decode_segment(spans[0])?;
+    let (meta_start, meta_end) = *ranges.first()?;
+    let meta: PersistMetaOwned = decode_segment(&bytes[meta_start..meta_end])?;
     if meta.version != version {
         return None;
     }
-    // Kept per segment on purpose: the load interns each segment's directories
-    // in its own pool, in parallel, and a directory's entries are written
-    // consecutively, so a directory straddles a segment boundary at most once.
-    let parts: Vec<Vec<RawEntry>> = spans[1..]
-        .par_iter()
-        .map(|span| decode_segment::<Vec<RawEntry>>(span))
-        .collect::<Option<Vec<_>>>()?;
-    Some(SegmentsOwned {
+    Some(SegmentsOwned::Spans {
         version: meta.version,
         roots: meta.roots,
         built_at: meta.built_at,
-        parts,
+        ranges: ranges[1..].to_vec(),
     })
+}
+
+/// What the pack phase is handed: ranges of the file to inflate and pack, or
+/// entries that were already decoded into owned strings.
+enum Parts {
+    Spans(Vec<(usize, usize)>),
+    Owned(Vec<Vec<RawEntry>>),
 }
 
 /// A pre-v8 payload in the shape the load understands: one segment, in order.
 fn legacy_payload(payload: PersistLegacy) -> SegmentsOwned {
-    SegmentsOwned {
+    SegmentsOwned::Owned {
         version: payload.version,
         roots: payload.roots,
         built_at: payload.built_at,
         parts: vec![payload.entries],
+    }
+}
+
+/// The index file, either mapped or read into the heap.
+///
+/// Mapped when it can be: the file is 20 MB and only ever read, so mapping it
+/// costs a page table instead of a 20 MB copy — no `read` into the heap, no
+/// private bytes held for the whole load, and the pages the load actually touches
+/// are the only ones that ever get faulted in. It has to be re-validated like any
+/// other input, because a file can be half-written by a crash.
+enum IndexBytes {
+    Mapped(memmap2::Mmap),
+    Read(Vec<u8>),
+}
+
+impl IndexBytes {
+    fn open(file: &Path) -> Option<Self> {
+        let handle = std::fs::File::open(file).ok()?;
+        // SAFETY: the index is written by this application under its own lock,
+        // and every read below is bounds-checked against the length this mapping
+        // reports. A file replaced underneath the mapping would at worst make the
+        // load return `None`, which is the same answer a corrupt file gets.
+        match unsafe { memmap2::Mmap::map(&handle) } {
+            Ok(map) => Some(IndexBytes::Mapped(map)),
+            Err(_) => Some(IndexBytes::Read(std::fs::read(file).ok()?)),
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            IndexBytes::Mapped(map) => &map[..],
+            IndexBytes::Read(v) => v,
+        }
     }
 }
 
@@ -2045,12 +2533,13 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
     use rayon::prelude::*;
 
     let read_start = std::time::Instant::now();
-    let bytes = std::fs::read(file).ok()?;
+    let source = IndexBytes::open(file)?;
+    let bytes = source.as_slice();
     let file_len = bytes.len();
     let read_ms = read_start.elapsed().as_millis();
     let decode_start = std::time::Instant::now();
     let payload = if bytes.len() >= 12 && &bytes[..4] == INDEX_MAGIC_SEG {
-        decode_segmented(&bytes)?
+        decode_segmented(bytes)?
     } else if bytes.len() > 12 && &bytes[..4] == INDEX_MAGIC {
         // v6/v7: one stream, decoded while decompressing so the 220 MB
         // uncompressed payload never exists as a buffer of its own.
@@ -2058,54 +2547,195 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
         legacy_payload(rmp_serde::from_read::<_, PersistLegacy>(&mut dec).ok()?)
     } else {
         // Legacy index written before compression was introduced.
-        legacy_payload(rmp_serde::from_slice::<PersistLegacy>(&bytes).ok()?)
+        legacy_payload(rmp_serde::from_slice::<PersistLegacy>(bytes).ok()?)
     };
     let decode_ms = decode_start.elapsed().as_millis();
-    // The file buffer is 20 MB and the payload is already its own copy: free it
-    // before the path map is built, so the peak does not carry both. `bytes`
-    // is the only reference left, so this returns the pages here rather than at
-    // the end of the function.
-    drop(bytes);
-    if payload.version > INDEX_VERSION {
-        return None;
-    }
-    let version = payload.version;
-    let roots = payload.roots;
-    let built = payload.built_at;
+    let (version, roots, built, parts) = match payload {
+        SegmentsOwned::Spans {
+            version,
+            roots,
+            built_at,
+            ranges,
+        } => {
+            if version > INDEX_VERSION {
+                return None;
+            }
+            (version, roots, built_at, Parts::Spans(ranges))
+        }
+        SegmentsOwned::Owned {
+            version,
+            roots,
+            built_at,
+            parts,
+        } => {
+            if version > INDEX_VERSION {
+                return None;
+            }
+            // Nothing borrows the file for a legacy payload, but the buffer still
+            // goes back at the end of the pack rather than after the map: the two
+            // 20 MB buffers never need to be alive at the same time as the map's
+            // 12 MB, and freeing it there is one `drop` for both shapes.
+            (version, roots, built_at, Parts::Owned(parts))
+        }
+    };
     // The file carries one path per entry; the store keeps a directory and a
     // name. This is where the 684k expanded paths become 47k shared
     // directories again — the whole point of the split, paid once per load.
     // One pool per segment, all segments at once: the same work measured
     // 433 ms on one thread, which is more than the whole rest of the boot.
     let inter_start = std::time::Instant::now();
-    let total: usize = payload.parts.iter().map(|part| part.len()).sum();
     // One builder per segment, all segments at once: each has its own directory
     // table and its own tail arena, so nothing is shared and nothing is locked
     // while 684k entries are packed. The merge after it renumbers directories
     // and rebases offsets — two array passes, a couple of milliseconds.
+    //
+    // This is also where a v8 segment is inflated, parsed and packed, all in one
+    // worker: the entries are read as slices of the inflated buffer (no per-field
+    // `String`), so buffer and parse have to share a scope, and that scope may as
+    // well be the one that writes the entries — the expanded bytes stay hot in
+    // that core's cache instead of being handed across a barrier.
+    // `KESTREL_PARSE_OWNED=1` parses into owned entries first instead — the
+    // injection leg for the parse cost, and a way to A/B the two on the same
+    // bytes.
     //
     // `KESTREL_SERIAL_SHARE` packs the segments on one thread instead. It exists
     // as the injection leg for `scripts/resource-smoke.ps1 -Check`: seeding a
     // slower path has to turn the resource baseline red, or the gate is
     // decoration. It changes nothing but the thread count.
     let serial_share = std::env::var_os("KESTREL_SERIAL_SHARE").is_some();
-    let pack = |raw: Vec<RawEntry>| {
+    let parse_owned = std::env::var_os("KESTREL_PARSE_OWNED").is_some();
+    // Every branch below hands back the packed builder *and* the path hash of
+    // each entry in it: the path is in hand here anyway, and hashing it now is
+    // free next to the arena walk it saves when the map is filled.
+    // The path hash is taken here, from the directory's precomputed FNV state
+    // plus the name: hashing the directory again per entry would walk ~40 of the
+    // ~65 bytes of every path a second time, on the core that is already the
+    // busiest.
+    let pack_owned = |raw: Vec<RawEntry>| -> (Builder, Vec<u64>) {
         let mut b = Builder::default();
         b.entries.reserve(raw.len());
         b.names.reserve(raw.len() * 8);
+        let mut hashes = Vec::with_capacity(raw.len());
         for entry in &raw {
-            b.push_raw(entry);
+            let i = b.push_raw(entry);
+            hashes.push(fnv(b.dirs.seed(b.entries[i].dir), entry.name.as_bytes()));
         }
-        b
+        (b, hashes)
     };
-    let parts: Vec<Builder> = if serial_share {
-        payload.parts.into_iter().map(pack).collect()
-    } else {
-        payload.parts.into_par_iter().map(pack).collect()
+    let pack_borrowed = |raws: &[RawEntryRef]| -> (Builder, Vec<u64>) {
+        let mut b = Builder::default();
+        b.entries.reserve(raws.len());
+        b.names.reserve(raws.len() * 8);
+        let mut hashes = Vec::with_capacity(raws.len());
+        for raw in raws {
+            let i = b.push_raw(raw);
+            hashes.push(fnv(b.dirs.seed(b.entries[i].dir), raw.name.as_bytes()));
+        }
+        (b, hashes)
     };
+    let verify_parse = std::env::var_os("KESTREL_VERIFY_PARSE").is_some();
+    // The fast reader fills the builder as it walks, so nothing holds the entries
+    // in between. A segment that the walk does not recognize is thrown away and
+    // re-packed from the Serde reader, which is why the builder has to be local
+    // to this attempt.
+    let pack_fast = |buf: &[u8]| -> Option<(Builder, Vec<u64>)> {
+        let n = entry_count(buf)?;
+        let mut b = Builder::default();
+        b.entries.reserve(n);
+        b.names.reserve(n * 8);
+        let mut hashes = Vec::with_capacity(n);
+        walk_entries(buf, |raw| {
+            let i = b.push_raw(&raw);
+            hashes.push(fnv(b.dirs.seed(b.entries[i].dir), raw.name.as_bytes()));
+        })?;
+        Some((b, hashes))
+    };
+    let pack_span = |range: &(usize, usize)| -> Option<(Builder, Vec<u64>)> {
+        let buf = inflate_span(&bytes[range.0..range.1])?;
+        if parse_owned {
+            let raws: Vec<RawEntry> = rmp_serde::from_slice(&buf).ok()?;
+            drop(buf);
+            Some(pack_owned(raws))
+        } else {
+            // Fast reader first, Serde only if the bytes are not the shape this
+            // build writes. `KESTREL_VERIFY_PARSE=1` runs both and compares them
+            // field by field, so the fast path can be proved on a real index
+            // instead of being assumed from a passing test suite.
+            let fast = pack_fast(&buf);
+            match fast {
+                Some(packed) => {
+                    if verify_parse {
+                        let slow: Vec<RawEntryRef> = rmp_serde::from_slice(&buf).ok()?;
+                        if slow.len() != packed.0.entries.len() {
+                            crate::debug_log::qs_log(
+                                "index: fast parse disagreed with the serde reader",
+                            );
+                            return None;
+                        }
+                        // Both readers over the same bytes, field by field: the
+                        // builder kept the arena offsets, so the check compares the
+                        // packed tails it produced against the ones Serde produces
+                        // for the same entry order.
+                        let mut again = Builder::default();
+                        again.entries.reserve(slow.len());
+                        again.names.reserve(slow.len() * 8);
+                        for raw in &slow {
+                            again.push_raw(raw);
+                        }
+                        let same = again.entries.len() == packed.0.entries.len()
+                            && again.entries.iter().zip(&packed.0.entries).all(|(a, b)| {
+                                a.tail_len == b.tail_len
+                                    && a.mask == b.mask
+                                    && a.size == b.size
+                                    && a.mtime == b.mtime
+                                    && a.tail_off == b.tail_off
+                                    && again.names[a.tail_off as usize
+                                        ..(a.tail_off + a.tail_len) as usize]
+                                        == packed.0.names[b.tail_off as usize
+                                            ..(b.tail_off + b.tail_len) as usize]
+                                    && again.dirs.get(a.dir) == packed.0.dirs.get(b.dir)
+                            });
+                        if !same {
+                            crate::debug_log::qs_log(
+                                "index: fast parse disagreed with the serde reader",
+                            );
+                            return None;
+                        }
+                    }
+                    Some(packed)
+                }
+                None => {
+                    let raws: Vec<RawEntryRef> = rmp_serde::from_slice(&buf).ok()?;
+                    Some(pack_borrowed(&raws))
+                }
+            }
+        }
+    };
+    let parts: Vec<(Builder, Vec<u64>)> = match parts {
+        Parts::Spans(ranges) => {
+            if serial_share {
+                ranges.iter().map(pack_span).collect::<Option<Vec<_>>>()?
+            } else {
+                ranges.par_iter().map(pack_span).collect::<Option<Vec<_>>>()?
+            }
+        }
+        Parts::Owned(parts) => {
+            if serial_share {
+                parts.into_iter().map(pack_owned).collect()
+            } else {
+                parts.into_par_iter().map(pack_owned).collect()
+            }
+        }
+    };
+    let total: usize = parts.iter().map(|part| part.0.entries.len()).sum();
     let inter_ms = inter_start.elapsed().as_millis();
+    // The entries are their own copy now, so the file goes back here rather than
+    // at the end of the function: a mapping holds a handle and address space, and
+    // a legacy read holds 20 MB of private bytes, and the map's 12 MB should not
+    // have to coexist with either.
+    drop(source);
     crate::debug_log::qs_log(&format!(
-        "index: load phases read={}ms decode={}ms share={}ms entries={} bytes={} (boot {}ms)",
+        "index: load phases read={}ms meta={}ms pack={}ms entries={} bytes={} (boot {}ms)",
         read_ms,
         decode_ms,
         inter_ms,
@@ -2113,7 +2743,8 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
         file_len,
         crate::debug_log::boot_ms()
     ));
-    index.adopt_parts(parts, roots);
+    let (builders, hashes): (Vec<Builder>, Vec<Vec<u64>>) = parts.into_iter().unzip();
+    index.adopt_parts(builders, hashes, roots);
     *index.last_built.write() = built;
     // Attribution for the next batch that asks "why 280 MB": the parts, then
     // what Windows says the whole process costs, in one line next to the load
@@ -2858,6 +3489,114 @@ mod tests {
         }
         runs.sort_unstable();
         println!("median {} ms, best {} ms, worst {} ms", runs[2], runs[0], runs[4]);
+    }
+    /// Split the decode phase in two: inflate, then parse.
+    ///
+    /// The load has one number for "decode" (about 250 ms on this machine) and
+    /// two very different things live inside it: deflate expanding 20 MB into
+    /// ~210 MB, and MessagePack turning those bytes into 700k `RawEntry`. Which
+    /// of the two to attack decides the whole next batch — swap the codec, or
+    /// stop allocating a String per field — so measure instead of guessing.
+    ///
+    /// The two passes are not the production shape: pass A keeps a whole
+    /// segment inflated at a time on purpose, so the difference between the
+    /// passes is exactly the parse.
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_the_decode_is_made_of() {
+        use flate2::read::DeflateDecoder;
+        use rayon::prelude::*;
+        use std::io::Read;
+
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let bytes = std::fs::read(&path).expect("read index");
+        assert!(
+            bytes.len() >= 12 && &bytes[..4] == INDEX_MAGIC_SEG,
+            "needs a segmented (v8) index"
+        );
+        let segments = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let mut offset = 12usize;
+        let mut lengths = Vec::with_capacity(segments);
+        for _ in 0..segments {
+            let end = offset + 8;
+            lengths.push(u64::from_le_bytes(bytes[offset..end].try_into().unwrap()) as usize);
+            offset = end;
+        }
+        let mut spans = Vec::with_capacity(segments);
+        for len in lengths {
+            spans.push(&bytes[offset..offset + len]);
+            offset += len;
+        }
+        let entry_spans = &spans[1..];
+        println!("{} entry segments", entry_spans.len());
+
+        for round in 0..3 {
+            let t = std::time::Instant::now();
+            let raw: usize = entry_spans
+                .par_iter()
+                .map(|span| {
+                    let mut dec = DeflateDecoder::new(*span);
+                    let mut buf = Vec::with_capacity(span.len() * 12);
+                    dec.read_to_end(&mut buf).expect("inflate");
+                    buf.len()
+                })
+                .sum();
+            let inflate_ms = t.elapsed().as_millis();
+
+            let t = std::time::Instant::now();
+            let count: usize = entry_spans
+                .par_iter()
+                .map(|span| {
+                    let mut dec = DeflateDecoder::new(*span);
+                    let mut buf = Vec::with_capacity(span.len() * 12);
+                    dec.read_to_end(&mut buf).expect("inflate");
+                    let parsed: Vec<RawEntry> = rmp_serde::from_slice(&buf).expect("parse");
+                    parsed.len()
+                })
+                .sum();
+            let both_ms = t.elapsed().as_millis();
+            // The two readers, on the same inflated bytes and the same number of
+            // them: Serde's tuple visitor against the hand-rolled cursor, so the
+            // claim "the parse is the cost" has a number that is not a whole-load
+            // measurement on a machine that is busy compiling something else.
+            let bufs: Vec<Vec<u8>> = entry_spans
+                .par_iter()
+                .map(|span| {
+                    let mut dec = DeflateDecoder::new(*span);
+                    let mut buf = Vec::with_capacity(span.len() * 12);
+                    dec.read_to_end(&mut buf).expect("inflate");
+                    buf
+                })
+                .collect();
+            let t = std::time::Instant::now();
+            let slow: usize = bufs
+                .par_iter()
+                .map(|buf| {
+                    let parsed: Vec<RawEntryRef> = rmp_serde::from_slice(buf).expect("parse");
+                    parsed.len()
+                })
+                .sum();
+            let slow_ms = t.elapsed().as_millis();
+            let t = std::time::Instant::now();
+            let fast: usize = bufs
+                .par_iter()
+                .map(|buf| {
+                    let parsed = parse_entries_fast(buf).expect("fast parse");
+                    parsed.len()
+                })
+                .sum();
+            let fast_ms = t.elapsed().as_millis();
+            assert_eq!(slow, fast, "the two readers disagree on the entry count");
+            println!(
+                "round {round}: inflate {inflate_ms} ms / inflate+parse {both_ms} ms / owned parse {} ms / borrowed serde {slow_ms} ms / fast reader {fast_ms} ms / {} entries / {} MB inflated",
+                both_ms.saturating_sub(inflate_ms),
+                count,
+                raw / (1024 * 1024)
+            );
+        }
     }
     /// Every directory id has to resolve to a directory the index itself knows.
     ///

@@ -1,6 +1,6 @@
 [package]
 name = "kestrel"
-version = "1.40.0"
+version = "1.41.0"
 description = "Kestrel - instant file search and launcher"
 authors = ["Tyler Zhang"]
 edition = "2021"
@@ -51,7 +51,12 @@ lnk = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.22"
 rmp-serde = "1"
-flate2 = "1"
+# `zlib-rs` instead of the default `miniz_oxide`: the 1.41.0 load is 55–60 ms of
+# deflate and this is the same deflate with a faster state machine (pure Rust, no
+# C toolchain). The file format does not change — the bytes on disk are the same
+# zlib/deflate stream either way.
+flate2 = { version = "1", features = ["zlib-rs"] }
+memmap2 = "0.9"
 anyhow = "1"
 regex = "1"
 unicode-segmentation = "1"
