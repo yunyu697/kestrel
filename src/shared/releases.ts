@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.43.0",
+    date: "2026-12-27",
+    title: {
+      zh: "索引文件小 30%，启动再快一点",
+      en: "A 30% smaller index, and a quicker start",
+      ja: "インデックスファイルが 30% 小さく、起動も少し速く",
+      es: "El índice pesa un 30% menos y el arranque es algo más rápido",
+      "zh-TW": "索引檔案小 30%，啟動再快一點",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "索引文件 21.7 → 15.8 MB，落盘压缩级别提到 6",
+          en: "The index file drops from 21.7 MB to 15.8 MB",
+          ja: "インデックスファイルが 21.7 MB から 15.8 MB に",
+          es: "El archivo del índice baja de 21.7 MB a 15.8 MB",
+          "zh-TW": "索引檔案 21.7 → 15.8 MB，落盤壓縮級別提到 6",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "启动到能搜 287 → 272 毫秒",
+          en: "A cold start reaches search in 272 ms, from 287",
+          ja: "起動から検索可能まで 287 → 272 ミリ秒",
+          es: "El arranque llega a buscar en 272 ms, antes 287",
+          "zh-TW": "啟動到能搜 287 → 272 毫秒",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "占用读数先等机器闲下来再取，别的负载抢核时不算回退",
+          en: "Footprint readings wait for an idle machine instead of blaming the build",
+          ja: "占有率の計測はマシンが空くのを待ち、他の負荷を回帰と誤認しない",
+          es: "La medición espera a que la máquina esté libre en vez de culpar a la versión",
+          "zh-TW": "佔用讀數先等機器閒下來再取，別的負載搶核時不算回退",
+        },
+      },
+    ],
+  },
+  {
     version: "1.42.0",
     date: "2026-12-27",
     title: {

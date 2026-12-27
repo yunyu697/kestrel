@@ -2237,17 +2237,26 @@ struct PersistMetaOwned {
     built_at: i64,
 }
 
-/// MessagePack into a level-1 deflate stream, through a large buffer.
+/// Deflate level the index is written at.
+///
+/// Level 1 was chosen when saving meant paying for the CPU on the notification
+/// path, and it cost 2.2 MB on the file (22.8 vs 20.6 MB at level 6). Two
+/// things changed since: the segments are encoded in parallel (six cores here),
+/// and inflate now runs on `zlib-rs`. Level 6 puts the file back to ~20.6 MB;
+/// the encode cost is measured by `reports_what_a_save_costs_at_each_level`.
+const SAVE_LEVEL: u32 = 6;
+
+/// MessagePack into a deflate stream at `level`, through a large buffer.
 ///
 /// `rmp_serde::encode::write` emits many small writes; feeding each one straight
 /// into the compressor pays its per-call block handling for every field of every
 /// entry (measured: 9.4 s for 593k entries, with the level itself worth 0.2 s).
-fn encode_segment<T: Serialize + ?Sized>(value: &T) -> std::io::Result<Vec<u8>> {
+fn encode_segment_at<T: Serialize + ?Sized>(level: u32, value: &T) -> std::io::Result<Vec<u8>> {
     use flate2::write::DeflateEncoder;
     use flate2::Compression;
     use std::io::Write as _;
 
-    let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(1));
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::new(level));
     {
         let mut buf = std::io::BufWriter::with_capacity(256 * 1024, &mut enc);
         rmp_serde::encode::write(&mut buf, value).map_err(std::io::Error::other)?;
@@ -2273,6 +2282,17 @@ pub fn save(index: &Index, file: &Path) -> std::io::Result<()> {
 /// entries: `save` always uses [`SEGMENT_ENTRIES`], which is what the format is
 /// tuned for.
 fn save_segmented(index: &Index, file: &Path, segment_entries: usize) -> std::io::Result<()> {
+    save_segmented_at(index, file, segment_entries, SAVE_LEVEL)
+}
+
+/// [`save_segmented`] with the deflate level spelled out, so the probe can walk
+/// the levels over the real index and report bytes against encode time.
+fn save_segmented_at(
+    index: &Index,
+    file: &Path,
+    segment_entries: usize,
+    level: u32,
+) -> std::io::Result<()> {
     use rayon::prelude::*;
 
     // Timed in three phases on purpose. "save took 20 s" on an idle machine is
@@ -2293,11 +2313,11 @@ fn save_segmented(index: &Index, file: &Path, segment_entries: usize) -> std::io
             roots: &roots,
             built_at: *index.last_built.read(),
         };
-        // Level 1, down from 6 (and from 3): the store is a cache that is read
-        // once at startup, so a few megabytes on disk are worth far less than
-        // the CPU the higher levels burn every five minutes.
+        // Level 6 since batch AL: the store is a cache that is read once at
+        // startup, the segments compress in parallel, and the level is worth
+        // 2.2 MB on the file. See [`SAVE_LEVEL`].
         let encode_start = std::time::Instant::now();
-        let meta_bytes = encode_segment(&meta)?;
+        let meta_bytes = encode_segment_at(level, &meta)?;
         let segments: Vec<Vec<u8>> = store
             .entries()
             .par_chunks(segment_size)
@@ -2309,7 +2329,7 @@ fn save_segmented(index: &Index, file: &Path, segment_entries: usize) -> std::io
                 let base = n * segment_size;
                 let view: Vec<EntryView> =
                     (0..chunk.len()).map(|i| store.view(base + i)).collect();
-                encode_segment(&view)
+                encode_segment_at(level, &view)
             })
             .collect::<Result<Vec<_>, _>>()?;
         crate::debug_log::qs_log(&format!(
@@ -3457,6 +3477,85 @@ mod tests {
         );
         println!("total     {:.1} MB", cost.total() as f64 / 1048576.0);
         println!("process   {}", crate::mem::private_mb());
+    }
+
+    /// What one save of the real index costs at each deflate level: bytes on
+    /// disk against encode time, so the level is picked from a reading instead
+    /// of a guess. Skipped unless `KESTREL_INDEX` points at a real index.
+    ///
+    /// ```text
+    /// $env:KESTREL_INDEX="$env:APPDATA\com.kestrel.launcher\index.bin"
+    /// cargo test --release --lib reports_what_a_save_costs_at_each_level -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_a_save_costs_at_each_level() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(load(&index, Path::new(&path)).is_some(), "load failed");
+        let dir = std::env::temp_dir().join("kestrel-save-levels");
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        for level in [1u32, 3, 4, 6, 9] {
+            let out = dir.join(format!("index-l{level}.bin"));
+            let start = std::time::Instant::now();
+            save_segmented_at(&index, &out, SEGMENT_ENTRIES, level).expect("save");
+            let elapsed = start.elapsed();
+            let bytes = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+            println!(
+                "level {level}: {bytes} B ({:.1} MB)  save {} ms",
+                bytes as f64 / 1048576.0,
+                elapsed.as_millis()
+            );
+            let _ = std::fs::remove_file(&out);
+        }
+
+        // The level is only worth taking if the bytes survive the round trip, so
+        // write at the shipped level, read it back, and compare every entry.
+        // `KESTREL_INDEX_OUT` writes that file in place (to measure a cold start
+        // against a level-6 file); otherwise it stays in the temp dir.
+        let (out, temporary) = match std::env::var("KESTREL_INDEX_OUT") {
+            Ok(p) => (std::path::PathBuf::from(p), false),
+            Err(_) => (dir.join("index-shipped.bin"), true),
+        };
+        save_segmented_at(&index, &out, SEGMENT_ENTRIES, SAVE_LEVEL).expect("save");
+        let reloaded = Index::new();
+        let start = std::time::Instant::now();
+        assert!(load(&reloaded, &out).is_some(), "reload failed");
+        let load_ms = start.elapsed().as_millis();
+        let before = fingerprint(&index);
+        let after = fingerprint(&reloaded);
+        println!(
+            "level {SAVE_LEVEL} round trip: load {load_ms} ms, {} entries, fingerprint {before:016x} / {after:016x}",
+            reloaded.count()
+        );
+        assert_eq!(index.count(), reloaded.count(), "entry count changed");
+        assert_eq!(before, after, "entries differ after a save and load");
+        if temporary {
+            let _ = std::fs::remove_file(&out);
+        }
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// Cheap whole-index fingerprint: every path, its mtime and its kind, folded
+    /// into one number, so a round trip can be compared without keeping a copy.
+    fn fingerprint(index: &Index) -> u64 {
+        let store = index.store.read();
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for slot in 0..store.len() {
+            let view = store.view(slot);
+            for byte in view.path().as_bytes() {
+                hash ^= *byte as u64;
+                hash = hash.wrapping_mul(0x100_0000_01b3);
+            }
+            hash ^= view.entry().mtime as u64;
+            hash = hash.wrapping_mul(0x100_0000_01b3);
+            hash ^= u64::from(view.is_dir());
+            hash = hash.wrapping_mul(0x100_0000_01b3);
+        }
+        hash
     }
 
     /// How long a cold start costs, in the same five runs, on the real index.

@@ -20,10 +20,19 @@
 # -Check 与 docs/perf-res-baseline.json 比，超限 exit 1。这条不进 `npm run gate`
 # （门禁是源码级的，这里要一个官方产物），它是发版链上的一步，理由同
 # test:footer / design:verify。
+#
+# 量之前先体检机器（-MaxCpuPct / -MaxDiskQueue / -WaitForIdleSec）：启动耗时这一格
+# 会被无关负载打偏，2026-12-27 实测同一份产物在迅雷下载 + 并行编译时读到 421 / 936 ms，
+# 机器一空回到 286–288 —— 三跑中位也拦不住这个量级的抢占。忙就等闲下来再量；等到上限
+# 还没闲，就把这一轮标成「不作数」（-Check 时 exit 3：既不判绿也不判红，稍后重测）。
+# 它只挡「机器忙」，不挡「真的慢」：注入腿（KESTREL_SERIAL_SHARE=1）在空机器上照样要红。
 param(
   [string]$Exe,
   [int]$SettleMs = 14000,
   [int]$IdleMs = 10000,
+  [double]$MaxCpuPct = 30,
+  [double]$MaxDiskQueue = 2,
+  [int]$WaitForIdleSec = 90,
   [switch]$Check,
   [switch]$Json
 )
@@ -67,14 +76,61 @@ function Log-Since([long]$offset) {
   }
 }
 
+# 0) 机器体检：CPU 与磁盘队列先看一眼。取不到读数就当作「判不了」，不拦截。
+function Get-SystemLoad {
+  $cpu = $null
+  $queue = $null
+  try {
+    $p = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop
+    if ($p) { $cpu = [double]$p.PercentProcessorTime }
+  } catch { }
+  foreach ($cls in 'Win32_PerfFormattedData_PerfDisk_LogicalDisk', 'Win32_PerfFormattedData_PerfDisk_PhysicalDisk') {
+    if ($null -ne $queue) { break }
+    try {
+      $d = Get-CimInstance $cls -Filter "Name='_Total'" -ErrorAction Stop
+      if ($d) { $queue = [double]$d.CurrentDiskQueueLength }
+    } catch { }
+  }
+  [pscustomobject]@{ cpu = $cpu; queue = $queue }
+}
+function Test-LoadBusy($load) {
+  ($null -ne $load.cpu -and $load.cpu -gt $MaxCpuPct) -or ($null -ne $load.queue -and $load.queue -gt $MaxDiskQueue)
+}
+function Wait-ForIdleMachine {
+  $startedAt = Get-Date
+  $deadline = $startedAt.AddSeconds($WaitForIdleSec)
+  $load = Get-SystemLoad
+  while ((Test-LoadBusy $load) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 1500
+    $load = Get-SystemLoad
+  }
+  [pscustomobject]@{
+    cpu      = $load.cpu
+    queue    = $load.queue
+    waitedMs = [int]((Get-Date) - $startedAt).TotalMilliseconds
+    busy     = (Test-LoadBusy $load)
+  }
+}
+
 # 1) 索引就绪：冷启动 BootRuns 次，取中位。
 # 单次冷启的 boot ms 被文件缓存与磁盘忙闲左右，同一份产物实测能在 640–830 ms 之间跳；
 # 拿一次读数去比 15% 容差的基线，红绿由运气决定。三次取中位，噪声不再冒充回退。
 # 最后一次启动的进程留着做内存测量，前几次读完就关。
 $BootRuns = 3
 $boots = New-Object System.Collections.ArrayList
+$waits = New-Object System.Collections.ArrayList
+$busyRuns = 0
 $proc = $null
 for ($run = 1; $run -le $BootRuns; $run++) {
+  $load = Wait-ForIdleMachine
+  [void]$waits.Add($load.waitedMs)
+  if ($load.waitedMs -ge 1500) {
+    "第 $run 次启动前等机器闲下来 $($load.waitedMs) ms（CPU $($load.cpu)%，磁盘队列 $($load.queue)）"
+  }
+  if ($load.busy) {
+    $busyRuns++
+    "第 $run 次启动时机器仍然忙（CPU $($load.cpu)% > $MaxCpuPct 或磁盘队列 $($load.queue) > $MaxDiskQueue），这一跑读数只作参考"
+  }
   Get-Process kestrel -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Milliseconds 400
   $offset = Log-Size
@@ -217,6 +273,8 @@ $report = [ordered]@{
   totalPrivMB    = $totalPriv
   idleCpuPct     = $idleCpuPct
   webviewCpuPct  = $webviewCpuPct
+  machineBusyRuns = $busyRuns
+  machineWaitedMs = [int](($waits | Measure-Object -Sum).Sum)
 }
 
 if ($Json) {
@@ -232,6 +290,7 @@ if ($Json) {
   }
   "合计常驻        $totalWs MB（私有 $totalPriv MB）"
   "空闲 CPU        kestrel $idleCpuPct% / webview $webviewCpuPct% / 合计 $([Math]::Round($idleCpuPct + $webviewCpuPct, 2))%"
+  "机器体检        $([Math]::Round((($waits | Measure-Object -Sum).Sum) / 1000.0, 1)) s 等待 / $busyRuns 跑仍在忙（阈值 CPU $MaxCpuPct%、磁盘队列 $MaxDiskQueue）"
 }
 
 if ($Check) {
@@ -255,6 +314,11 @@ if ($Check) {
     "  $(if ($ok) { '✓' } else { '✗' }) $key  $got（基线 $want，上限 $([Math]::Round($limit, 1))）"
   }
   if ($bad) {
+    if ($busyRuns -gt 0) {
+      "`n$bad 项超出基线，但这一轮有 $busyRuns 跑机器仍然忙 —— 读数不作数（不是红也不是绿）。"
+      "等机器闲下来重跑同一份产物再判；要给判据提机器忙的账，先确认不是产物变慢。"
+      exit 3
+    }
     "`n$bad 项超出基线：先确认是不是回退，再决定改代码还是改基线"
     exit 1
   }
