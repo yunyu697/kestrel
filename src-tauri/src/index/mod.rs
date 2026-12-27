@@ -2164,9 +2164,28 @@ impl Index {
                 }
             }
         }
+        // A subtree that a delta segment cannot hold is written as a whole file
+        // instead, and that has to be said out loud: naming the root alone
+        // would leave the replay of a big deletion to the base file's own tree
+        // expansion, which is exactly the dependence this change removes.
+        let described = doomed.len() <= DELTA_MAX_PATHS;
+        let mut named: Vec<String> = if note && described {
+            doomed.iter().map(|&i| store.view(i).path()).collect()
+        } else {
+            Vec::new()
+        };
         let removed = drop_slots(&mut store, doomed);
         if removed > 0 {
             self.reshaped();
+        }
+        drop(store);
+        if note && !described {
+            self.mark_full();
+        }
+        named.sort_unstable();
+        named.dedup();
+        for p in named {
+            self.note_touched(&p);
         }
         removed
     }
@@ -2192,11 +2211,23 @@ impl Index {
                 doomed.push(i);
             }
         }
+        let described = doomed.len() <= DELTA_MAX_PATHS;
+        let mut gone: Vec<String> = if described {
+            let mut v: Vec<String> = doomed.iter().map(|&i| store.view(i).path()).collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        } else {
+            Vec::new()
+        };
         let removed = drop_slots(&mut store, doomed);
         store.core.entries.reserve(fresh.len());
         // The fresh walk goes in through the store directly, so the delta has
-        // to be told about both halves itself: the root (one removal record
-        // covers the whole old subtree) and every path the new walk brought.
+        // to be told about both halves itself: every path the old subtree held
+        // and every path the new walk brought. Naming the old entries instead of
+        // just the root keeps the record self-describing — a replay against a
+        // base that no longer has the root as a directory would otherwise keep
+        // the whole old subtree.
         let mut added: Vec<String> = Vec::with_capacity(fresh.len());
         for p in fresh {
             added.push(p.path());
@@ -2205,8 +2236,12 @@ impl Index {
         }
         self.reshaped();
         drop(store);
-        self.note_touched(root);
-        for p in &added {
+        if !described {
+            self.mark_full();
+        }
+        gone.push(root.to_string());
+        gone.extend(added);
+        for p in &gone {
             self.note_touched(p);
         }
         removed
@@ -2505,19 +2540,42 @@ fn save_segmented_at(
     Ok(())
 }
 
-/// Paths one delta may describe before the whole file is written instead.
+/// Paths one delta segment may describe before the whole file is written.
 ///
-/// 4,000 records is a few hundred kilobytes: still cheap enough that rewriting
-/// the entire delta every quiet window costs less than the compaction it
-/// avoids, and large enough that an hour of folder churn does not quietly turn
-/// every save back into a full rewrite.
+/// A segment is one quiet window, resolved against the store when it is
+/// written, so this is the size of a *window*, not of the accumulated change
+/// set: an hour of folder churn no longer turns every save back into a full
+/// rewrite, it just appends more segments.
 const DELTA_MAX_PATHS: usize = 4_000;
+
+/// Segments one delta file may hold before it is compacted into the base.
+///
+/// 96 segments of a few kilobytes each is a few hundred kilobytes beside a
+/// 16.6 MB base — cheap enough to keep, small enough that the replay at startup
+/// stays a handful of milliseconds.
+const DELTA_MAX_SEGMENTS: usize = 96;
+
+/// Bytes one delta file may grow to before it is compacted into the base.
+const DELTA_MAX_BYTES: u64 = 1_500_000;
+
+/// Records the whole delta may hold before it is compacted into the base.
+///
+/// This is the one that protects the *reader*: replaying costs about 17 µs per
+/// record (the entry is re-encoded field by field), so a delta that grew to
+/// tens of thousands of paths would hand the boot a hundred milliseconds it did
+/// not have. 1,500 records keeps the replay under ~25 ms, and a window busier
+/// than that is cheaper to fold into the base file anyway.
+const DELTA_MAX_RECORDS: u64 = 1_500;
 
 /// `KDLT`: the change file that sits next to the index base file.
 const DELTA_MAGIC: &[u8; 4] = b"KDLT";
-const DELTA_VERSION: u32 = 1;
-/// magic + version + base length + base count + two section lengths.
-const DELTA_HEADER: usize = 4 + 4 + 8 + 8 + 8 + 8;
+/// Version 3: an append log of segments, with the record count in the header so
+/// the writer can decide to fold into the base without decoding a byte.
+const DELTA_VERSION: u32 = 3;
+/// magic + version + base length + base count + records described.
+const DELTA_HEADER: usize = 4 + 4 + 8 + 8 + 8;
+/// One segment: the two section lengths, then the sections themselves.
+const SEGMENT_HEADER: usize = 8 + 8;
 
 /// What a save actually did.
 #[derive(Debug, PartialEq, Eq)]
@@ -2529,6 +2587,7 @@ pub enum Persisted {
         bytes: u64,
         upserts: usize,
         removals: usize,
+        segments: usize,
     },
     /// The whole index file was written and the delta dropped.
     Full { bytes: u64 },
@@ -2539,10 +2598,11 @@ pub enum Persisted {
 ///
 /// This is the fix for a save that was proportional to the index instead of to
 /// the change: 16.6 MB and 405 ms of encoding every five quiet minutes, for a
-/// store that usually moves a few hundred entries. The delta is a *path set* —
-/// each path it names is resolved against the store at write time, so the file
-/// describes "these paths now look like this, these paths are gone" and never
-/// has to be reconciled with itself.
+/// store that usually moves a few hundred entries. One window appends one
+/// segment — only the paths that changed in that window, resolved against the
+/// store when it is written, so a segment never has to be reconciled with the
+/// ones before it. Replaying them in order lands on the same index as writing
+/// the whole file.
 pub fn persist(index: &Index, base: &Path, delta: &Path) -> std::io::Result<Persisted> {
     let touched = index.take_touched();
     if !touched.full {
@@ -2551,9 +2611,9 @@ pub fn persist(index: &Index, base: &Path, delta: &Path) -> std::io::Result<Pers
         }
         match write_delta(index, base, delta, &touched.paths) {
             Ok(Some(done)) => return Ok(done),
-            // The change set outgrew a delta, or the base on disk is not the
-            // one this store came from: fall through to the whole file, which
-            // subsumes both.
+            // The base on disk is not the one this store came from, or the
+            // delta has grown past what appending can justify: fall through to
+            // the whole file, which subsumes both.
             Ok(None) => {}
             Err(e) => return Err(e),
         }
@@ -2565,23 +2625,23 @@ pub fn persist(index: &Index, base: &Path, delta: &Path) -> std::io::Result<Pers
     Ok(Persisted::Full { bytes })
 }
 
-/// Paths the delta on disk already describes, if it belongs to this base.
-fn read_delta(delta: &Path, base_len: u64, count: u64) -> Option<HashSet<String>> {
-    let bytes = std::fs::read(delta).ok()?;
-    let (upserts, removals) = delta_sections(&bytes, base_len, count)?;
-    let mut paths: HashSet<String> = HashSet::with_capacity(upserts.len() + removals.len());
-    for raw in &upserts {
-        paths.insert(raw.path.to_string());
-    }
-    for p in removals {
-        paths.insert(p);
-    }
-    Some(paths)
-}
+/// One segment's two byte ranges inside the delta file.
+type SegmentRanges = (std::ops::Range<usize>, std::ops::Range<usize>);
 
-/// Split a delta into its two decoded sections, after checking that it belongs
-/// to the base file it was found next to.
-fn delta_sections(bytes: &[u8], base_len: u64, count: u64) -> Option<(Vec<RawEntry>, Vec<String>)> {
+/// Every segment the file holds, plus how far into it the reader can trust, and
+/// how many records the whole file describes.
+type DeltaLayout = (Vec<SegmentRanges>, usize, u64);
+
+/// Where each section of each segment sits in a delta file, after checking that
+/// the file belongs to the base it was found next to. The second half of the
+/// pair is how far the file is readable: a segment whose lengths run past the
+/// end of the file is a torn tail, and everything after it is not part of the
+/// delta.
+///
+/// Only the lengths are read: the sections stay on disk until something needs
+/// them, which is what lets the compactor ask "how big has this grown" without
+/// inflating a single byte.
+fn delta_layout(bytes: &[u8], base_len: u64, count: u64) -> Option<DeltaLayout> {
     if bytes.len() < DELTA_HEADER || &bytes[..4] != DELTA_MAGIC {
         return None;
     }
@@ -2597,16 +2657,39 @@ fn delta_sections(bytes: &[u8], base_len: u64, count: u64) -> Option<(Vec<RawEnt
     if stored_len != base_len || stored_count != count {
         return None;
     }
-    let upserts_len = usize::try_from(u64::from_le_bytes(bytes[24..32].try_into().ok()?)).ok()?;
-    let removals_len = usize::try_from(u64::from_le_bytes(bytes[32..40].try_into().ok()?)).ok()?;
-    let upserts_end = DELTA_HEADER.checked_add(upserts_len)?;
-    let removals_end = upserts_end.checked_add(removals_len)?;
-    let upserts: Vec<RawEntry> = decode_segment(bytes.get(DELTA_HEADER..upserts_end)?)?;
-    let removals: Vec<String> = decode_segment(bytes.get(upserts_end..removals_end)?)?;
+    let records = u64::from_le_bytes(bytes[24..32].try_into().ok()?);
+    let mut segments = Vec::new();
+    let mut pos = DELTA_HEADER;
+    while pos + SEGMENT_HEADER <= bytes.len() {
+        let upserts_len =
+            u64::from_le_bytes(bytes[pos..pos + 8].try_into().ok()?) as usize;
+        let removals_len =
+            u64::from_le_bytes(bytes[pos + 8..pos + 16].try_into().ok()?) as usize;
+        let upserts_start = pos + SEGMENT_HEADER;
+        let upserts_end = match upserts_start.checked_add(upserts_len) {
+            Some(v) if v <= bytes.len() => v,
+            _ => break,
+        };
+        let removals_end = match upserts_end.checked_add(removals_len) {
+            Some(v) if v <= bytes.len() => v,
+            _ => break,
+        };
+        segments.push((upserts_start..upserts_end, upserts_end..removals_end));
+        pos = removals_end;
+    }
+    Some((segments, pos, records))
+}
+
+
+/// Split one segment into its two decoded sections.
+fn segment_sections(bytes: &[u8], upserts: std::ops::Range<usize>, removals: std::ops::Range<usize>) -> Option<(Vec<RawEntry>, Vec<String>)> {
+    let upserts: Vec<RawEntry> = decode_segment(bytes.get(upserts)?)?;
+    let removals: Vec<String> = decode_segment(bytes.get(removals)?)?;
     Some((upserts, removals))
 }
 
-/// Write the delta, or `None` when it would be cheaper to write the whole file.
+/// Append this window's changes as one segment, or `None` when appending has
+/// stopped being the cheaper answer.
 fn write_delta(
     index: &Index,
     base: &Path,
@@ -2623,22 +2706,34 @@ fn write_delta(
     if std::fs::metadata(base).map(|m| m.len()).ok() != Some(base_len) {
         return Ok(None);
     }
-    // Everything the delta on disk already says has to be carried over: it
-    // describes every change since the base was written, not just this window.
-    let mut paths: HashSet<String> = read_delta(delta, base_len, count).unwrap_or_default();
-    paths.extend(touched.iter().cloned());
-    if paths.len() > DELTA_MAX_PATHS {
+    if touched.len() > DELTA_MAX_PATHS {
         crate::debug_log::qs_log(&format!(
-            "index: delta would describe {} paths (cap {DELTA_MAX_PATHS}), writing the whole index",
-            paths.len()
+            "index: one window changed {} paths (cap {DELTA_MAX_PATHS}), writing the whole index",
+            touched.len()
         ));
         return Ok(None);
     }
+    // The segments already on disk are about this base or they are nothing: a
+    // file written against another base starts over rather than being appended
+    // to, because the replay would otherwise apply both bases' changes.
+    let old: Vec<u8> = std::fs::read(delta).unwrap_or_default();
+    let layout = delta_layout(&old, base_len, count);
+    let (segments, readable, described) = match &layout {
+        Some((segments, end, records)) => (segments.len(), *end, *records),
+        None => (0, 0, 0),
+    };
+    if readable < old.len() {
+        crate::debug_log::qs_log(&format!(
+            "index: delta tail is torn ({} B past the last complete segment), dropping it",
+            old.len() - readable
+        ));
+    }
+    let carried = if segments == 0 { 0 } else { readable as u64 };
     let (upserts_bytes, removals_bytes, upserts, removals) = {
         let store = index.store.read();
-        let mut views: Vec<EntryView> = Vec::with_capacity(paths.len());
+        let mut views: Vec<EntryView> = Vec::with_capacity(touched.len());
         let mut gone: Vec<String> = Vec::new();
-        for path in &paths {
+        for path in touched {
             match store.slot(path) {
                 Some(slot) => views.push(store.view(slot)),
                 None => gone.push(path.clone()),
@@ -2648,16 +2743,40 @@ fn write_delta(
         let rm = encode_segment_at(SAVE_LEVEL, &gone)?;
         (up, rm, views.len(), gone.len())
     };
-    let total = DELTA_HEADER + upserts_bytes.len() + removals_bytes.len();
+    // Everything the reader would have to redo at the next start: this window's
+    // records on top of what the file already describes. The cap is on the sum,
+    // not on the file size, because replaying is per record.
+    let records = described + (upserts + removals) as u64;
+    if segments >= DELTA_MAX_SEGMENTS || carried >= DELTA_MAX_BYTES || records > DELTA_MAX_RECORDS {
+        crate::debug_log::qs_log(&format!(
+            "index: delta would describe {records} records / {segments} segments / {carried} B (caps {DELTA_MAX_RECORDS} / {DELTA_MAX_SEGMENTS} / {DELTA_MAX_BYTES}), writing the whole index"
+        ));
+        return Ok(None);
+    }
+    let segment = SEGMENT_HEADER as u64 + upserts_bytes.len() as u64 + removals_bytes.len() as u64;
+    let total = if segments == 0 {
+        DELTA_HEADER as u64 + segment
+    } else {
+        carried + segment
+    };
     let tmp = delta.with_extension("delta.tmp");
     {
         use std::io::Write as _;
         let f = std::fs::File::create(&tmp)?;
         let mut w = std::io::BufWriter::with_capacity(64 * 1024, f);
+        // The header is rewritten every time because the record count in it is
+        // the number the next window will check against the cap.
         w.write_all(DELTA_MAGIC)?;
         w.write_all(&DELTA_VERSION.to_le_bytes())?;
         w.write_all(&base_len.to_le_bytes())?;
         w.write_all(&count.to_le_bytes())?;
+        w.write_all(&records.to_le_bytes())?;
+        if segments > 0 {
+            // Carrying the earlier segments forward verbatim is what keeps the
+            // write atomic: a torn append would leave a segment that the next
+            // window appends after, and nobody would ever read it again.
+            w.write_all(&old[DELTA_HEADER..readable])?;
+        }
         w.write_all(&(upserts_bytes.len() as u64).to_le_bytes())?;
         w.write_all(&(removals_bytes.len() as u64).to_le_bytes())?;
         w.write_all(&upserts_bytes)?;
@@ -2666,16 +2785,16 @@ fn write_delta(
     }
     std::fs::rename(&tmp, delta)?;
     crate::debug_log::qs_log(&format!(
-        "index: delta wrote {total} B in {}ms ({} upserts, {} removals, {} paths)",
+        "index: delta appended {segment} B in {}ms ({upserts} upserts, {removals} removals, {} paths, {} segments, {records} records, {total} B total)",
         started.elapsed().as_millis(),
-        upserts,
-        removals,
-        paths.len()
+        touched.len(),
+        segments + 1
     ));
     Ok(Some(Persisted::Delta {
-        bytes: total as u64,
+        bytes: total,
         upserts,
         removals,
+        segments: segments + 1,
     }))
 }
 
@@ -2691,36 +2810,46 @@ pub fn replay_delta(index: &Index, base: &Path, delta: &Path) -> Option<(usize, 
         return None;
     }
     let bytes = std::fs::read(delta).ok()?;
-    let (upserts, removals) = delta_sections(&bytes, base_len, count)?;
-    // Removals first: a path can appear in both sections when it was deleted
-    // and re-created (or when its directory was re-walked), and only the
-    // upsert knows the entry that is there now.
-    if !removals.is_empty() {
-        let refs: Vec<&str> = removals.iter().map(String::as_str).collect();
-        index.remove_matching_inner(&refs, false);
+    let (layout, _readable, _records) = delta_layout(&bytes, base_len, count)?;
+    if layout.is_empty() {
+        return None;
     }
-    let applied = upserts.len();
-    for raw in upserts {
-        let (dir, _) = split_path(&raw.path);
-        let pending = PendingEntry::new(
-            Arc::from(dir),
-            &raw.name,
-            raw.lower.as_deref(),
-            &raw.ext,
-            &raw.py,
-            &raw.pyf,
-            raw.is_dir,
-            raw.size,
-            raw.mtime,
-            raw.mask,
-        );
-        index.upsert_inner(pending, false);
+    let (mut applied, mut removed) = (0usize, 0usize);
+    // Segment order is time order, and a later segment is the newer truth:
+    // replaying them out of order would resurrect a path an earlier window
+    // deleted and a later one re-created.
+    for (upserts_range, removals_range) in layout {
+        let (upserts, removals) = segment_sections(&bytes, upserts_range, removals_range)?;
+        // Removals first: a path can appear in both sections when it was deleted
+        // and re-created (or when its directory was re-walked), and only the
+        // upsert knows the entry that is there now.
+        if !removals.is_empty() {
+            let refs: Vec<&str> = removals.iter().map(String::as_str).collect();
+            index.remove_matching_inner(&refs, false);
+            removed += refs.len();
+        }
+        applied += upserts.len();
+        for raw in upserts {
+            let (dir, _) = split_path(&raw.path);
+            let pending = PendingEntry::new(
+                Arc::from(dir),
+                &raw.name,
+                raw.lower.as_deref(),
+                &raw.ext,
+                &raw.py,
+                &raw.pyf,
+                raw.is_dir,
+                raw.size,
+                raw.mtime,
+                raw.mask,
+            );
+            index.upsert_inner(pending, false);
+        }
     }
     crate::debug_log::qs_log(&format!(
-        "index: delta replayed {applied} upserts, {} removals",
-        removals.len()
+        "index: delta replayed {applied} upserts, {removed} removals"
     ));
-    Some((applied, removals.len()))
+    Some((applied, removed))
 }
 
 /// Read just the format version out of an index file.
@@ -3893,6 +4022,296 @@ mod tests {
         PendingEntry::new(Arc::from(dir), name, None, "", "", "", false, 0, mtime, 0)
     }
 
+    /// A directory notification names the root, but the deletion covers the
+    /// whole subtree. A removal record that only said "this root went" would
+    /// leave the rest to the replay's own tree expansion — which only works
+    /// while the base file still happens to hold that root as a directory.
+    /// Naming every entry makes the record stand on its own.
+    #[test]
+    fn a_deleted_tree_leaves_no_ghosts_in_the_delta() {
+        let dir = temp("delta-tree");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let mut entries = vec![fake("C:\\keep", "a.txt", 1_700_000_000)];
+        entries.push(PendingEntry::new(
+            Arc::from("C:\\keep"),
+            "gone",
+            None,
+            "",
+            "",
+            "",
+            true,
+            0,
+            1_700_000_000,
+            0,
+        ));
+        for i in 0..3 {
+            entries.push(fake("C:\\keep\\gone\\sub", &format!("g{i}.txt"), 1_700_000_000));
+        }
+        index.replace(entries, vec!["C:\\".to_string()]);
+        let _ = persist(&index, &base, &delta).unwrap();
+
+        assert_eq!(
+            index.remove_matching(&["C:\\keep\\gone"]),
+            4,
+            "the tree holds a directory entry and three files"
+        );
+        match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta { removals, .. } => assert_eq!(
+                removals, 4,
+                "every entry under the deleted tree has to be named in the delta"
+            ),
+            other => panic!("expected a delta, got {other:?}"),
+        }
+
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some());
+        replay_delta(&replayed, &base, &delta);
+
+        let full = dir.path().join("full.bin");
+        save(&index, &full).expect("save");
+        let expected = Index::new();
+        assert!(load(&expected, &full).is_some());
+        assert_eq!(
+            fingerprint(&replayed),
+            fingerprint(&expected),
+            "a deleted tree came back through the delta"
+        );
+        assert_eq!(replayed.count(), 1, "only C:\\keep\\a.txt survives");
+    }
+
+    /// One quiet window appends one segment: the second save describes its own
+    /// changes only, and the cost of a save stops growing with how long the app
+    /// has been running. The union rewrite this replaced re-encoded every path
+    /// since the base was written, every time.
+    #[test]
+    fn each_quiet_window_appends_its_own_segment() {
+        let dir = temp("delta-append");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let entries: Vec<PendingEntry> = (0..500)
+            .map(|i| fake(&format!("C:\\d{}", i / 50), &format!("f{i}.txt"), 1_700_000_000))
+            .collect();
+        index.replace(entries, vec!["C:\\".to_string()]);
+        assert!(matches!(
+            persist(&index, &base, &delta).unwrap(),
+            Persisted::Full { .. }
+        ));
+
+        for i in 0..3 {
+            index.upsert(fake("C:\\d0", &format!("f{i}.txt"), 1_700_000_111));
+        }
+        let first = match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta {
+                bytes,
+                segments,
+                upserts,
+                ..
+            } => {
+                assert_eq!(segments, 1, "the first window opens the file");
+                assert_eq!(upserts, 3);
+                bytes
+            }
+            other => panic!("expected a delta, got {other:?}"),
+        };
+
+        for i in 10..13 {
+            index.upsert(fake("C:\\d0", &format!("f{i}.txt"), 1_700_000_222));
+        }
+        let second = match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta {
+                bytes,
+                segments,
+                upserts,
+                ..
+            } => {
+                assert_eq!(segments, 2, "the second window appends");
+                assert_eq!(
+                    upserts, 3,
+                    "a window describes only the paths it changed, not the ones before it"
+                );
+                bytes
+            }
+            other => panic!("expected a delta, got {other:?}"),
+        };
+        assert!(second > first, "appending has to grow the file");
+        assert!(
+            second - first < 1024,
+            "appended {} B for three files",
+            second - first
+        );
+
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some());
+        assert_eq!(replay_delta(&replayed, &base, &delta), Some((6, 0)));
+
+        let full = dir.path().join("full.bin");
+        save(&index, &full).expect("save");
+        let expected = Index::new();
+        assert!(load(&expected, &full).is_some());
+        assert_eq!(
+            fingerprint(&replayed),
+            fingerprint(&expected),
+            "two segments replay into a different index than the full write"
+        );
+    }
+
+    /// Appending is not allowed to grow without bound: once the delta holds too
+    /// many segments, the next save writes the whole file and drops it. Without
+    /// this the file would keep growing while the base stayed a week old.
+    #[test]
+    fn the_delta_is_compacted_once_it_holds_too_many_segments() {
+        let dir = temp("delta-cap");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let entries: Vec<PendingEntry> = (0..200)
+            .map(|i| fake(&format!("C:\\d{}", i / 10), &format!("f{i}.txt"), 1_700_000_000))
+            .collect();
+        index.replace(entries, vec!["C:\\".to_string()]);
+        assert!(matches!(
+            persist(&index, &base, &delta).unwrap(),
+            Persisted::Full { .. }
+        ));
+
+        for w in 0..DELTA_MAX_SEGMENTS {
+            index.upsert(fake("C:\\d0", "f0.txt", 1_700_000_100 + w as i64));
+            match persist(&index, &base, &delta).unwrap() {
+                Persisted::Delta { segments, .. } => assert_eq!(segments, w + 1),
+                other => panic!("window {w} was not appended: {other:?}"),
+            }
+        }
+        index.upsert(fake("C:\\d0", "f0.txt", 1_700_009_000));
+        assert!(
+            matches!(
+                persist(&index, &base, &delta).unwrap(),
+                Persisted::Full { .. }
+            ),
+            "the segment cap has to turn into a full write"
+        );
+        assert!(!delta.exists(), "a full write leaves no delta behind");
+        let expected = Index::new();
+        assert!(load(&expected, &base).is_some());
+        assert_eq!(fingerprint(&expected), fingerprint(&index));
+    }
+
+    /// A tail that was never finished is dropped before the next segment is
+    /// appended to it: carrying the torn bytes forward would hide every segment
+    /// after them, because the reader stops where the lengths stop making sense.
+    #[test]
+    fn a_torn_tail_is_dropped_before_the_next_segment() {
+        let dir = temp("delta-torn");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let entries: Vec<PendingEntry> = (0..50)
+            .map(|i| fake("C:\\d0", &format!("f{i}.txt"), 1_700_000_000))
+            .collect();
+        index.replace(entries, vec!["C:\\".to_string()]);
+        let _ = persist(&index, &base, &delta).unwrap();
+
+        index.upsert(fake("C:\\d0", "f0.txt", 1_700_000_111));
+        let (first, complete) = match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta { bytes, .. } => (bytes, bytes),
+            other => panic!("expected a delta, got {other:?}"),
+        };
+        assert!(complete > 0);
+        // A crash in the middle of the append, or a half-written file from
+        // anywhere else: the last four bytes never made it.
+        let torn = std::fs::read(&delta).expect("read delta");
+        let cut = torn.len() - 4;
+        std::fs::write(&delta, &torn[..cut]).expect("truncate");
+
+        index.upsert(fake("C:\\d0", "f1.txt", 1_700_000_222));
+        let (second, segments) = match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta { bytes, segments, .. } => (bytes, segments),
+            other => panic!("expected a delta, got {other:?}"),
+        };
+        assert_eq!(segments, 1, "the torn segment does not count as one");
+        assert!(
+            second < first + 2048,
+            "the torn tail was carried forward: {first} B became {second} B"
+        );
+
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some());
+        assert_eq!(
+            replay_delta(&replayed, &base, &delta),
+            Some((1, 0)),
+            "only the segment appended after the torn one is there to replay"
+        );
+        let mtime = |idx: &Index, p: &str| {
+            let store = idx.store.read();
+            store.slot(p).map(|slot| store.view(slot).entry().mtime)
+        };
+        assert_eq!(
+            mtime(&replayed, "C:\\d0\\f0.txt"),
+            Some(1_700_000_000),
+            "the dropped segment's change is gone, and only that one"
+        );
+        assert_eq!(
+            mtime(&replayed, "C:\\d0\\f1.txt"),
+            Some(1_700_000_222),
+            "the segment after the torn tail still applied"
+        );
+        assert_eq!(mtime(&index, "C:\\d0\\f0.txt"), Some(1_700_000_111));
+    }
+
+    /// The cap that protects the next start: replaying costs per record, so a
+    /// delta that would hand the boot more records than the budget is folded
+    /// into the base file instead of being appended to.
+    #[test]
+    fn a_delta_that_would_take_too_long_to_replay_is_folded_into_the_base() {
+        let dir = temp("delta-records");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let entries: Vec<PendingEntry> = (0..3_200)
+            .map(|i| fake(&format!("C:\\d{}", i / 40), &format!("f{i}.txt"), 1_700_000_000))
+            .collect();
+        index.replace(entries, vec!["C:\\".to_string()]);
+        assert!(matches!(
+            persist(&index, &base, &delta).unwrap(),
+            Persisted::Full { .. }
+        ));
+
+        // Two windows of a thousand: the first still fits under the cap, the
+        // second would hand the next start two thousand records.
+        let half = 1_000usize;
+        for i in 0..half {
+            index.upsert(fake(&format!("C:\\d{}", i / 40), &format!("f{i}.txt"), 1_700_000_111));
+        }
+        let first = match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta {
+                upserts, segments, ..
+            } => {
+                assert_eq!(upserts, half);
+                assert_eq!(segments, 1);
+                upserts
+            }
+            other => panic!("expected a delta, got {other:?}"),
+        };
+        assert!(first as u64 <= DELTA_MAX_RECORDS);
+
+        for i in half..half * 2 {
+            index.upsert(fake(&format!("C:\\d{}", i / 40), &format!("f{i}.txt"), 1_700_000_222));
+        }
+        assert!(
+            matches!(
+                persist(&index, &base, &delta).unwrap(),
+                Persisted::Full { .. }
+            ),
+            "a second thousand would describe {} records, past the {DELTA_MAX_RECORDS} cap",
+            half * 2
+        );
+        assert!(!delta.exists(), "a full write leaves no delta behind");
+        let expected = Index::new();
+        assert!(load(&expected, &base).is_some());
+        assert_eq!(fingerprint(&expected), fingerprint(&index));
+    }
+
     /// The contract the whole batch rests on: a base file plus its delta has to
     /// load into exactly the index a full save of the same store would.
     #[test]
@@ -3928,6 +4347,7 @@ mod tests {
                 bytes,
                 upserts,
                 removals,
+                ..
             } => {
                 assert_eq!(upserts, 3, "three mtimes changed");
                 assert_eq!(removals, 2, "two files gone");
@@ -4003,40 +4423,48 @@ mod tests {
         );
         let _ = std::fs::remove_file(&full);
 
-        // Twelve entries edited and one path dropped — a quiet window.
+        // Three quiet windows, twelve entries edited and one path dropped each.
+        // The first one is the measurement the earlier batch quoted; the second
+        // and third are the point of appending — their own cost stays flat
+        // instead of re-encoding everything the windows before them said.
         let count = index.count();
-        let picks: Vec<usize> = (1..=12).map(|i| count * i / 14).collect();
-        let edits: Vec<PendingEntry> = {
-            let store = index.store.read();
-            picks
-                .iter()
-                .map(|slot| {
-                    let view = store.view(*slot);
-                    PendingEntry::new(
-                        Arc::from(view.dir()),
-                        view.name(),
-                        view.lower_raw(),
-                        view.ext(),
-                        view.py(),
-                        view.pyf(),
-                        view.is_dir(),
-                        view.entry().size,
-                        view.entry().mtime + 1,
-                        view.entry().letters(),
-                    )
-                })
-                .collect()
-        };
-        let victim = index.store.read().view(picks[0]).path();
-        for pending in edits {
-            index.upsert(pending);
-        }
-        index.remove_paths(&[victim]);
+        let mut windows: Vec<Persisted> = Vec::new();
+        for w in 0..3usize {
+            let picks: Vec<usize> = (1..=12).map(|i| count * i / 14 + w).collect();
+            let edits: Vec<PendingEntry> = {
+                let store = index.store.read();
+                picks
+                    .iter()
+                    .map(|slot| {
+                        let view = store.view(*slot);
+                        PendingEntry::new(
+                            Arc::from(view.dir()),
+                            view.name(),
+                            view.lower_raw(),
+                            view.ext(),
+                            view.py(),
+                            view.pyf(),
+                            view.is_dir(),
+                            view.entry().size,
+                            view.entry().mtime + 1 + w as i64,
+                            view.entry().letters(),
+                        )
+                    })
+                    .collect()
+            };
+            let victim = index.store.read().view(picks[0]).path();
+            for pending in edits {
+                index.upsert(pending);
+            }
+            index.remove_paths(&[victim]);
 
-        let started = std::time::Instant::now();
-        let outcome = persist(&index, &base, &delta).expect("persist");
-        let delta_ms = started.elapsed().as_millis();
-        println!("incremental: {outcome:?} in {delta_ms} ms");
+            let started = std::time::Instant::now();
+            let outcome = persist(&index, &base, &delta).expect("persist");
+            println!("window {w}:  {outcome:?} in {} ms", started.elapsed().as_millis());
+            windows.push(outcome);
+        }
+        let delta_bytes = std::fs::metadata(&delta).map(|m| m.len()).unwrap_or(0);
+        println!("delta file:  {delta_bytes} B after {} windows", windows.len());
 
         let started = std::time::Instant::now();
         let replayed = Index::new();

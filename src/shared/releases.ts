@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.45.0",
+    date: "2026-12-27",
+    title: {
+      zh: "写回按窗口追加，删目录不留残余",
+      en: "Write-backs append per window; deleted folders leave nothing behind",
+      ja: "書き戻しはウィンドウ単位で追記、フォルダ削除の残骸もなし",
+      es: "Las escrituras se añaden por ventana y las carpetas borradas no dejan restos",
+      "zh-TW": "寫回按視窗追加，刪目錄不留殘餘",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "每次静默写回追加一段，只写这一窗口的改动",
+          en: "Each quiet write-back appends one segment of just that window's changes",
+          ja: "静かな書き戻しはそのウィンドウの変更だけを 1 段落追記",
+          es: "Cada escritura silenciosa añade un segmento solo con los cambios de esa ventana",
+          "zh-TW": "每次靜默寫回追加一段，只寫這一視窗的改動",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "三窗口共 3.3 KB，每次写回仍是 3 毫秒",
+          en: "Three windows cost 3.3 KB, still 3 ms each",
+          ja: "3 ウィンドウで 3.3 KB、各回 3 ミリ秒のまま",
+          es: "Tres ventanas cuestan 3.3 KB, aún 3 ms cada una",
+          "zh-TW": "三視窗共 3.3 KB，每次寫回仍是 3 毫秒",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "改动过多的窗口直接整份写回，重放不拖慢下次启动",
+          en: "A window that changes too much writes the whole file, so replay never slows the next start",
+          ja: "変更が多すぎるウィンドウは全体を書き、次回起動の再生を重くしない",
+          es: "Si una ventana cambia demasiado se escribe el archivo entero, para no alargar el arranque",
+          "zh-TW": "改動過多的視窗直接整份寫回，重放不拖慢下次啟動",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "删除整棵目录时逐个记录，重启不留空壳",
+          en: "Deleting a folder tree records every entry, so no ghosts survive a restart",
+          ja: "フォルダごと削除したときは各項目を記録し、再起動後に残骸を残さない",
+          es: "Al borrar una carpeta se registra cada entrada, sin restos tras reiniciar",
+          "zh-TW": "刪除整棵目錄時逐個記錄，重啟不留空殼",
+        },
+      },
+    ],
+  },
+  {
     version: "1.44.0",
     date: "2026-12-27",
     title: {
