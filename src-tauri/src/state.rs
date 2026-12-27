@@ -23,6 +23,11 @@ impl Paths {
     pub fn index(&self) -> PathBuf {
         self.base.join("index.bin")
     }
+    /// The changes written since [`Paths::index`] was written (see
+    /// `index::persist`). Kept beside the base file and replayed on load.
+    pub fn index_delta(&self) -> PathBuf {
+        self.base.join("index.delta")
+    }
     /// Where the last "are you still there" pass stopped, so the next start
     /// continues the cycle instead of starting over.
     pub fn sweep(&self) -> PathBuf {

@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.44.0",
+    date: "2026-12-27",
+    title: {
+      zh: "索引只写改动，不再整份重写",
+      en: "The index writes what changed, not the whole file",
+      ja: "インデックスは差分だけを書き、全体を書き直さない",
+      es: "El índice escribe solo los cambios, no el archivo entero",
+      "zh-TW": "索引只寫改動，不再整份重寫",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "静默写回只写改动的路径，整份重写留给重建",
+          en: "Quiet windows write only the changed paths; the whole file is for rebuilds",
+          ja: "静かな書き戻しは変更されたパスだけを書き、全体書きは再構築時のみ",
+          es: "Las ventanas tranquilas escriben solo las rutas cambiadas; el archivo completo queda para reconstrucciones",
+          "zh-TW": "靜默寫回只寫改動的路徑，整份重寫留給重建",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "一次写回 16.6 MB / 405 毫秒 → 1.1 KB / 3 毫秒",
+          en: "One write-back: 16.6 MB and 405 ms becomes 1.1 KB and 3 ms",
+          ja: "1 回の書き戻しが 16.6 MB・405 ミリ秒から 1.1 KB・3 ミリ秒に",
+          es: "Una escritura pasa de 16.6 MB y 405 ms a 1.1 KB y 3 ms",
+          "zh-TW": "一次寫回 16.6 MB / 405 毫秒 → 1.1 KB / 3 毫秒",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "启动时把这些改动补回索引，结果与整份重写一致",
+          en: "Startup replays those changes; the result matches a full rewrite",
+          ja: "起動時にその差分を反映し、結果は全体書きと同じ",
+          es: "El arranque aplica esos cambios y el resultado coincide con el archivo completo",
+          "zh-TW": "啟動時把這些改動補回索引，結果與整份重寫一致",
+        },
+      },
+    ],
+  },
+  {
     version: "1.43.0",
     date: "2026-12-27",
     title: {

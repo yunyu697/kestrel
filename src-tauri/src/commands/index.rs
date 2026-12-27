@@ -199,7 +199,11 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
             // added, removed, gone or pruned) leaves the file alone, and the
             // watcher's own debounced save covers everything else.
             if !state.index.cancel.load(Ordering::Relaxed) && !stats.quiet() {
-                if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+                if let Err(e) = idx::persist(
+                    &state.index,
+                    &state.paths.index(),
+                    &state.paths.index_delta(),
+                ) {
                     crate::debug_log::qs_log(&format!(
                         "index: saving {} entries after reconcile failed: {e}",
                         state.index.count()
@@ -388,7 +392,11 @@ fn save_after_sweep(state: &Arc<AppState>) {
     let written = std::fs::metadata(state.paths.index())
         .and_then(|m| m.modified())
         .ok();
-    if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+    if let Err(e) = idx::persist(
+        &state.index,
+        &state.paths.index(),
+        &state.paths.index_delta(),
+    ) {
         crate::debug_log::qs_log(&format!("index: saving after sweep failed: {e}"));
     } else if let Some(t) = written {
         if let Ok(f) = std::fs::OpenOptions::new()
@@ -550,7 +558,11 @@ pub fn spawn_rebuild(app: AppHandle, state: Arc<AppState>) {
                 .replace(entries, settings.indexed_drives.clone());
             // A silent failure here is invisible until the next cold start,
             // which then re-scans the whole disk for no visible reason.
-            if let Err(e) = idx::save(&state.index, &state.paths.index()) {
+            if let Err(e) = idx::persist(
+                &state.index,
+                &state.paths.index(),
+                &state.paths.index_delta(),
+            ) {
                 crate::debug_log::qs_log(&format!(
                     "index: saving {count} entries failed: {e} (next start will re-scan)"
                 ));
@@ -622,6 +634,16 @@ pub fn load_persisted(state: &Arc<AppState>) -> Option<u32> {
         }
     }
     let version = idx::load(&state.index, &state.paths.index())?;
+    // The base file is only rewritten when a delta was not worth writing, so
+    // most starts have a few minutes of changes waiting beside it. Replaying
+    // them costs a few dozen entries; refusing would put every one of those
+    // changes behind a disk walk instead. A delta that does not match the base
+    // is dropped silently by `replay_delta` — it is a cache, not a record.
+    let _ = idx::replay_delta(
+        &state.index,
+        &state.paths.index(),
+        &state.paths.index_delta(),
+    );
     if version < idx::CURRENT_VERSION {
         // Readable but older: rewrite it in the current layout instead of
         // rebuilding, off the startup path so the window keeps the index it
@@ -638,8 +660,8 @@ pub fn load_persisted(state: &Arc<AppState>) -> Option<u32> {
                 // A rebuild is already going to write the current layout.
                 return;
             }
-            match idx::save(&st.index, &st.paths.index()) {
-                Ok(()) => crate::debug_log::qs_log(&format!(
+            match idx::persist(&st.index, &st.paths.index(), &st.paths.index_delta()) {
+                Ok(_) => crate::debug_log::qs_log(&format!(
                     "index: re-saved v{version} as v{}",
                     idx::CURRENT_VERSION
                 )),
@@ -654,6 +676,10 @@ pub fn load_persisted(state: &Arc<AppState>) -> Option<u32> {
 pub fn clear_index(state: State<'_, Arc<AppState>>) {
     state.index.clear();
     let _ = std::fs::remove_file(state.paths.index());
+    // The delta describes changes against a file that no longer exists: left
+    // behind it would be ignored on load (its base locks stop matching) and
+    // merely sit there, so it goes with the file it belongs to.
+    let _ = std::fs::remove_file(state.paths.index_delta());
 }
 
 #[cfg(test)]

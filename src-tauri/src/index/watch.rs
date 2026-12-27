@@ -54,6 +54,20 @@ fn is_own_index_path(low: &str, save_path: &str, save_tmp: &str) -> bool {
     low == save_path || low == save_tmp
 }
 
+/// The snapshot, its temporary, and the delta that sits beside them.
+///
+/// The delta has to be in here for the same reason the snapshot is: it lives in
+/// the index directory, which is indexed, so writing it fires `Modify` — which
+/// would set `dirty` and make the next window rewrite the delta that caused it.
+fn is_own_index_file(low: &str, save_path: &str, save_tmp: &str) -> bool {
+    if is_own_index_path(low, save_path, save_tmp) {
+        return true;
+    }
+    let delta = Path::new(save_path).with_extension("delta");
+    let delta_s = delta.to_string_lossy().to_ascii_lowercase();
+    low == delta_s || low == format!("{delta_s}.tmp")
+}
+
 pub struct WatcherHandle {
     /// Held so the watcher stays alive for as long as the handle exists.
     /// Dropping it stops the filesystem notifications.
@@ -72,7 +86,8 @@ impl WatcherHandle {
     /// learned (the debounced save may have been seconds away).
     pub fn flush(&self, index: &Index, file: &Path) {
         if self.dirty.swap(false, Ordering::Relaxed) {
-            if let Err(e) = super::save(index, file) {
+            let delta = file.with_extension("delta");
+            if let Err(e) = super::persist(index, file, &delta) {
                 crate::debug_log::qs_log(&format!("index: flush on exit failed: {e}"));
             }
         }
@@ -113,12 +128,14 @@ pub fn start(
     let paused_thread = paused.clone();
     let dirty = Arc::new(AtomicBool::new(false));
 
-    // Debounced write-back. Keeping this off the event thread matters: saving
-    // compresses the whole index and would stall notifications for seconds.
+    // Debounced write-back. Keeping this off the event thread matters: the
+    // full write compresses the whole index and would stall notifications for
+    // seconds. Most windows only write the delta (a few KB); `persist` decides.
     {
         let index = index.clone();
         let paused = paused.clone();
         let dirty = dirty.clone();
+        let delta_path = save_path.with_extension("delta");
         std::thread::Builder::new()
             .name("kestrel-index-save".into())
             .spawn(move || loop {
@@ -133,7 +150,7 @@ pub fn start(
                     continue;
                 }
                 let started = std::time::Instant::now();
-                if let Err(e) = super::save(&index, &save_path) {
+                if let Err(e) = super::persist(&index, &save_path, &delta_path) {
                     crate::debug_log::qs_log(&format!("index: background save failed: {e}"));
                 } else {
                     // Worth one line every five minutes: it is the only visible
@@ -212,7 +229,7 @@ pub fn start(
                                 for p in event.paths {
                                     let s = p.to_string_lossy().to_string();
                                     let low = s.to_ascii_lowercase();
-                                    if is_own_index_path(&low, &save_path_s, &save_tmp_s) {
+                                    if is_own_index_file(&low, &save_path_s, &save_tmp_s) {
                                         continue;
                                     }
                                     if !excludes_match.matches(&s) {

@@ -4,12 +4,12 @@ pub mod reconcile;
 pub mod scan;
 pub mod watch;
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use pinyin::ToPinyin;
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeTuple;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -1750,6 +1750,36 @@ pub struct Index {
     /// lock and still hand the arena to the workers; a rebuild happens under
     /// the same read lock, from a snapshot that cannot move while it runs.
     arena: RwLock<Option<Arc<PathArena>>>,
+    /// Paths that changed since the index file (and its delta) were written.
+    ///
+    /// The save used to re-encode and rewrite the whole file every quiet
+    /// window — 16.6 MB and 405 ms for a change of a few dozen entries. This
+    /// set is what makes the rewrite proportional to the change: each path is
+    /// recorded once, its *current* state is read out of the store when the
+    /// delta is written, so a path touched four times leaves one record.
+    ///
+    /// It records paths, not segments, on purpose: a segment is 64k entries
+    /// (~1.5 MB compressed), so segment granularity would re-encode megabytes
+    /// for one file. `full` is the escape hatch — a rebuild or a change set
+    /// too large to describe cheaply falls back to writing the whole file.
+    touched: Mutex<Touched>,
+    /// (file length, entry count) of the base file this store belongs to.
+    ///
+    /// A delta says "the file *that* long with *that many* entries now looks
+    /// like this". Both halves are needed: the length alone collides (the same
+    /// index saved twice), and the count alone is not even the current count —
+    /// it is the base's. Set by `load` and by every full write through
+    /// `persist`; `None` means there is no base to be a delta of.
+    base_mark: Mutex<Option<(u64, u64)>>,
+}
+
+/// The change set waiting to be written: see [`Index::touched`].
+#[derive(Default)]
+struct Touched {
+    paths: HashSet<String>,
+    /// The whole file has to be written: a rebuild replaced the store, the
+    /// index was cleared, or the change set outgrew [`DELTA_MAX_PATHS`].
+    full: bool,
 }
 
 impl Index {
@@ -1769,7 +1799,53 @@ impl Index {
             loading: AtomicBool::new(false),
             shape: AtomicU64::new(0),
             arena: RwLock::new(None),
+            touched: Mutex::new(Touched::default()),
+            base_mark: Mutex::new(None),
         })
+    }
+
+    /// Record which file on disk this store is a snapshot of, and with how
+    /// many entries — the two locks a delta is checked against.
+    pub fn set_base_mark(&self, len: u64, count: u64) {
+        *self.base_mark.lock() = Some((len, count));
+    }
+
+    /// The base file this store belongs to, if there is one.
+    fn base_mark(&self) -> Option<(u64, u64)> {
+        *self.base_mark.lock()
+    }
+
+    /// Remember that this path changed, for the next delta write.
+    ///
+    /// Past [`DELTA_MAX_PATHS`] the change set stops being a cheap description
+    /// of the change and becomes a second copy of it, so the whole file is
+    /// written instead — the set is dropped rather than kept at that size.
+    fn note_touched(&self, path: &str) {
+        if path.is_empty() {
+            return;
+        }
+        let mut t = self.touched.lock();
+        if t.full {
+            return;
+        }
+        if t.paths.len() >= DELTA_MAX_PATHS {
+            t.full = true;
+            t.paths.clear();
+            return;
+        }
+        t.paths.insert(path.to_string());
+    }
+
+    /// The next write must be the whole file, whatever else is pending.
+    pub fn mark_full(&self) {
+        let mut t = self.touched.lock();
+        t.full = true;
+        t.paths.clear();
+    }
+
+    /// Take the pending change set, leaving nothing behind.
+    fn take_touched(&self) -> Touched {
+        std::mem::take(&mut *self.touched.lock())
     }
 
     /// The path arena for this exact entry list, building it if needed.
@@ -1956,11 +2032,26 @@ impl Index {
         // A completed walk describes the disks again, so nothing about the
         // index is missing any more.
         self.partial.store(false, Ordering::Relaxed);
+        // A whole new entry list cannot be described as a delta against the
+        // file on disk: every slot may have moved.
+        self.mark_full();
     }
 
     /// Add one entry, or replace the one already at that directory and name.
     pub fn upsert(&self, pending: PendingEntry) {
-        let mut store = self.store.write();
+        self.upsert_inner(pending, true)
+    }
+
+    /// [`Index::upsert`], with the delta bookkeeping optional.
+    ///
+    /// Replaying a delta at startup goes through the same path but must not
+    /// record anything: the paths it writes are the ones the delta already
+    /// describes, so noting them would put them straight back in the next
+    /// delta, and every start would rewrite what it just read.
+    fn upsert_inner(&self, pending: PendingEntry, note: bool) {
+        let touched_path = if note { Some(pending.path()) } else { None };
+        {
+            let mut store = self.store.write();
         // Resolve before moving: the two halves are borrowed from `pending`,
         // and the borrows end with this expression.
         let known = {
@@ -1985,6 +2076,10 @@ impl Index {
                 let idx = store.adopt(pending);
                 store.map_slot(idx);
             }
+        }
+        }
+        if let Some(p) = touched_path {
+            self.note_touched(&p);
         }
     }
     /// Whether the index holds this exact path.
@@ -2017,8 +2112,24 @@ impl Index {
     }
 
     fn remove_matching(&self, paths: &[&str]) -> usize {
+        self.remove_matching_inner(paths, true)
+    }
+
+    /// [`Index::remove_matching`], with the delta bookkeeping optional — the
+    /// same reason as [`Index::upsert_inner`]: replaying a delta must not put
+    /// the paths it just replayed back into the next one.
+    fn remove_matching_inner(&self, paths: &[&str], note: bool) -> usize {
         if paths.is_empty() {
             return 0;
+        }
+        // Noted before the removal runs, and for every path the caller named:
+        // the delta describes a removal by path, so a path that was never
+        // indexed still has to be in it — otherwise replaying would keep an
+        // entry the live index no longer has.
+        if note {
+            for p in paths {
+                self.note_touched(p);
+            }
         }
         let mut store = self.store.write();
         // Exact hits and whole trees are both resolved to entry slots first, so
@@ -2083,11 +2194,21 @@ impl Index {
         }
         let removed = drop_slots(&mut store, doomed);
         store.core.entries.reserve(fresh.len());
+        // The fresh walk goes in through the store directly, so the delta has
+        // to be told about both halves itself: the root (one removal record
+        // covers the whole old subtree) and every path the new walk brought.
+        let mut added: Vec<String> = Vec::with_capacity(fresh.len());
         for p in fresh {
+            added.push(p.path());
             let idx = store.adopt(p);
             store.map_slot(idx);
         }
         self.reshaped();
+        drop(store);
+        self.note_touched(root);
+        for p in &added {
+            self.note_touched(p);
+        }
         removed
     }
 
@@ -2100,6 +2221,11 @@ impl Index {
         // Nothing is left to be a part of: the next walk defines itself.
         self.partial.store(false, Ordering::Relaxed);
         self.reshaped();
+        // An emptied index cannot be described as a change against the old
+        // file — dropping the entries is exactly what a delta must not try to
+        // say path by path.
+        drop(store);
+        self.mark_full();
     }
 }
 
@@ -2377,6 +2503,224 @@ fn save_segmented_at(
         count
     ));
     Ok(())
+}
+
+/// Paths one delta may describe before the whole file is written instead.
+///
+/// 4,000 records is a few hundred kilobytes: still cheap enough that rewriting
+/// the entire delta every quiet window costs less than the compaction it
+/// avoids, and large enough that an hour of folder churn does not quietly turn
+/// every save back into a full rewrite.
+const DELTA_MAX_PATHS: usize = 4_000;
+
+/// `KDLT`: the change file that sits next to the index base file.
+const DELTA_MAGIC: &[u8; 4] = b"KDLT";
+const DELTA_VERSION: u32 = 1;
+/// magic + version + base length + base count + two section lengths.
+const DELTA_HEADER: usize = 4 + 4 + 8 + 8 + 8 + 8;
+
+/// What a save actually did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Persisted {
+    /// Nothing had changed since the last write; no file was touched.
+    Nothing,
+    /// Only the changes were written, next to an untouched base file.
+    Delta {
+        bytes: u64,
+        upserts: usize,
+        removals: usize,
+    },
+    /// The whole index file was written and the delta dropped.
+    Full { bytes: u64 },
+}
+
+/// Write what changed since the last write: a delta when that is cheap to
+/// describe, the whole file when it is not.
+///
+/// This is the fix for a save that was proportional to the index instead of to
+/// the change: 16.6 MB and 405 ms of encoding every five quiet minutes, for a
+/// store that usually moves a few hundred entries. The delta is a *path set* —
+/// each path it names is resolved against the store at write time, so the file
+/// describes "these paths now look like this, these paths are gone" and never
+/// has to be reconciled with itself.
+pub fn persist(index: &Index, base: &Path, delta: &Path) -> std::io::Result<Persisted> {
+    let touched = index.take_touched();
+    if !touched.full {
+        if touched.paths.is_empty() {
+            return Ok(Persisted::Nothing);
+        }
+        match write_delta(index, base, delta, &touched.paths) {
+            Ok(Some(done)) => return Ok(done),
+            // The change set outgrew a delta, or the base on disk is not the
+            // one this store came from: fall through to the whole file, which
+            // subsumes both.
+            Ok(None) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    save(index, base)?;
+    let bytes = std::fs::metadata(base).map(|m| m.len()).unwrap_or(0);
+    index.set_base_mark(bytes, index.count() as u64);
+    let _ = std::fs::remove_file(delta);
+    Ok(Persisted::Full { bytes })
+}
+
+/// Paths the delta on disk already describes, if it belongs to this base.
+fn read_delta(delta: &Path, base_len: u64, count: u64) -> Option<HashSet<String>> {
+    let bytes = std::fs::read(delta).ok()?;
+    let (upserts, removals) = delta_sections(&bytes, base_len, count)?;
+    let mut paths: HashSet<String> = HashSet::with_capacity(upserts.len() + removals.len());
+    for raw in &upserts {
+        paths.insert(raw.path.to_string());
+    }
+    for p in removals {
+        paths.insert(p);
+    }
+    Some(paths)
+}
+
+/// Split a delta into its two decoded sections, after checking that it belongs
+/// to the base file it was found next to.
+fn delta_sections(bytes: &[u8], base_len: u64, count: u64) -> Option<(Vec<RawEntry>, Vec<String>)> {
+    if bytes.len() < DELTA_HEADER || &bytes[..4] != DELTA_MAGIC {
+        return None;
+    }
+    let version = u32::from_le_bytes(bytes[4..8].try_into().ok()?);
+    if version != DELTA_VERSION {
+        return None;
+    }
+    let stored_len = u64::from_le_bytes(bytes[8..16].try_into().ok()?);
+    let stored_count = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
+    // Both locks are checked: the base file is rewritten by `save`, which can
+    // land between the metadata read and this call, and a delta applied to a
+    // different base would drop entries that base still has.
+    if stored_len != base_len || stored_count != count {
+        return None;
+    }
+    let upserts_len = usize::try_from(u64::from_le_bytes(bytes[24..32].try_into().ok()?)).ok()?;
+    let removals_len = usize::try_from(u64::from_le_bytes(bytes[32..40].try_into().ok()?)).ok()?;
+    let upserts_end = DELTA_HEADER.checked_add(upserts_len)?;
+    let removals_end = upserts_end.checked_add(removals_len)?;
+    let upserts: Vec<RawEntry> = decode_segment(bytes.get(DELTA_HEADER..upserts_end)?)?;
+    let removals: Vec<String> = decode_segment(bytes.get(upserts_end..removals_end)?)?;
+    Some((upserts, removals))
+}
+
+/// Write the delta, or `None` when it would be cheaper to write the whole file.
+fn write_delta(
+    index: &Index,
+    base: &Path,
+    delta: &Path,
+    touched: &HashSet<String>,
+) -> std::io::Result<Option<Persisted>> {
+    let started = std::time::Instant::now();
+    // A delta is only meaningful against the exact file this store came from.
+    // Without a mark (never loaded, never written) there is nothing to be a
+    // delta of, and the caller writes the whole file.
+    let Some((base_len, count)) = index.base_mark() else {
+        return Ok(None);
+    };
+    if std::fs::metadata(base).map(|m| m.len()).ok() != Some(base_len) {
+        return Ok(None);
+    }
+    // Everything the delta on disk already says has to be carried over: it
+    // describes every change since the base was written, not just this window.
+    let mut paths: HashSet<String> = read_delta(delta, base_len, count).unwrap_or_default();
+    paths.extend(touched.iter().cloned());
+    if paths.len() > DELTA_MAX_PATHS {
+        crate::debug_log::qs_log(&format!(
+            "index: delta would describe {} paths (cap {DELTA_MAX_PATHS}), writing the whole index",
+            paths.len()
+        ));
+        return Ok(None);
+    }
+    let (upserts_bytes, removals_bytes, upserts, removals) = {
+        let store = index.store.read();
+        let mut views: Vec<EntryView> = Vec::with_capacity(paths.len());
+        let mut gone: Vec<String> = Vec::new();
+        for path in &paths {
+            match store.slot(path) {
+                Some(slot) => views.push(store.view(slot)),
+                None => gone.push(path.clone()),
+            }
+        }
+        let up = encode_segment_at(SAVE_LEVEL, &views)?;
+        let rm = encode_segment_at(SAVE_LEVEL, &gone)?;
+        (up, rm, views.len(), gone.len())
+    };
+    let total = DELTA_HEADER + upserts_bytes.len() + removals_bytes.len();
+    let tmp = delta.with_extension("delta.tmp");
+    {
+        use std::io::Write as _;
+        let f = std::fs::File::create(&tmp)?;
+        let mut w = std::io::BufWriter::with_capacity(64 * 1024, f);
+        w.write_all(DELTA_MAGIC)?;
+        w.write_all(&DELTA_VERSION.to_le_bytes())?;
+        w.write_all(&base_len.to_le_bytes())?;
+        w.write_all(&count.to_le_bytes())?;
+        w.write_all(&(upserts_bytes.len() as u64).to_le_bytes())?;
+        w.write_all(&(removals_bytes.len() as u64).to_le_bytes())?;
+        w.write_all(&upserts_bytes)?;
+        w.write_all(&removals_bytes)?;
+        w.flush()?;
+    }
+    std::fs::rename(&tmp, delta)?;
+    crate::debug_log::qs_log(&format!(
+        "index: delta wrote {total} B in {}ms ({} upserts, {} removals, {} paths)",
+        started.elapsed().as_millis(),
+        upserts,
+        removals,
+        paths.len()
+    ));
+    Ok(Some(Persisted::Delta {
+        bytes: total as u64,
+        upserts,
+        removals,
+    }))
+}
+
+/// Apply the delta to a freshly loaded base file.
+///
+/// Returns how many upserts and removals were replayed, or `None` when the
+/// delta was not usable — in which case the base file alone is the answer. A
+/// delta is a cache of the last few minutes of changes, never the record of
+/// truth, so a mismatch is dropped silently instead of costing a disk walk.
+pub fn replay_delta(index: &Index, base: &Path, delta: &Path) -> Option<(usize, usize)> {
+    let (base_len, count) = index.base_mark()?;
+    if std::fs::metadata(base).ok()?.len() != base_len {
+        return None;
+    }
+    let bytes = std::fs::read(delta).ok()?;
+    let (upserts, removals) = delta_sections(&bytes, base_len, count)?;
+    // Removals first: a path can appear in both sections when it was deleted
+    // and re-created (or when its directory was re-walked), and only the
+    // upsert knows the entry that is there now.
+    if !removals.is_empty() {
+        let refs: Vec<&str> = removals.iter().map(String::as_str).collect();
+        index.remove_matching_inner(&refs, false);
+    }
+    let applied = upserts.len();
+    for raw in upserts {
+        let (dir, _) = split_path(&raw.path);
+        let pending = PendingEntry::new(
+            Arc::from(dir),
+            &raw.name,
+            raw.lower.as_deref(),
+            &raw.ext,
+            &raw.py,
+            &raw.pyf,
+            raw.is_dir,
+            raw.size,
+            raw.mtime,
+            raw.mask,
+        );
+        index.upsert_inner(pending, false);
+    }
+    crate::debug_log::qs_log(&format!(
+        "index: delta replayed {applied} upserts, {} removals",
+        removals.len()
+    ));
+    Some((applied, removals.len()))
 }
 
 /// Read just the format version out of an index file.
@@ -2766,6 +3110,11 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
     let (builders, hashes): (Vec<Builder>, Vec<Vec<u64>>) = parts.into_iter().unzip();
     index.adopt_parts(builders, hashes, roots);
     *index.last_built.write() = built;
+    // The store is now exactly this file: remember which one, so a delta
+    // written later can be checked against it instead of against arithmetic.
+    if let Ok(meta) = std::fs::metadata(file) {
+        index.set_base_mark(meta.len(), index.count() as u64);
+    }
     // Attribution for the next batch that asks "why 280 MB": the parts, then
     // what Windows says the whole process costs, in one line next to the load
     // timings above.
@@ -3536,6 +3885,189 @@ mod tests {
         if temporary {
             let _ = std::fs::remove_file(&out);
         }
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    /// A synthetic entry, so the delta test does not need 3,000 files on disk.
+    fn fake(dir: &str, name: &str, mtime: i64) -> PendingEntry {
+        PendingEntry::new(Arc::from(dir), name, None, "", "", "", false, 0, mtime, 0)
+    }
+
+    /// The contract the whole batch rests on: a base file plus its delta has to
+    /// load into exactly the index a full save of the same store would.
+    #[test]
+    fn a_delta_replays_into_the_index_a_full_save_writes() {
+        let dir = temp("delta");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        let entries: Vec<PendingEntry> = (0..3000)
+            .map(|i| fake(&format!("C:\\d{}", i / 50), &format!("f{i}.txt"), 1_700_000_000))
+            .collect();
+        index.replace(entries, vec!["C:\\".to_string()]);
+        assert!(
+            matches!(persist(&index, &base, &delta).unwrap(), Persisted::Full { .. }),
+            "a replaced store is not a delta"
+        );
+        assert!(!delta.exists(), "a full write leaves no delta behind");
+
+        // The shape of one quiet window: three files touched, two gone.
+        for i in [7usize, 1500, 2999] {
+            index.upsert(fake(
+                &format!("C:\\d{}", i / 50),
+                &format!("f{i}.txt"),
+                1_700_000_777,
+            ));
+        }
+        index.remove_paths(&[
+            "C:\\d5\\f250.txt".to_string(),
+            "C:\\d9\\f450.txt".to_string(),
+        ]);
+        match persist(&index, &base, &delta).unwrap() {
+            Persisted::Delta {
+                bytes,
+                upserts,
+                removals,
+            } => {
+                assert_eq!(upserts, 3, "three mtimes changed");
+                assert_eq!(removals, 2, "two files gone");
+                assert!(bytes < 4096, "delta is {bytes} B for five changes");
+            }
+            other => panic!("expected a delta, got {other:?}"),
+        }
+
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some());
+        assert_eq!(replay_delta(&replayed, &base, &delta), Some((3, 2)));
+
+        let full = dir.path().join("full.bin");
+        save(&index, &full).expect("save");
+        let expected = Index::new();
+        assert!(load(&expected, &full).is_some());
+        assert_eq!(index.count(), expected.count(), "counts differ");
+        assert_eq!(
+            fingerprint(&index),
+            fingerprint(&expected),
+            "the live store and a full write of it disagree"
+        );
+        assert_eq!(
+            fingerprint(&replayed),
+            fingerprint(&expected),
+            "base + delta did not load into the same index"
+        );
+
+        // The base is rewritten: the delta beside it is no longer about that
+        // file, and applying it would drop entries the new base holds.
+        save(&replayed, &base).expect("rewrite base");
+        let stale = Index::new();
+        assert!(load(&stale, &base).is_some());
+        assert!(
+            replay_delta(&stale, &base, &delta).is_none(),
+            "a delta written against another base must be ignored"
+        );
+        assert_eq!(stale.count(), expected.count(), "stale delta changed the count");
+    }
+
+    /// What one quiet window actually costs once only the changes are written:
+    /// delta bytes and time against the whole-file write it replaced, plus the
+    /// replay that puts those bytes back. Needs a real index.
+    ///
+    /// ```text
+    /// $env:KESTREL_INDEX="$env:APPDATA\com.kestrel.launcher\index.bin"
+    /// cargo test --release --lib reports_what_a_delta_costs -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_a_delta_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let index = Index::new();
+        assert!(load(&index, Path::new(&path)).is_some(), "load failed");
+        let dir = std::env::temp_dir().join("kestrel-delta-probe");
+        std::fs::create_dir_all(&dir).expect("tmp dir");
+        let base = dir.join("index.bin");
+        std::fs::copy(&path, &base).expect("copy base");
+        let delta = dir.join("index.delta");
+        let _ = std::fs::remove_file(&delta);
+
+        // The write this batch replaces, measured on the same store.
+        let full = dir.join("full.bin");
+        let started = std::time::Instant::now();
+        save(&index, &full).expect("save");
+        let full_bytes = std::fs::metadata(&full).map(|m| m.len()).unwrap_or(0);
+        println!(
+            "full save:   {full_bytes} B in {} ms",
+            started.elapsed().as_millis()
+        );
+        let _ = std::fs::remove_file(&full);
+
+        // Twelve entries edited and one path dropped — a quiet window.
+        let count = index.count();
+        let picks: Vec<usize> = (1..=12).map(|i| count * i / 14).collect();
+        let edits: Vec<PendingEntry> = {
+            let store = index.store.read();
+            picks
+                .iter()
+                .map(|slot| {
+                    let view = store.view(*slot);
+                    PendingEntry::new(
+                        Arc::from(view.dir()),
+                        view.name(),
+                        view.lower_raw(),
+                        view.ext(),
+                        view.py(),
+                        view.pyf(),
+                        view.is_dir(),
+                        view.entry().size,
+                        view.entry().mtime + 1,
+                        view.entry().letters(),
+                    )
+                })
+                .collect()
+        };
+        let victim = index.store.read().view(picks[0]).path();
+        for pending in edits {
+            index.upsert(pending);
+        }
+        index.remove_paths(&[victim]);
+
+        let started = std::time::Instant::now();
+        let outcome = persist(&index, &base, &delta).expect("persist");
+        let delta_ms = started.elapsed().as_millis();
+        println!("incremental: {outcome:?} in {delta_ms} ms");
+
+        let started = std::time::Instant::now();
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some(), "reload failed");
+        let load_ms = started.elapsed().as_millis();
+        let replay_started = std::time::Instant::now();
+        let replayed_counts = replay_delta(&replayed, &base, &delta);
+        println!(
+            "replay:      {replayed_counts:?} in {} ms (load {load_ms} ms, {} entries)",
+            replay_started.elapsed().as_millis(),
+            replayed.count()
+        );
+
+        let expected_file = dir.join("expected.bin");
+        save(&index, &expected_file).expect("save");
+        let expected = Index::new();
+        assert!(load(&expected, &expected_file).is_some(), "reload failed");
+        let live = fingerprint(&index);
+        let from_full = fingerprint(&expected);
+        let from_delta = fingerprint(&replayed);
+        println!(
+            "entries {} / {} / {} | fingerprint {live:016x} / {from_full:016x} / {from_delta:016x}",
+            index.count(),
+            expected.count(),
+            replayed.count()
+        );
+        assert_eq!(live, from_full, "a full write of the live store disagrees");
+        assert_eq!(live, from_delta, "base + delta disagrees with the live store");
+        let _ = std::fs::remove_file(&expected_file);
+        let _ = std::fs::remove_file(&delta);
+        let _ = std::fs::remove_file(&base);
         let _ = std::fs::remove_dir(&dir);
     }
 
