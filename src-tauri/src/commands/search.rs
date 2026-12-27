@@ -287,7 +287,7 @@ fn frequent_hits(
         // neighbour that happens to share the slot.
         let idx = store
             .by_path
-            .get(&crate::index::path_hash(path))
+            .get(crate::index::path_hash(path))
             .map(|&i| i as usize)
             .filter(|&i| i < store.len() && store.view(i).path() == path.as_str());
         let Some(idx) = idx else {

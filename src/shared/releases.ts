@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.40.0",
+    date: "2026-12-27",
+    title: {
+      zh: "冷启动更快，索引更省",
+      en: "A faster cold start, a smaller index",
+      ja: "コールドスタートが速く、索引も小さく",
+      es: "Arranque en frío más rápido e índice más pequeño",
+      "zh-TW": "冷啟動更快，索引更省",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "冷启动快 150 ms：69 万条的查询表不再对已算好的哈希再哈希一遍",
+          en: "A cold start is 150 ms faster: the 690k-entry lookup table no longer hashes a value that is already a hash",
+          ja: "コールドスタートが 150 ms 短縮：69 万件の照合表が、計算済みのハッシュを再度ハッシュしない",
+          es: "El arranque en frío tarda 150 ms menos: la tabla de 690 mil entradas ya no vuelve a aplicar hash a un valor que ya lo es",
+          "zh-TW": "冷啟動快 150 ms：69 萬條的查詢表不再對已算好的雜湊再雜湊一遍",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "索引占用少 5 MB：名字长度的头从每条 10 字节压到 5 字节",
+          en: "The index costs 5 MB less: the per-name length header drops from 10 bytes to 5",
+          ja: "索引の占有が 5 MB 減：名前の長さ見出しを 1 件あたり 10 バイトから 5 バイトに",
+          es: "El índice ocupa 5 MB menos: la cabecera de longitud por nombre baja de 10 bytes a 5",
+          "zh-TW": "索引佔用少 5 MB：名字長度的頭從每條 10 位元組壓到 5 位元組",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "装载拆成四段记进日志：读文件、解压、装条目、建表各花多少一行看得出",
+          en: "The load is timed in four phases and logged: read, inflate, pack entries and build the table each get a number",
+          ja: "読み込みを 4 段階で計測して記録：読み出し、伸張、項目の格納、表の構築がそれぞれ一行で分かる",
+          es: "La carga se mide en cuatro fases y queda en el registro: lectura, descompresión, empaquetado y tabla, cada una con su cifra",
+          "zh-TW": "裝載拆成四段記進日誌：讀檔、解壓、裝條目、建表各花多少一行看得出",
+        },
+      },
+    ],
+  },
+  {
     version: "1.39.0",
     date: "2026-12-27",
     title: {

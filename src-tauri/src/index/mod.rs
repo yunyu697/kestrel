@@ -39,8 +39,17 @@ const TAIL_EXT: usize = 2;
 const TAIL_PY: usize = 3;
 const TAIL_PYF: usize = 4;
 const TAIL_FIELDS: usize = 5;
-/// One `u16` byte length per field, at the head of the tail.
-const TAIL_HEADER: usize = TAIL_FIELDS * 2;
+/// One length byte per field, then that field's bytes; a length byte of
+/// [`TAIL_LONG`] means a `u16` length follows it.
+///
+/// The header used to be a flat `u16` per field: 10 bytes in front of every
+/// name, 6.7 MB at 697k entries. One byte is enough for every length below 255
+/// and names are far below that, so the common case is 5 bytes and the long
+/// case costs 3 instead of 2 — a 3.5 MB saving that the file format never sees,
+/// because the tail is rebuilt on every load.
+const TAIL_FIELD_HEADER: usize = 1;
+/// A length byte that says "the real length is the next `u16`".
+const TAIL_LONG: u8 = 255;
 
 /// One indexed file or folder, as a fixed 32 bytes of plain numbers.
 ///
@@ -90,13 +99,32 @@ fn tail_slice(s: &str) -> &[u8] {
     &bytes[..end]
 }
 
-/// Pack the five name strings into one blob: `TAIL_HEADER` bytes of
-/// little-endian `u16` lengths, then the bytes back to back.
+/// Pack the five name strings into one blob: each field's length (one byte, or
+/// [`TAIL_LONG`] plus a `u16`) immediately followed by that field's bytes.
 ///
 /// This used to build a `Box<str>` per entry; it now writes into the store's
-/// arena at the offset the entry was given. The layout is unchanged, so every
-/// reader below is unchanged too — only where the bytes live has moved.
+/// arena at the offset the entry was given. Lengths are capped by [`tail_slice`],
+/// so the `u16` escape can always hold them.
 fn pack_tail(name: &str, lower: Option<&str>, ext: &str, py: &str, pyf: &str) -> Vec<u8> {
+    let mut buf = Vec::new();
+    pack_tail_into(&mut buf, name, lower, ext, py, pyf);
+    buf
+}
+
+/// The same packing, straight into the target buffer.
+///
+/// A load packs 698k tails; returning a `Vec` each time meant 698k allocations
+/// that were then copied into the arena and freed, which is most of the 85 ms
+/// "share" phase. Writing into the arena directly removes the allocation and the
+/// copy without changing a byte of the layout.
+fn pack_tail_into(
+    buf: &mut Vec<u8>,
+    name: &str,
+    lower: Option<&str>,
+    ext: &str,
+    py: &str,
+    pyf: &str,
+) {
     let fields = [
         (TAIL_NAME, name),
         (TAIL_LOWER, lower.unwrap_or("")),
@@ -104,29 +132,41 @@ fn pack_tail(name: &str, lower: Option<&str>, ext: &str, py: &str, pyf: &str) ->
         (TAIL_PY, py),
         (TAIL_PYF, pyf),
     ];
-    let parts: Vec<&[u8]> = fields.iter().map(|(_, f)| tail_slice(f)).collect();
-    let mut buf = Vec::with_capacity(TAIL_HEADER + parts.iter().map(|p| p.len()).sum::<usize>());
-    buf.resize(TAIL_HEADER, 0);
-    for (i, part) in parts.iter().enumerate() {
-        let len = part.len() as u16;
-        buf[2 * i] = (len & 0xff) as u8;
-        buf[2 * i + 1] = (len >> 8) as u8;
+    buf.reserve(TAIL_FIELDS * TAIL_FIELD_HEADER + name.len() + ext.len() + 16);
+    for (_, field) in fields {
+        let part = tail_slice(field);
+        if part.len() < TAIL_LONG as usize {
+            buf.push(part.len() as u8);
+        } else {
+            buf.push(TAIL_LONG);
+            buf.extend_from_slice(&(part.len() as u16).to_le_bytes());
+        }
         buf.extend_from_slice(part);
     }
-    buf
 }
 
 /// One field out of a packed tail.
 #[inline]
 fn tail_field(tail: &[u8], which: usize) -> &str {
-    let mut off = TAIL_HEADER;
-    for k in 0..which {
-        off += u16::from_le_bytes([tail[2 * k], tail[2 * k + 1]]) as usize;
+    let mut off = 0;
+    for k in 0..=which {
+        let first = tail[off];
+        let len = if first == TAIL_LONG {
+            let len = u16::from_le_bytes([tail[off + 1], tail[off + 2]]) as usize;
+            off += TAIL_FIELD_HEADER + 2;
+            len
+        } else {
+            off += TAIL_FIELD_HEADER;
+            first as usize
+        };
+        if k == which {
+            // SAFETY: the tail was assembled from `&str` byte ranges, so every
+            // length in the header ends on a char boundary.
+            return unsafe { std::str::from_utf8_unchecked(&tail[off..off + len]) };
+        }
+        off += len;
     }
-    let len = u16::from_le_bytes([tail[2 * which], tail[2 * which + 1]]) as usize;
-    // SAFETY: the tail was assembled from `&str` byte ranges, so every length in
-    // the header ends on a char boundary.
-    unsafe { std::str::from_utf8_unchecked(&tail[off..off + len]) }
+    unreachable!("tail_field is only called with which < TAIL_FIELDS")
 }
 
 impl Entry {
@@ -498,14 +538,27 @@ impl Builder {
     /// are packed into the arena, so nothing is allocated per entry.
     fn push_raw(&mut self, raw: &RawEntry) -> usize {
         let dir = dir_of(&raw.path);
-        let tail = pack_tail(
+        let dir_id = self.dirs.intern(dir);
+        let tail_off = self.names.len() as u32;
+        pack_tail_into(
+            &mut self.names,
             &raw.name,
             raw.lower.as_deref(),
             &raw.ext,
             &raw.py,
             &raw.pyf,
         );
-        self.push_parts(dir, &tail, raw.is_dir, raw.size, raw.mtime, raw.mask)
+        let tail_len = self.names.len() as u32 - tail_off;
+        let mask = (raw.mask & !MASK_DIR) | if raw.is_dir { MASK_DIR } else { 0 };
+        self.entries.push(Entry {
+            dir: dir_id,
+            tail_off,
+            tail_len,
+            mask,
+            size: raw.size,
+            mtime: raw.mtime,
+        });
+        self.entries.len() - 1
     }
 }
 
@@ -813,7 +866,7 @@ pub struct Store {
     /// out, so a directory id can never be resolved against a table it did not
     /// come from.
     core: Builder,
-    /// Path hash -> entry index.
+    /// Path hash -> entry slot, in a table this code owns.
     ///
     /// The key used to be the `Arc<str>` path itself: 16 bytes of pointer and
     /// length plus the 8-byte slot, 24 bytes a bucket, 21.9 MB at 684k entries.
@@ -824,7 +877,185 @@ pub struct Store {
     /// before returning a slot (`Store::slot`), which is what makes a hash-only
     /// key sound — a collision reads as "not indexed" instead of as the wrong
     /// file.
-    pub by_path: HashMap<u64, u32>,
+    pub by_path: PathMap,
+}
+
+/// Path hash -> entry slot: open addressing, linear probe, no hashing of its own.
+///
+/// A `HashMap<u64, u32>` here was 14.9 MB at 693k entries and re-hashed every
+/// key through SipHash even though the key already *is* a hash — rebuilding it
+/// after a load turned out to be the single biggest piece of a cold start
+/// (measured: 190 ms of 575 ms, see `rebuild_map`). This keeps the hash and the
+/// slot in two flat arrays, fills to a 0.5 load factor so a probe run is one or
+/// two steps, and costs 12 bytes a bucket: 12.0 MB at the same size, and the
+/// fill is a serial run of pointer bumps over hashes computed on every core.
+///
+/// `u32::MAX` marks an empty bucket, so a stored hash of 0 is an ordinary key.
+/// Soundness is unchanged: every lookup is verified against the path it found,
+/// so a collision reads as "not indexed", never as the wrong file.
+#[derive(Default)]
+pub struct PathMap {
+    keys: Vec<u64>,
+    slots: Vec<u32>,
+    mask: usize,
+    len: usize,
+}
+
+/// Empty-bucket marker in [`PathMap::slots`].
+const MAP_EMPTY: u32 = u32::MAX;
+
+impl PathMap {
+    /// A table sized for `n` entries at a 3/4 load factor.
+    ///
+    /// Half-load was the first thing tried and it cost more memory than the
+    /// `HashMap` it replaced (2^21 buckets at 697k entries, 24.0 MB): the table
+    /// is 12 bytes a bucket, so the bucket count is the bill. Three quarters
+    /// still probes 1.5 steps on a hit and leaves memory below the old map.
+    fn with_entries(n: usize) -> Self {
+        let mut buckets = 64usize;
+        while buckets * 3 < n.saturating_mul(4) {
+            buckets <<= 1;
+        }
+        PathMap {
+            keys: vec![0; buckets],
+            slots: vec![MAP_EMPTY; buckets],
+            mask: buckets - 1,
+            len: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Bucket count, which is what the memory bill is a multiple of.
+    pub fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.slots.len() * (std::mem::size_of::<u64>() + std::mem::size_of::<u32>())
+    }
+
+    #[inline]
+    fn home(&self, hash: u64) -> usize {
+        (hash as usize) & self.mask
+    }
+
+    pub fn get(&self, hash: u64) -> Option<&u32> {
+        if self.slots.is_empty() {
+            return None;
+        }
+        let mut i = self.home(hash);
+        for _ in 0..self.slots.len() {
+            let slot = self.slots[i];
+            if slot == MAP_EMPTY {
+                return None;
+            }
+            if self.keys[i] == hash {
+                return Some(&self.slots[i]);
+            }
+            i = (i + 1) & self.mask;
+        }
+        None
+    }
+
+    /// Point `hash` at `slot`, replacing whatever it pointed at.
+    pub fn insert(&mut self, hash: u64, slot: u32) {
+        debug_assert_ne!(slot, MAP_EMPTY);
+        if self.slots.is_empty() || (self.len + 1) * 4 > self.slots.len() * 3 {
+            self.grow();
+        }
+        self.insert_roomy(hash, slot);
+    }
+
+    /// Insert into a table that already has room (and no duplicate to replace).
+    fn insert_roomy(&mut self, hash: u64, slot: u32) {
+        let mut i = self.home(hash);
+        loop {
+            match self.slots[i] {
+                MAP_EMPTY => {
+                    self.keys[i] = hash;
+                    self.slots[i] = slot;
+                    self.len += 1;
+                    return;
+                }
+                existing if self.keys[i] == hash => {
+                    self.slots[i] = slot;
+                    debug_assert_ne!(existing, MAP_EMPTY);
+                    return;
+                }
+                _ => i = (i + 1) & self.mask,
+            }
+        }
+    }
+
+    pub fn remove(&mut self, hash: u64) {
+        if self.slots.is_empty() {
+            return;
+        }
+        let mut i = self.home(hash);
+        for _ in 0..self.slots.len() {
+            let slot = self.slots[i];
+            if slot == MAP_EMPTY {
+                return;
+            }
+            if self.keys[i] == hash {
+                self.clear_cluster(i);
+                return;
+            }
+            i = (i + 1) & self.mask;
+        }
+    }
+
+    /// Empty bucket `i` and re-seat the rest of its probe run, so no lookup
+    /// stops early at the hole this just made.
+    ///
+    /// An entry sitting at `j` belongs in the hole when its home bucket lies
+    /// between the hole and itself — measured *cyclically*, which is why the
+    /// distances are taken with a wrap rather than with `<`. If it does not, the
+    /// run from the hole to this entry is unbroken and the entry can stay.
+    fn clear_cluster(&mut self, i: usize) {
+        let mask = self.mask;
+        let mut hole = i;
+        self.slots[hole] = MAP_EMPTY;
+        self.len -= 1;
+        let mut j = (hole + 1) & mask;
+        loop {
+            let slot = self.slots[j];
+            if slot == MAP_EMPTY {
+                return;
+            }
+            let hash = self.keys[j];
+            let home = self.home(hash);
+            let hole_dist = hole.wrapping_sub(home) & mask;
+            let entry_dist = j.wrapping_sub(home) & mask;
+            if hole_dist < entry_dist {
+                self.keys[hole] = hash;
+                self.slots[hole] = slot;
+                self.slots[j] = MAP_EMPTY;
+                hole = j;
+            }
+            j = (j + 1) & mask;
+        }
+    }
+
+    fn grow(&mut self) {
+        let buckets = if self.slots.is_empty() {
+            64
+        } else {
+            self.slots.len() * 2
+        };
+        let keys = std::mem::replace(&mut self.keys, vec![0; buckets]);
+        let slots = std::mem::replace(&mut self.slots, vec![MAP_EMPTY; buckets]);
+        self.mask = buckets - 1;
+        self.len = 0;
+        for (i, slot) in slots.into_iter().enumerate() {
+            if slot != MAP_EMPTY {
+                self.insert_roomy(keys[i], slot);
+            }
+        }
+    }
 }
 
 /// FNV-1a over the path bytes.
@@ -936,7 +1167,7 @@ impl Store {
     /// have to build a path first: every caller that already holds an entry (or
     /// a path it is about to split) comes through here.
     pub fn slot_parts(&self, dir: &str, name: &str) -> Option<usize> {
-        let &at = self.by_path.get(&parts_hash(dir, name))?;
+        let &at = self.by_path.get(parts_hash(dir, name))?;
         let at = at as usize;
         match self.core.entries.get(at) {
             Some(e) if self.dir_of(e) == dir && tail_field(self.tail_of(e), TAIL_NAME) == name => {
@@ -1006,10 +1237,30 @@ impl Store {
     }
 
     /// Rebuild the path map from the entries; used after a whole-index adopt.
+    ///
+    /// Two passes on purpose: the hashes are computed on every core (each one
+    /// walks a directory id and a name, ~30 ns of FNV), then the table is
+    /// filled in one serial run of bucket writes. Filling straight from a
+    /// one-thread loop measured 190 ms of a 575 ms cold start — more than the
+    /// whole decode — because it mixed hashing, `HashMap` insert machinery and
+    /// cache misses on the arena; split this way the same work is a memory-bound
+    /// pass, and `PathMap` has no per-insert work of its own.
     fn rebuild_map(&mut self) {
-        let mut map = HashMap::with_capacity(self.core.entries.len());
-        for i in 0..self.core.entries.len() {
-            let hash = self.hash_of_slot(i);
+        use rayon::prelude::*;
+
+        let core = &self.core;
+        let n = core.entries.len();
+        let hashes: Vec<u64> = (0..n)
+            .into_par_iter()
+            .map(|i| {
+                let e = &core.entries[i];
+                let dir = core.dirs.get(e.dir);
+                let tail = &core.names[e.tail_off as usize..(e.tail_off + e.tail_len) as usize];
+                parts_hash(dir, tail_field(tail, TAIL_NAME))
+            })
+            .collect();
+        let mut map = PathMap::with_entries(n);
+        for (i, hash) in hashes.into_iter().enumerate() {
             map.insert(hash, i as u32);
         }
         self.by_path = map;
@@ -1153,10 +1404,8 @@ impl Index {
         let store = self.store.read();
         let map_len = store.by_path.len();
         let map_capacity = store.by_path.capacity();
-        let per_bucket = std::mem::size_of::<(u64, u32)>();
-        // hashbrown: `per_bucket` bytes per slot plus one control byte, its own
-        // alignment, and a group of 16 control bytes at each end.
-        let map_bytes = map_capacity * (per_bucket + 1) + 33;
+        // Two flat arrays, no control bytes and no per-slot padding.
+        let map_bytes = store.by_path.bytes();
         let (arena_bytes, arena_dirs) = {
             let slot = self.arena.read();
             match slot.as_ref() {
@@ -1244,9 +1493,17 @@ impl Index {
     /// global one, which is why no entry can be read between the two.
     pub fn adopt_parts(&self, parts: Vec<Builder>, roots: Vec<String>) {
         let mut store = self.store.write();
+        let started = std::time::Instant::now();
         store.core = Builder::default();
         store.absorb(parts);
+        let absorbed = started.elapsed().as_millis();
+        let filling = std::time::Instant::now();
         store.rebuild_map();
+        let mapped = filling.elapsed().as_millis();
+        crate::debug_log::qs_log(&format!(
+            "index: adopt absorb={absorbed}ms map={mapped}ms entries={}",
+            store.len()
+        ));
         self.reshaped();
         drop(store);
         *self.roots.write() = roots;
@@ -1445,8 +1702,8 @@ fn drop_slots(store: &mut Store, mut slots: Vec<usize>) -> usize {
         // itself stores, so no path has to be assembled to remove one.
         let victim = store.hash_of_slot(i);
         store.core.entries.swap_remove(i);
-        if store.by_path.get(&victim).copied() == Some(i as u32) {
-            store.by_path.remove(&victim);
+        if store.by_path.get(victim).copied() == Some(i as u32) {
+            store.by_path.remove(victim);
         }
         if i != last {
             let moved = store.hash_of_slot(i);
@@ -1826,19 +2083,26 @@ pub fn load(index: &Index, file: &Path) -> Option<u32> {
     // table and its own tail arena, so nothing is shared and nothing is locked
     // while 684k entries are packed. The merge after it renumbers directories
     // and rebases offsets — two array passes, a couple of milliseconds.
-    let parts: Vec<Builder> = payload
-        .parts
-        .into_par_iter()
-        .map(|raw| {
-            let mut b = Builder::default();
-            b.entries.reserve(raw.len());
-            b.names.reserve(raw.len() * 8);
-            for entry in &raw {
-                b.push_raw(entry);
-            }
-            b
-        })
-        .collect();
+    //
+    // `KESTREL_SERIAL_SHARE` packs the segments on one thread instead. It exists
+    // as the injection leg for `scripts/resource-smoke.ps1 -Check`: seeding a
+    // slower path has to turn the resource baseline red, or the gate is
+    // decoration. It changes nothing but the thread count.
+    let serial_share = std::env::var_os("KESTREL_SERIAL_SHARE").is_some();
+    let pack = |raw: Vec<RawEntry>| {
+        let mut b = Builder::default();
+        b.entries.reserve(raw.len());
+        b.names.reserve(raw.len() * 8);
+        for entry in &raw {
+            b.push_raw(entry);
+        }
+        b
+    };
+    let parts: Vec<Builder> = if serial_share {
+        payload.parts.into_iter().map(pack).collect()
+    } else {
+        payload.parts.into_par_iter().map(pack).collect()
+    };
     let inter_ms = inter_start.elapsed().as_millis();
     crate::debug_log::qs_log(&format!(
         "index: load phases read={}ms decode={}ms share={}ms entries={} bytes={} (boot {}ms)",
@@ -2038,8 +2302,91 @@ mod tests {
         TempDir::new(&format!("kestrel-index-{tag}"))
     }
 
+    /// The map's own contract: what goes in comes back, what is removed is gone,
+    /// and neither an insert nor a removal may hide a neighbour in the same
+    /// probe run. Checked against a `HashMap` doing the same work.
+    #[test]
+    fn path_map_answers_like_the_map_it_replaced() {
+        let mut mine = PathMap::default();
+        let mut theirs: HashMap<u64, u32> = HashMap::new();
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        // A deliberately bad hash: values 0..64,a step of 1 makes every key share
+        // a probe run, which is where a buggy removal shows up.
+        let next = |seed: &mut u64| {
+            *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (*seed >> 33) % 64
+        };
+        for step in 0..4000u32 {
+            let hash = next(&mut seed);
+            if step % 3 == 2 {
+                mine.remove(hash);
+                theirs.remove(&hash);
+            } else {
+                mine.insert(hash, step);
+                theirs.insert(hash, step);
+            }
+            assert_eq!(mine.len(), theirs.len(), "length after step {step}");
+        }
+        for hash in 0..64u64 {
+            assert_eq!(
+                mine.get(hash).copied(),
+                theirs.get(&hash).copied(),
+                "hash {hash}"
+            );
+        }
+        assert_eq!(mine.len(), theirs.len());
+    }
+
+    /// Growth is the other place a probe run can be torn: every key has to
+    /// survive the re-seat into the bigger table.
+    #[test]
+    fn path_map_keeps_every_key_across_growth() {
+        let mut mine = PathMap::default();
+        let mut theirs: HashMap<u64, u32> = HashMap::new();
+        for i in 0..2000u32 {
+            // Sparse hashes: each insert lands in its own bucket, so growth gets
+            // exercised rather than a crowded table.
+            let hash = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            mine.insert(hash, i);
+            theirs.insert(hash, i);
+        }
+        for (hash, slot) in &theirs {
+            assert_eq!(mine.get(*hash), Some(slot), "lost {hash:016x}");
+        }
+        assert_eq!(mine.len(), theirs.len());
+    }
+
     fn entry(path: &str) -> PendingEntry {
         make_entry_with(Path::new(path), None).expect("entry")
+    }
+
+    /// The tail header is one byte per field, and three only when a field is
+    /// longer than 254 bytes. Both shapes have to read back exactly, and the
+    /// short one has to actually be shorter: this is the memory saving.
+    #[test]
+    fn the_compact_tail_header_reads_back_both_widths() {
+        let dir = temp("tail-header");
+        let short = dir.path().join("a.txt");
+        std::fs::write(&short, b"x").expect("write");
+        let store = store_from(vec![entry(&short.to_string_lossy())]);
+        // 5 length bytes + "a.txt" + "txt" — the old flat `u16` header made this
+        // 10 + 5 + 3.
+        assert_eq!(
+            store.core.names.len(),
+            TAIL_FIELDS + 5 + 3,
+            "short tail is not the compact shape"
+        );
+        assert_eq!(store.view(0).name(), "a.txt");
+        assert_eq!(store.view(0).ext(), "txt");
+
+        // Past the escape: 360 bytes of name, which needs the `u16` form.
+        let long = "长".repeat(120);
+        let wide = dir.path().join(format!("{long}.txt"));
+        std::fs::write(&wide, b"x").expect("write");
+        let store = store_from(vec![entry(&wide.to_string_lossy())]);
+        let name = store.view(0);
+        assert_eq!(name.name(), format!("{long}.txt"));
+        assert_eq!(name.ext(), "txt");
     }
 
     /// `dir` is no longer stored; it has to be the same slice the old field
@@ -2144,7 +2491,7 @@ mod tests {
             assert_eq!(a.mtime, b.entry().mtime);
             // The map key is the path's hash; the entry behind the slot is what
             // proves the path, so both halves are checked here.
-            assert_eq!(store.by_path.get(&parts_hash(b.dir(), b.name())), Some(&(i as u32)));
+            assert_eq!(store.by_path.get(parts_hash(b.dir(), b.name())), Some(&(i as u32)));
             assert_eq!(store.slot(&b.path()), Some(i), "slot must find its own path");
         }
         assert_eq!(store.entries()[0].size, 12345);
@@ -2399,7 +2746,7 @@ mod tests {
                 "{label}: map and vector disagree"
             );
             for (i, e) in store.iter().enumerate() {
-                let got = store.by_path.get(&parts_hash(e.dir(), e.name())).copied();
+                let got = store.by_path.get(parts_hash(e.dir(), e.name())).copied();
                 assert_eq!(
                     got.map(|v| v as usize),
                     Some(i),
@@ -2479,6 +2826,38 @@ mod tests {
         );
         println!("total     {:.1} MB", cost.total() as f64 / 1048576.0);
         println!("process   {}", crate::mem::private_mb());
+    }
+
+    /// How long a cold start costs, in the same five runs, on the real index.
+    /// Skipped unless `KESTREL_INDEX` points at one.
+    ///
+    /// ```text
+    /// $env:KESTREL_INDEX="$env:APPDATA\com.kestrel.launcher\index.bin"
+    /// cargo test --release --lib reports_what_a_cold_start_costs -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs KESTREL_INDEX pointing at a real index.bin"]
+    fn reports_what_a_cold_start_costs() {
+        let path = match std::env::var("KESTREL_INDEX") {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let mut runs = Vec::new();
+        for round in 0..5 {
+            let index = Index::new();
+            let started = std::time::Instant::now();
+            let loaded = load(&index, Path::new(&path)).is_some();
+            let ms = started.elapsed().as_millis();
+            assert!(loaded, "load failed");
+            // Readers touch the map on every mutation and every recent-path hit,
+            // so a load that is fast but leaves a broken map is no win.
+            assert!(index.count() > 0);
+            println!("run {round}: load {ms} ms, {} entries", index.count());
+            runs.push(ms);
+            drop(index);
+        }
+        runs.sort_unstable();
+        println!("median {} ms, best {} ms, worst {} ms", runs[2], runs[0], runs[4]);
     }
     /// Every directory id has to resolve to a directory the index itself knows.
     ///
