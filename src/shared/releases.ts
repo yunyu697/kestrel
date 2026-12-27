@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.47.0",
+    date: "2026-12-28",
+    title: {
+      zh: "诊断日志真的会被截断",
+      en: "The diagnostic log is actually capped now",
+      ja: "診断ログが本当に切り詰められるようになった",
+      es: "El registro de diagnóstico ahora sí se recorta",
+      "zh-TW": "診斷日誌真的會被截斷",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "日志上限以前从未生效（声明 256 KB，实际涨到 6 MB），现在超限即清零",
+          en: "The log cap never applied before (256 KB declared, 6 MB on disk); it now truncates when exceeded",
+          ja: "ログ上限は以前まったく効いていなかった（256 KB の宣言に対し実測 6 MB）。超過時に切り詰める",
+          es: "El límite no se aplicaba (256 KB declarados, 6 MB en disco); ahora se recorta al superarse",
+          "zh-TW": "日誌上限以前從未生效（宣告 256 KB，實際漲到 6 MB），現在超限即清零",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "上限提到 2 MB，大约是这台机器一周的量，够把一次故障读回去",
+          en: "The cap is now 2 MB — about a week on the reference machine, enough to read a fault back",
+          ja: "上限は 2 MB。基準機で約 1 週間分にあたり、不具合を後から読むのに足りる",
+          es: "El límite pasa a 2 MB, cerca de una semana en el equipo de referencia",
+          "zh-TW": "上限提到 2 MB，大約是這台機器一週的量，夠把一次故障讀回去",
+        },
+      },
+    ],
+  },
+  {
     version: "1.46.0",
     date: "2026-12-27",
     title: {
