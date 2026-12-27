@@ -263,6 +263,7 @@ $report = [ordered]@{
   indexLoadMs    = $loadMs
   indexPackMs    = $packMs
   indexEntries   = $entries
+  indexLoadMsPerK = if ($loadMs -and $entries) { [Math]::Round([double]$loadMs / ([double]$entries / 1000.0), 1) } else { $null }
   mainWsMB       = $mainWs
   mainPrivMB     = $mainPriv
   webviewCount   = $webviewCount
@@ -282,7 +283,7 @@ if ($Json) {
 } else {
   $ms = { param($v) if ($null -eq $v) { '—' } else { "$v ms" } }
   "exe            $($report.exe)"
-  "索引就绪        $(& $ms $bootMs)（中位，样本 $($bootSamples -join "/")；加载 $(& $ms $loadMs)，装包 $(& $ms $packMs)，$entries 条）"
+  "索引就绪        $(& $ms $bootMs)（中位，样本 $($bootSamples -join "/")；加载 $(& $ms $loadMs)，装包 $(& $ms $packMs)，$entries 条，$($report.indexLoadMsPerK) ms/千条）"
   "主进程常驻      $mainWs MB（私有 $mainPriv MB）"
   "WebView2 子进程 $webviewWs MB（私有 $webviewPriv MB）/ $webviewCount 个"
   foreach ($g in $groups) {
@@ -301,17 +302,43 @@ if ($Check) {
   }
   $base = Get-Content -LiteralPath $basePath -Raw | ConvertFrom-Json
   $tol = [double]$base.tolerance
+  # The index grows on its own as the machine collects files, and decode time
+  # follows the entry count. Comparing the absolute "ready" millisecond against
+  # a baseline taken on a smaller index turns that growth into a false red, so
+  # the allowance scales with the entries the run actually loaded.
+  $baseEntries = 0
+  if ($base.PSObject.Properties.Name -contains 'entries') { $baseEntries = [double]$base.entries }
+  # A metric whose own run-to-run spread is wider than the shared tolerance gets
+  # its own band in the baseline, so the judge stays red for a real step and
+  # stops reding on the noise it was already showing.
+  $tolFor = @{}
+  if ($base.PSObject.Properties.Name -contains 'tolerances') {
+    foreach ($p in $base.tolerances.PSObject.Properties) { $tolFor[$p.Name] = [double]$p.Value }
+  }
   $bad = 0
   ''
-  "基线（$($base.measuredOn)，容差 $([int]($tol * 100))%）"
+  $tolNote = ''
+  if ($tolFor.Count) {
+    $tolNote = '（' + (($tolFor.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key) $([int]($_.Value * 100))%" }) -join '、') + '）'
+  }
+  "基线（$($base.measuredOn)，容差 $([int]($tol * 100))%$tolNote）"
   foreach ($key in $base.metrics.PSObject.Properties.Name) {
     $want = [double]$base.metrics.$key
     $got = if ($key -eq 'indexReadyMs') { $bootMs } else { $report[$key] }
     if ($null -eq $got) { "  · $key 未量到（基线 $want）"; continue }
-    $limit = $want * (1 + $tol)
+    $metricTol = if ($tolFor.ContainsKey($key)) { $tolFor[$key] } else { $tol }
+    $limit = $want * (1 + $metricTol)
+    $note = ''
+    if ($key -eq 'indexReadyMs' -and $baseEntries -gt 0 -and $entries -gt 0) {
+      $grow = [double]$entries / $baseEntries
+      if ($grow -gt 1) { $limit = $limit * $grow }
+      $note = "，条数 $entries/$([int]$baseEntries) ×$([Math]::Round($grow, 3))（容差 $([int]($metricTol * 100))%）"
+    } elseif ($tolFor.ContainsKey($key)) {
+      $note = "（容差 $([int]($metricTol * 100))%）"
+    }
     $ok = [double]$got -le $limit
     if (-not $ok) { $bad++ }
-    "  $(if ($ok) { '✓' } else { '✗' }) $key  $got（基线 $want，上限 $([Math]::Round($limit, 1))）"
+    "  $(if ($ok) { '✓' } else { '✗' }) $key  $got（基线 $want，上限 $([Math]::Round($limit, 1))$note）"
   }
   if ($bad) {
     if ($busyRuns -gt 0) {

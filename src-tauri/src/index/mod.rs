@@ -2805,6 +2805,24 @@ fn write_delta(
 /// delta is a cache of the last few minutes of changes, never the record of
 /// truth, so a mismatch is dropped silently instead of costing a disk walk.
 pub fn replay_delta(index: &Index, base: &Path, delta: &Path) -> Option<(usize, usize)> {
+    let replayed = replay_segments(index, base, delta);
+    if replayed.is_none() && index.base_mark().is_some() && delta.exists() {
+        // A delta that cannot describe this base is a cache of a state that no
+        // longer exists. Left in place it would be re-read and re-rejected on
+        // every later start, and it can hold a whole index's worth of bytes.
+        if std::fs::remove_file(delta).is_ok() {
+            crate::debug_log::qs_log(
+                "index: delta did not describe this base, dropped it",
+            );
+        }
+    }
+    replayed
+}
+
+/// The replay itself, with no opinion about what to do with a delta that does
+/// not fit.
+fn replay_segments(index: &Index, base: &Path, delta: &Path) -> Option<(usize, usize)> {
+    let started = std::time::Instant::now();
     let (base_len, count) = index.base_mark()?;
     if std::fs::metadata(base).ok()?.len() != base_len {
         return None;
@@ -2846,8 +2864,18 @@ pub fn replay_delta(index: &Index, base: &Path, delta: &Path) -> Option<(usize, 
             index.upsert_inner(pending, false);
         }
     }
+    let elapsed = started.elapsed();
+    let records = applied + removed;
+    // The per-record cost is the number the write-side cap is derived from, so
+    // it is reported on every replay instead of being re-guessed each batch.
+    let per_record = if records == 0 {
+        0.0
+    } else {
+        elapsed.as_micros() as f64 / records as f64
+    };
     crate::debug_log::qs_log(&format!(
-        "index: delta replayed {applied} upserts, {removed} removals"
+        "index: delta replayed {applied} upserts, {removed} removals in {}ms ({records} records, {per_record:.1} µs/record)",
+        elapsed.as_millis()
     ));
     Some((applied, removed))
 }
@@ -4386,6 +4414,53 @@ mod tests {
             "a delta written against another base must be ignored"
         );
         assert_eq!(stale.count(), expected.count(), "stale delta changed the count");
+        assert!(
+            !delta.exists(),
+            "a delta that does not describe the base must be dropped, not re-read every start"
+        );
+    }
+
+    /// A delta that cannot be replayed is a cache of a state that no longer
+    /// exists. Keeping it would mean every later start reads and rejects the
+    /// same bytes again, and a delta can hold a whole index's worth of them.
+    #[test]
+    fn an_unusable_delta_is_dropped_instead_of_being_re_read_every_start() {
+        let dir = temp("delta-drop");
+        let base = dir.path().join("index.bin");
+        let delta = dir.path().join("index.delta");
+        let index = Index::new();
+        index.replace(
+            vec![
+                fake("C:\\d", "a.txt", 1_700_000_000),
+                fake("C:\\d", "b.txt", 1_700_000_000),
+            ],
+            vec!["C:\\".to_string()],
+        );
+        assert!(matches!(
+            persist(&index, &base, &delta).unwrap(),
+            Persisted::Full { .. }
+        ));
+        index.upsert(fake("C:\\d", "a.txt", 1_700_000_222));
+        assert!(matches!(
+            persist(&index, &base, &delta).unwrap(),
+            Persisted::Delta { .. }
+        ));
+        assert!(delta.exists(), "the window should have written a delta");
+
+        // A byte flip in the magic is what a half-written or foreign file looks
+        // like; the version field would read as garbage the same way.
+        let mut bytes = std::fs::read(&delta).expect("read delta");
+        bytes[0] = b'X';
+        std::fs::write(&delta, &bytes).expect("write delta");
+
+        let replayed = Index::new();
+        assert!(load(&replayed, &base).is_some());
+        assert!(
+            replay_delta(&replayed, &base, &delta).is_none(),
+            "a delta whose magic does not match must not be applied"
+        );
+        assert!(!delta.exists(), "the unusable delta is still on disk");
+        assert_eq!(replayed.count(), 2, "the base alone is the answer");
     }
 
     /// What one quiet window actually costs once only the changes are written:

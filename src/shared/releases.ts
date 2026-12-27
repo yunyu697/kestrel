@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.46.0",
+    date: "2026-12-27",
+    title: {
+      zh: "判据按条数折算，过期的增量不再留着",
+      en: "Gates scale with entry count; a stale delta is dropped",
+      ja: "判定は件数で換算、古い差分は残さない",
+      es: "Los umbrales escalan con las entradas; el delta obsoleto se descarta",
+      "zh-TW": "判據按條數折算，過期的增量不再留著",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "文件变多后启动按条数折算，索引变大不算退步",
+          en: "Startup is judged per entry, so a larger index is not called a regression",
+          ja: "起動は件数あたりで判定し、索引が大きくなっても後退としない",
+          es: "El arranque se mide por entrada, así que un índice mayor no cuenta como retroceso",
+          "zh-TW": "檔案變多後啟動按條數折算，索引變大不算退步",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "启动日志写明重放多少条、每条约几微秒",
+          en: "The start log reports how many records replay and the cost per record",
+          ja: "起動ログに再生した件数と 1 件あたりのコストを書く",
+          es: "El registro de arranque indica cuántas entradas se reaplican y su coste",
+          "zh-TW": "啟動日誌寫明重放多少條、每條約幾微秒",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "对不上基准档的索引增量自动删除，不再每启动重读一遍",
+          en: "A delta that does not match its base file is deleted, not re-read every start",
+          ja: "基準ファイルと合わない差分は削除し、起動のたびに読み直さない",
+          es: "Un delta que no encaja con su base se borra en vez de releerse en cada arranque",
+          "zh-TW": "對不上基準檔的索引增量自動刪除，不再每啟動重讀一遍",
+        },
+      },
+    ],
+  },
+  {
     version: "1.45.0",
     date: "2026-12-27",
     title: {
