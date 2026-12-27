@@ -2303,7 +2303,7 @@ mod tests {
                         let deadline = Instant::now() + std::time::Duration::from_millis(1500);
                         let mut i = t;
                         while i < list.len() && Instant::now() < deadline {
-                            let _ = std::fs::symlink_metadata(Path::new(&list[i].0));
+                            let _ = std::fs::symlink_metadata(Path::new(list.path(i)));
                             i += threads;
                         }
                     });

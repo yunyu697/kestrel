@@ -166,6 +166,7 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
         .spawn(move || {
             let settings = state.settings.read().clone();
             let started = std::time::Instant::now();
+            crate::mem::trace("reconcile start");
             let stats = idx::reconcile::reconcile(
                 &state.index,
                 &settings.indexed_drives,
@@ -173,6 +174,7 @@ pub fn spawn_reconcile(app: AppHandle, state: Arc<AppState>, prune: bool) {
                 settings.index_hidden_files,
                 prune,
             );
+            crate::mem::trace("reconcile done");
             crate::debug_log::qs_log(&format!(
                 "index: reconcile checked={} reread={} added={} removed={} gone={} pruned={} offline={} took {}ms",
                 stats.checked,
@@ -264,9 +266,10 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
             let cursor_path = state.paths.sweep();
             let cycle_start = std::time::Instant::now();
             let mut after = read_sweep_cursor(&cursor_path);
-            // Prepared once per cycle: sorting 69,100 paths again for every
-            // slice would cost more than the probes it schedules.
-            let mut dirs: Option<Vec<(String, String, i64)>> = None;
+            // Prepared once per cycle: sorting 46,700 paths again for every
+            // slice would cost more than the probes it schedules. Packed into
+            // one arena, because a cycle holds it for ten launches.
+            let mut dirs: Option<idx::reconcile::DirList> = None;
             loop {
                 if state.index.scanning.swap(true, Ordering::SeqCst) {
                     std::thread::sleep(SWEEP_PAUSE);
@@ -275,8 +278,10 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
                 state.index.sweeping.store(true, Ordering::SeqCst);
                 if dirs.is_none() {
                     dirs = Some(idx::reconcile::prepare(&state.index));
+                    crate::mem::trace("sweep prepared");
                 }
-                let list = dirs.as_deref().unwrap_or(&[]);
+                let empty = idx::reconcile::DirList::default();
+                let list = dirs.as_ref().unwrap_or(&empty);
                 let (stats, next) = idx::reconcile::sweep_dirs(
                     &state.index,
                     list,
@@ -285,6 +290,7 @@ pub fn spawn_sweep(app: AppHandle, state: Arc<AppState>) {
                     idx::reconcile::SWEEP_BUDGET_MS,
                     idx::reconcile::SWEEP_MIN_PROGRESS,
                 );
+                crate::mem::trace("sweep slice");
                 crate::debug_log::qs_log(&format!(
                     "index: sweep checked={} gone={} offline={} took {}ms pause={}s cursor={}",
                     stats.checked,

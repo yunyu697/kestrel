@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.42.0",
+    date: "2026-12-27",
+    title: {
+      zh: "后台核对目录不再占 24 MB",
+      en: "The directory check no longer holds 24 MB",
+      ja: "ディレクトリ照合が 24 MB を抱え込まない",
+      es: "La comprobación de carpetas ya no retiene 24 MB",
+      "zh-TW": "後台核對目錄不再佔 24 MB",
+    },
+    items: [
+      {
+        kind: "improve",
+        text: {
+          zh: "常驻内存回到 165.5 MB，上一版是 190.1 MB",
+          en: "Private bytes are back to 165.5 MB, from 190.1 MB",
+          ja: "常駐メモリは 190.1 MB から 165.5 MB に戻った",
+          es: "La memoria privada vuelve a 165.5 MB, antes 190.1 MB",
+          "zh-TW": "常駐記憶體回到 165.5 MB，上一版是 190.1 MB",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "后台核对目录时用的清单改成一整块路径加定长行，不再每目录存三份",
+          en: "The background check keeps one packed path arena plus fixed rows instead of three copies per folder",
+          ja: "バックグラウンド照合の一覧を、パス領域と固定長行にまとめ、フォルダごとに三つ持たない",
+          es: "La comprobación guarda una sola zona de rutas y filas fijas, no tres copias por carpeta",
+          "zh-TW": "後台核對目錄時用的清單改成一整塊路徑加定長列，不再每目錄存三份",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "启动到能搜 287 毫秒，与上一版持平",
+          en: "A cold start reaches search in 287 ms, level with the last release",
+          ja: "起動から検索可能まで 287 ミリ秒で、前版と同水準",
+          es: "El arranque llega a buscar en 287 ms, igual que la versión anterior",
+          "zh-TW": "啟動到能搜 287 毫秒，與上一版持平",
+        },
+      },
+    ],
+  },
+  {
     version: "1.41.0",
     date: "2026-12-27",
     title: {

@@ -75,6 +75,48 @@ pub fn private_mb() -> String {
     }
 }
 
+/// Whether the memory trace is on: `KESTREL_MEM_TRACE=1`, or the marker file
+/// `%LOCALAPPDATA%\Kestrel\mem-trace.on`.
+///
+/// The file exists because the variable does not survive the relaunch the
+/// privilege path and the watchdog do: a traced session that restarts itself
+/// arrived with an empty environment and wrote nothing.
+pub fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        if let Some(v) = std::env::var_os("KESTREL_MEM_TRACE") {
+            return v == "1" || v.to_string_lossy().eq_ignore_ascii_case("true");
+        }
+        std::env::var("LOCALAPPDATA")
+            .map(|d| {
+                std::path::Path::new(&d)
+                    .join("Kestrel")
+                    .join("mem-trace.on")
+                    .exists()
+            })
+            .unwrap_or(false)
+    })
+}
+
+/// Log the process's private bytes under a tag, when the trace is on.
+///
+/// Off by default and one cached bool when it is off: this exists to answer
+/// "the index says 73.6 MB, so where is the other 100?" by putting a reading at
+/// every step between "process up" and "idle", instead of guessing from the
+/// totals at the two ends.
+pub fn trace(tag: &str) {
+    if !trace_enabled() {
+        return;
+    }
+    if let Some((now, peak)) = private_bytes() {
+        crate::debug_log::qs_log(&format!(
+            "mem: {tag} private={:.1}/{:.1}MB",
+            now as f64 / 1048576.0,
+            peak as f64 / 1048576.0
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

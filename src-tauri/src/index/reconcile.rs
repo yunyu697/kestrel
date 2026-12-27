@@ -252,16 +252,76 @@ pub fn sweep_gone_from(
 /// Path order, not tree order: the cursor is a path, and any parent still sorts
 /// before its own children, so a deleted parent is always reached before the
 /// entries under it. Preparing it once per cycle is what lets a slice be cheap.
-pub fn prepare(index: &Index) -> Vec<(String, String, i64)> {
-    let mut dirs = snapshot(index);
-    dirs.sort_by(|a, b| a.0.cmp(&b.0));
-    dirs
+///
+/// Packed, because a *cycle* is what holds it: the first version kept a
+/// `(String, String, i64)` per directory — the exact path, a lowercased copy of
+/// it, and the mtime — and that was 24–27 MB resident on 46,700 directories for
+/// as long as the cycle lasted (ten launches on this machine). It read as a
+/// 33 MB step in the process's private bytes that appeared and vanished with the
+/// sweep's phase, which is exactly what made it hard to attribute. One arena of
+/// exact paths plus a 16-byte row each is ~4 MB for the same information; the
+/// lowercased copy is made per 32-directory chunk instead of up front.
+#[derive(Default)]
+pub struct DirList {
+    /// Every directory's exact path, back to back.
+    paths: String,
+    /// `(offset into paths, length, mtime)`, in path order.
+    rows: Vec<(u32, u32, i64)>,
+}
+
+impl DirList {
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// The exact path of row `i`.
+    pub fn path(&self, i: usize) -> &str {
+        let (off, len, _) = self.rows[i];
+        &self.paths[off as usize..(off + len) as usize]
+    }
+
+    /// What the index remembered about row `i`'s mtime when the list was built.
+    pub fn mtime(&self, i: usize) -> i64 {
+        self.rows[i].2
+    }
+
+    /// First row whose path sorts after `after` — the cursor's resume point.
+    fn partition_point(&self, after: &str) -> usize {
+        self.rows
+            .partition_point(|&(off, len, _)| &self.paths[off as usize..(off + len) as usize] <= after)
+    }
+}
+
+pub fn prepare(index: &Index) -> DirList {
+    // The sort needs owned paths, so this staging vec exists for a moment and is
+    // then packed: what stays resident for the cycle is `DirList`, not this.
+    let mut staging: Vec<(String, i64)> = {
+        let store = index.store.read();
+        let mut v = Vec::with_capacity(store.len() / 10);
+        for e in store.iter() {
+            if e.is_dir() {
+                v.push((e.path(), e.entry().mtime));
+            }
+        }
+        v
+    };
+    staging.sort_by(|a, b| a.0.cmp(&b.0));
+    let bytes: usize = staging.iter().map(|(p, _)| p.len()).sum();
+    let mut paths = String::with_capacity(bytes);
+    let mut rows = Vec::with_capacity(staging.len());
+    for (path, mtime) in staging {
+        let off = paths.len() as u32;
+        let len = path.len() as u32;
+        paths.push_str(&path);
+        rows.push((off, len, mtime));
+    }
+    DirList { paths, rows }
 }
 
 /// One slice of the walk over a list prepared by [`prepare`].
 pub fn sweep_dirs(
     index: &Index,
-    dirs: &[(String, String, i64)],
+    dirs: &DirList,
     roots: &[String],
     after: Option<&str>,
     budget_ms: u128,
@@ -273,27 +333,32 @@ pub fn sweep_dirs(
     let mut offline: HashMap<String, bool> = HashMap::new();
 
     let mut i = match after {
-        Some(a) => dirs.partition_point(|d| d.0.as_str() <= a),
+        Some(a) => dirs.partition_point(a),
         None => 0,
     };
 
     let mut last: Option<String> = None;
+    // Reused across slices: the buffer keeps its capacity, so a slice allocates
+    // only the lowercase copies it actually probes and then hands them back.
+    let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(SWEEP_CHUNK);
     while i < dirs.len() {
         if index.cancel.load(Ordering::Relaxed) {
             stats.ms = started.elapsed().as_millis();
-            return (stats, last.or_else(|| Some(dirs[i].0.clone())));
+            return (stats, last.or_else(|| Some(dirs.path(i).to_string())));
         }
         let end = (i + SWEEP_CHUNK).min(dirs.len());
-        let mut pending: Vec<(String, String, i64)> = Vec::with_capacity(end - i);
-        for (dir, lower, mtime) in &dirs[i..end] {
+        pending.clear();
+        for k in i..end {
+            let dir = dirs.path(k);
+            let lower = dir.to_lowercase();
             if !index.knows(dir) || lower.is_empty() {
                 continue;
             }
-            if offline_of(lower, &root_keys, &mut offline) {
+            if offline_of(&lower, &root_keys, &mut offline) {
                 stats.offline += 1;
                 continue;
             }
-            pending.push((dir.clone(), lower.clone(), *mtime));
+            pending.push((dir.to_string(), lower, dirs.mtime(k)));
         }
         stats.checked += pending.len();
         if !pending.is_empty() {
@@ -305,7 +370,7 @@ pub fn sweep_dirs(
                 }
             }
         }
-        last = Some(dirs[end - 1].0.clone());
+        last = Some(dirs.path(end - 1).to_string());
         i = end;
         if i < dirs.len() && stats.checked >= min_progress && started.elapsed().as_millis() >= budget_ms
         {

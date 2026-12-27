@@ -236,6 +236,7 @@ pub fn run() {
             // this it was recorded as pending (see `instance`).
             instance::mark_ready(&handle);
             debug_log::qs_log("setup: state ready");
+            crate::mem::trace("state ready");
 
             // Load the persisted index off the startup path: a slow disk must
             // never delay the window from appearing.
@@ -252,6 +253,7 @@ pub fn run() {
                         .loading
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                     let loaded = commands::index::load_persisted(&st);
+                    crate::mem::trace("index loaded");
                     // Build the path arena before the "still loading" flag
                     // clears. While it is set every query answers from the
                     // index that is on its way; the moment it clears the user
@@ -261,6 +263,7 @@ pub fn run() {
                     if st.index.count() > 0 {
                         st.index.warm_arena();
                     }
+                    crate::mem::trace("arena ready");
                     st.index
                         .loading
                         .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -275,6 +278,7 @@ pub fn run() {
                         commands::index::spawn_rebuild(h.clone(), st.clone());
                     } else {
                         commands::index::restart_watcher(&h, &st);
+                        crate::mem::trace("watcher up");
                         // The page may already be up (and have called
                         // `index_status`, which answered 0) or not yet: the
                         // footer reads "0 个文件" until something announces the
@@ -351,6 +355,7 @@ pub fn run() {
 
             create_windows(&handle)?;
             debug_log::qs_log("setup: windows ok");
+            crate::mem::trace("windows up");
             // Park the handle for the background watchers (the foreground hook
             // outlives this scope).
             ui::remember_app(&handle);
@@ -390,6 +395,21 @@ pub fn run() {
 
             commands::settings::apply_side_effects(&handle, &state);
             debug_log::qs_log("setup: side effects ok");
+            crate::mem::trace("idle start");
+            // Private bytes only move during the first minute: the loader is
+            // done, but the sweep's directory list and the host windows are
+            // still arriving. With the marker on, one line a second for 90 s
+            // says which of them the reading belongs to — the settle number the
+            // smoke script takes is one sample of that interval, and three
+            // versions of "why is it 20 MB higher" were answered by it.
+            if crate::mem::trace_enabled() {
+                std::thread::spawn(|| {
+                    for i in 1..=90u32 {
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                        crate::mem::trace(&format!("tick {i}s"));
+                    }
+                });
+            }
             // A tray icon can be refused during sign-in (Explorer not ready
             // yet). This used to be a `?`: the whole app exited, the watchdog
             // restarted it, and the next attempt hit the same wall — a 3 s
@@ -646,6 +666,7 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
             match make() {
                 Ok(_) => {
                     debug_log::qs_log(&format!("window '{name}' created (attempt {attempt})"));
+                    crate::mem::trace(&format!("window {name} ready"));
                     return Ok(());
                 }
                 Err(e) => {
