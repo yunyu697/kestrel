@@ -908,3 +908,10 @@ B 落地后，后续每版固定开销预估从 55–70 min 降到 35–45 min�
 - 负面（不该挂）：1.47.0 记 `dialog captured` → `show_qs hwnd=0xa0c42 geom=(2204,303,648,462)`，`show_qs=1`；1.48.0 最终包 `show_qs=0`，三次 `quick switch skip 0x310e2: exe=pwsh.exe title="视频 属性" reason=shell item view without an editable path field`。
 - 正面（该挂）：活体用例 `recognises_a_live_shell_folder_picker` 在当前源码上通过 —— 真向 shell 要了一个 `SHBrowseForFolderW` 浏览文件夹对话框，`is_quick_switch_target` 判为目标、`dialog_edit` 拿到 `Edit`、`apply_folder("C:\Windows\System32")` 把路径写进了框里、关窗让调用方拿到取消。打开 / 保存对话框的真实控件树与 `OPEN_DIALOG` / `SAVE_DIALOG` 夹具逐层对齐。
 - **没取到的证据**：本会话的桌面停在锁屏界面，`SetForegroundWindow` 抢不回前台（复验时记 `late attach: dialog no longer foreground`），「肉眼看到浮窗挂在打开对话框上」这张截图本轮拿不到。正面结论由活体用例承担，不用推断代替。
+
+**解锁后补的肉眼证据（同一台机、同一份 1.48.0 官方产物、2026-12-29 19:1x）**
+
+- 正面 ①：自编 `GetOpenFileNameW` 宿主拉起真实「打开」对话框 → 日志 `dialog captured hwnd=0x9903b6` → `show_qs hwnd=0x9903b6 geom=(320,1092,1280,462)`；per-monitor-v2 整屏 3840×2160 截图里浮窗完整可见，底边 1554 低于工作区底 2064。
+- 正面 ②：`GetSaveFileNameW` 拉起真实「保存」对话框 → `show_qs hwnd=0x210b5e geom=(221,1156,885,462)`，面板宽 885 正是对话框宽 1327 的三分之二，截图同样完整（两种对话框宽度不同，宽度跟着走的规则成立）。
+- 负面复证（不该挂的一个没挂）：库属性页 `reason=shell item view without an editable path field`；`C:\Windows` 文件夹属性、`OS (C:)` 磁盘属性、`Documents.library-ms` 文件属性三个 `#32770`（各 5 个后代）均 `reason=no folder-picking intent`；Explorer 窗口（`CabinetWClass`）只留 `fg hwnd=… class="CabinetWClass"` 一行，根本不进判定。
+- 一条曾差点被我当成缺陷的假象：更早那张 2560×1440 截图里「面板下缘被切掉」，是截图范围不足 —— 非 DPI 感知进程按 1920×1080 虚拟坐标 `CopyFromScreen`，只覆盖屏幕上半部。per-monitor-v2 量得 `screen=3840x2160`、`work=(0,0,3840,2064)`、对话框 `(0,0,1920,1080)`、gap=12、`space_below=972 ≥ h_full=462`，`place_box` 走「下方全高」分支，没有裁切。以后截图取证先 `SetProcessDpiAwarenessContext(-4)` 再按 `GetSystemMetrics` 取尺寸。
