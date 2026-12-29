@@ -27,6 +27,29 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.48.0",
+    date: "2026-12-29",
+    title: {
+      zh: "快速切换不再盖住属性窗口",
+      en: "Quick Switch no longer covers properties dialogs",
+      ja: "クイック切り替えがプロパティ画面を覆わなくなった",
+      es: "El cambio rápido ya no tapa los cuadros de propiedades",
+      "zh-TW": "快速切換不再蓋住屬性視窗",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "库属性页不再自动挂出快速切换（没有可输入的路径框），打开、保存对话框照旧",
+          en: "Quick Switch no longer covers library properties sheets — they hold no path field; Open and Save dialogs still bring it up",
+          ja: "ライブラリのプロパティ画面には出さない（入力できるパス欄がない）。開く・保存では従来どおり",
+          es: "Ya no aparece en hojas de propiedades de bibliotecas (no hay campo de ruta); abrir y guardar siguen igual",
+          "zh-TW": "媒體庫屬性頁不再自動掛出快速切換（沒有可輸入的路徑框），開啟、儲存對話框照舊",
+        },
+      },
+    ],
+  },
+  {
     version: "1.47.0",
     date: "2026-12-28",
     title: {

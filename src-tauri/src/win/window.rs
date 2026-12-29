@@ -306,11 +306,13 @@ impl DialogShape {
 
     /// Is this an Open/Save file dialog?
     ///
-    /// Two independent markers have to be present:
+    /// Three markers have to be present:
     ///
     /// * the **shell view** (`SHELLDLL_DefView` / `DUIViewWndClassName`) —
-    ///   only the shell's own item view creates it, and
-    /// * the **file name combo** (`ComboBoxEx32` / `ComboBox`).
+    ///   only the shell's own item view creates it,
+    /// * the **file name combo** (`ComboBoxEx32` / `ComboBox`), and
+    /// * that combo must be **editable** (`has_path_edit`): an `Edit` child is
+    ///   the "a path or file name can be typed here" marker.
     ///
     /// The old rule ("has an Edit and something list-shaped") matched far too
     /// much: IDM's main window is a `#32770` holding a `SysListView32` (the
@@ -318,8 +320,20 @@ impl DialogShape {
     /// popped up under IDM's download notification. Requiring the shell view
     /// rejects it — and with it every other app that draws its own list in a
     /// dialog.
+    ///
+    /// The shell view alone is still too weak, because Explorer puts its item
+    /// view into dialogs that are not file dialogs at all: the library
+    /// properties sheet (`视频 属性`, measured 2026-12-29) is a `#32770` whose
+    /// `ExplorerBrowserControl` hosts a `SHELLDLL_DefView`, plus a plain
+    /// *drop-down* `ComboBox` for "优化此库" — two of the three markers, no
+    /// `Edit` anywhere in the tree. Nothing can be typed there, so a Quick
+    /// Switch has nothing to do: it covered the sheet's OK/Cancel row instead.
+    /// Real file dialogs always keep the file name in an editable combo
+    /// (measured: the Win11 Open and Save dialogs both hold `Edit` inside the
+    /// name `ComboBox`), so the third marker separates them without any
+    /// process, title or text guessing.
     pub fn is_file_dialog(&self) -> bool {
-        self.has_name_combo && self.has_shell_view
+        self.has_name_combo && self.has_shell_view && self.has_path_edit
     }
 
     /// The shell's own folder picker (`SHBrowseForFolder`, new style).
@@ -604,6 +618,17 @@ fn has_folder_intent(f: &DialogFacts) -> bool {
 fn qs_decision(f: &DialogFacts) -> QsDecision {
     use QsDecision::*;
 
+    // 0. The shell's item view, but not one field to type a path into. This is
+    //    Explorer's properties sheets: the library sheet (`视频 属性`) hosts a
+    //    `SHELLDLL_DefView` inside an app-provided `ExplorerBrowserControl`
+    //    and offers a plain drop-down combo, so it carried two of the three
+    //    file-dialog markers and got a box that only covered its OK/Cancel
+    //    row. Named before the file-dialog rule so the log says *this* rather
+    //    than blaming some later rule on a caption that happens to read like
+    //    a wizard's ("更改库图标" matches "更改").
+    if f.shape.has_shell_view && !f.shape.has_path_edit {
+        return Skip("shell item view without an editable path field");
+    }
     // 1. The shell's own Open/Save/folder picker. Two structural markers, no
     //    text guessing and no exceptions: this is what Quick Switch is for.
     if f.shape.is_file_dialog() {
@@ -1846,7 +1871,7 @@ mod tests {
             // must be accepted; everything else must be refused.
             assert_eq!(
                 is_file_dialog(hwnd),
-                shape.has_name_combo && shape.has_shell_view,
+                shape.has_name_combo && shape.has_shell_view && shape.has_path_edit,
                 "hwnd {hwnd:#x} classified inconsistently"
             );
         }
@@ -1906,14 +1931,18 @@ mod tests {
 
     /// The Windows 11 "Save as" dialog: no ComboBoxEx32, the file name lives
     /// in a plain ComboBox. It must still be recognised.
+    ///
+    /// Re-measured 2026-12-29 with `GetSaveFileNameW`: the name field is a
+    /// `ComboBox` sitting under a `FloatNotifySink` band, and it holds a real
+    /// `Edit` — hence the `ComboBox>Edit` pair below. (The second plain
+    /// `ComboBox` is the file-type filter, which is not editable.)
     const SAVE_DIALOG: &[&str] = &[
         "Button",
         "ComboBox",
-        "ComboBox",
+        "ComboBox>Edit",
         "CtrlNotifySink",
         "DUIViewWndClassName",
         "DirectUIHWND",
-        "Edit",
         "FloatNotifySink",
         "ListBox",
         "NamespaceTreeControl",
@@ -2054,6 +2083,51 @@ mod tests {
 
     /// A plain message box: static text, an icon and two buttons.
     const MESSAGE_BOX: &[&str] = &["Static", "Static", "Button", "Button"];
+
+    /// Explorer's library properties sheet (`视频 属性`), measured live on
+    /// 2026-12-29 by running `ShellExecuteEx(verb="properties")` on
+    /// `%APPDATA%\Microsoft\Windows\Libraries\Videos.library-ms` and dumping
+    /// every descendant of the resulting `#32770`.
+    ///
+    /// The point of the fixture: the sheet carries **two** of the three
+    /// file-dialog markers — an app-hosted `ExplorerBrowserControl` wrapping
+    /// `SHELLDLL_DefView` (the "库位置" list) and a plain `ComboBox`
+    /// ("优化此库") — but not one `Edit` anywhere, because nothing in it
+    /// accepts typed text. It is not a file dialog and the Quick Switch has no
+    /// business covering its OK/Cancel row.
+    const LIBRARY_PROPERTIES: &[&str] = &[
+        "#32770",
+        "ExplorerBrowserControl",
+        "SHELLDLL_DefView",
+        "SysListView32",
+        "SysHeader32",
+        "Static",
+        "Static",
+        "Button",
+        "Button",
+        "Button",
+        "Button",
+        "Static",
+        "Static",
+        "ComboBox",
+        "Static",
+        "Static",
+        "Static",
+        "Static",
+        "Static",
+        "Button",
+        "Button",
+        "Static",
+        "Button",
+        "Static",
+        "Static",
+        "Button",
+        "Button",
+        "Button",
+        "Button",
+        "Button",
+        "SysTabControl32",
+    ];
 
     #[test]
     fn recognises_the_open_dialog() {
@@ -2278,6 +2352,50 @@ mod tests {
         assert!(!shape_of(MESSAGE_BOX).is_file_dialog());
     }
 
+    #[test]
+    fn rejects_explorers_library_properties_sheet() {
+        // The shell view is present, so the two-marker rule attached the Quick
+        // Switch to a properties sheet: it covered the sheet's OK/Cancel row
+        // and had nothing to offer, because the sheet holds no editable field.
+        let s = shape_of(LIBRARY_PROPERTIES);
+        assert!(
+            s.has_shell_view && s.has_name_combo,
+            "the fixture no longer reproduces the false positive"
+        );
+        assert!(!s.has_path_edit, "the sheet has no writable field");
+        assert!(!s.is_file_dialog());
+
+        // And the whole decision has to agree, not just the shape test: this is
+        // the path the monitor actually takes.
+        let mut f = DialogFacts {
+            exe: "explorer.exe".to_string(),
+            title: "视频 属性".to_string(),
+            ..Default::default()
+        };
+        f.shape = s;
+        assert!(matches!(
+            qs_decision(&f),
+            QsDecision::Skip("shell item view without an editable path field")
+        ));
+
+        // The third marker is what does the work: give the same sheet an
+        // editable field and it is back to being treated as a file dialog.
+        let mut editable = s;
+        editable.has_path_edit = true;
+        assert!(editable.is_file_dialog());
+    }
+
+    #[test]
+    fn the_copy_dialogs_keep_an_editable_name_field() {
+        // The tightening above is only safe because every real shell dialog
+        // can be typed into. Measured 2026-12-29: the Win11 Open dialog keeps
+        // its name field in `ComboBoxEx32`, the Save dialog in a plain
+        // `ComboBox`; both hold a real `Edit` child.
+        assert!(shape_of(OPEN_DIALOG).has_path_edit);
+        assert!(shape_of(SAVE_DIALOG).has_path_edit);
+        assert!(shape_of(MODERN_FOLDER_PICKER).has_path_edit);
+    }
+
     /// A decision input with one writable folder field, no window needed.
     fn facts(exe: &str, title: &str, buttons: &[&str]) -> DialogFacts {
         let mut f = DialogFacts {
@@ -2366,6 +2484,7 @@ mod tests {
         let mut f = facts("setup.exe", "Foo Setup", &["卸载"]);
         f.shape.has_name_combo = true;
         f.shape.has_shell_view = true;
+        f.shape.has_path_edit = true;
         assert!(matches!(qs_decision(&f), QsDecision::Attach(_)));
     }
 
