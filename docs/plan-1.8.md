@@ -934,7 +934,7 @@ B 落地后，后续每版固定开销预估从 55–70 min 降到 35–45 min�
 
 **机侧取证（本轮只拿到程序化读数，浮窗肉眼证据没拿到）**：1.49.0 官方产物起得来，日志首行 `setup: begin v1.49.0`；为把「对话框里的网络目录进历史」做出来，用 `GetOpenFileNameW` 宿主拉起站在 `\\localhost\C$\Windows` 的真实打开对话框，但桌面当前是锁屏（整屏截图截到的就是 23:29 的锁屏画面），该对话框 `IsWindowVisible` 恒为 0，日志记 `dialog #32770 hidden at first probe (children=17) -> late attach`、`late attach: dialog no longer foreground`，QS 因此从未挂上，`qsdirs.json` 也没有新条目；Explorer 一侧同样只到 `explorer folder pending (no record kept)`。结论由两条程序化判据承担（记录侧走 `push_qs_dir` 原入口，跳转侧写真实 shell 窗口），不用推断代替；解锁后补一张浮窗里带网络目录的整屏图。
 
-发版链（2026-12-30）：提交 `a4aa299` 推上 `main`，轻量 tag `v1.49.0` 单独推；Release `v1.49.0` 带 nsis（3,063,920 B）与 msi（4,657,152 B）两个资产，体积与本地出包一致。便携包 `Kestrel-1.49.0-portable-win-x64.zip` 3,939,790 B（3.8 MB，build 1024），zip 内 `kestrel.exe` 10,929,152 B / `B65F7629…679E` 与官方产物逐字节相同；上传后 GET 核验 200 / `application/zip` / 3,939,790 B / sha256 `53FE409A…2FB6` 三项对齐。出包用了 `make-portable.py` 写死的 `src-tauri\target\release`（AP1 挂账），拷完官方 exe 出完包即删（`cmd /c rd /s /q`，删后 `Test-Path` 为 False、`git status` 干净）。
+发版链（2026-12-30）：提交 `a4aa299` 推上 `main`，轻量 tag `v1.49.0` 单独推；Release `v1.49.0` 带 nsis（3,063,920 B）与 msi（4,657,152 B）两个资产，体积与本地出包一致。便携包 `Kestrel-1.49.0-portable-win-x64.zip` 3,939,790 B（3.8 MB，build 1024），zip 内 `kestrel.exe` 10,929,152 B / `B65F7629…679E` 与官方产物逐字节相同；上传后 GET 核验 200 / `application/zip` / 3,939,790 B / sha256 `53FE409A…2FB6` 三项对齐。出包用了 `make-portable.py` 写死的 `src-tauri\target\release`（AP1 挂账），拷完官方 exe 出完包即删（`cmd /c rd /s /q`，删后 `Test-Path` 为 False、`git status` 干净）。台账五条已入库（`未推送提交数：0`）：DT-2832 冒号代表绝对路径、DT-2833 双分隔符当盘根、DT-2834 写完立刻读回、WT-776 锁屏前台取证必失败、WT-777 pwsh 的 `rd` 是别名。
 
 ## 挂载面复核 · 属性页里的文件选择器与宽度下限（2026-12-29，不发版）
 
