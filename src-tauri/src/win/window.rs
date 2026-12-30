@@ -2271,6 +2271,22 @@ mod tests {
             "the field handed out is not a text box"
         );
 
+        // The picker resolves what was written through the shell, so its field
+        // settles a beat after the write — reading once made this test flaky the
+        // day it started checking a network path (the shell rewrote the field
+        // after the first read). Wait for it instead.
+        fn field_settles(hwnd: HWND, want: &str) -> String {
+            let mut got = String::new();
+            for _ in 0..40 {
+                got = super::get_text(super::dialog_edit(hwnd).expect("the field disappeared"));
+                if got == want {
+                    return got;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            got
+        }
+
         // The quick switch must be able to deliver a folder into it, not just
         // attach to it.
         let target = "C:\\Windows\\System32";
@@ -2279,9 +2295,22 @@ mod tests {
             "the live picker refused the folder"
         );
         assert_eq!(
-            super::get_text(super::dialog_edit(hwnd).expect("the field disappeared")),
+            field_settles(hwnd, target),
             target,
             "the live picker did not take the path"
+        );
+
+        // A network folder has to land the same way: the box now lists shares,
+        // so the jump it offers has to arrive instead of being dropped.
+        let share = "\\\\localhost\\C$\\Windows";
+        assert!(
+            super::apply_folder(hwnd, share),
+            "the live picker refused the network folder"
+        );
+        let got = field_settles(hwnd, share);
+        assert_eq!(
+            got, share,
+            "the live picker did not take the network path (it now shows {got:?})"
         );
 
         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };

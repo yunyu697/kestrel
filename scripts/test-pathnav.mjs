@@ -13,7 +13,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { jsBlock } from "./lib/text-scan.mjs";
-import { folderMatches, folderQuery, isPathLike, matchKids, recentDirs, resolvePath } from "../src/shared/pathnav.ts";
+import {
+  folderMatches,
+  folderQuery,
+  isPathLike,
+  matchKids,
+  recentDirs,
+  resolvePath,
+  upOne,
+} from "../src/shared/pathnav.ts";
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const launcher = read("../src/launcher/Launcher.tsx");
@@ -75,6 +83,50 @@ assert.equal(
 );
 assert.equal(resolvePath("%userprofile%", null, home), "C:\\Users\\Tyler");
 assert.equal(resolvePath("~\\Desktop", "D:\\Work", home), "C:\\Users\\Tyler\\Desktop");
+
+// ---- a network folder is a place of its own ----
+// `\\server\share` used to be read as "rooted on the current drive", so it came
+// back as `C:\server\share`: a typed network folder jumped to a local path that
+// does not exist, and ← from inside a share climbed to a bare machine name.
+assert.equal(isPathLike("\\\\NAS\\Media"), true, "网络路径没有被当成路径");
+assert.equal(
+  resolvePath("\\\\NAS\\Media", "C:\\work", home),
+  "\\\\NAS\\Media",
+  "网络文件夹被解析成了本机路径",
+);
+assert.equal(
+  resolvePath("\\\\NAS\\Media\\2024", "C:\\work", home),
+  "\\\\NAS\\Media\\2024",
+  "网络文件夹下面的一层没有原样保留",
+);
+assert.equal(
+  resolvePath("//NAS/Media", "C:\\work", home),
+  "\\\\NAS\\Media",
+  "正斜杠写法的网络路径没有归一成反斜杠",
+);
+assert.equal(resolvePath("\\\\NAS", "C:\\work", home), null, "只有机器名不是文件夹");
+assert.equal(resolvePath("\\\\", "C:\\work", home), null, "两个分隔符本身不是文件夹");
+assert.equal(folderQuery("\\\\NAS\\Media"), null, "网络路径被当成目录名过滤了");
+
+const share = "\\\\NAS\\Media";
+assert.equal(upOne(share + "\\2024"), share, "网络文件夹的上一级不是共享根");
+assert.equal(upOne(share), share, "共享根还能往上爬，会得到裸机器名");
+assert.equal(
+  resolvePath("\\2024", share, home),
+  "\\\\NAS\\Media\\2024",
+  "共享里的反斜杠前缀没有落在共享根上",
+);
+assert.equal(resolvePath("\\", share, home), "\\\\NAS\\Media", "共享里的「根」不是共享根");
+assert.deepEqual(
+  recentDirs(["\\\\NAS\\Media\\", "\\\\nas\\media"], null),
+  ["\\\\NAS\\Media\\"],
+  "只差结尾反斜杠的网络文件夹被列成了两行",
+);
+assert.deepEqual(
+  recentDirs(["\\\\NAS\\Media\\2024", "\\\\NAS\\Media"], "\\\\NAS\\Media\\2024"),
+  ["\\\\NAS\\Media"],
+  "已经站在里面的网络文件夹仍出现在最近目录里",
+);
 
 // ---- recents: no "you are already here", no duplicates ----
 assert.deepEqual(

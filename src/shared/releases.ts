@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.49.0",
+    date: "2026-12-30",
+    title: {
+      zh: "网络文件夹能进最近目录，也能跳过去",
+      en: "Network folders now show up and can be jumped to",
+      ja: "ネットワークフォルダを最近のフォルダに出し、移動できるようになった",
+      es: "Las carpetas de red ya aparecen y se pueden abrir",
+      "zh-TW": "網路資料夾能進最近目錄，也能跳過去",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "\\\\服务器\\共享 这类网络路径不再被丢掉，会进「最近访问的目录」",
+          en: "\\\\server\\share paths are no longer dropped; they reach the recent folders list",
+          ja: "\\\\サーバー\\共有 形式のパスが捨てられなくなり、最近のフォルダに出る",
+          es: "Las rutas \\\\servidor\\recurso ya no se descartan y entran en recientes",
+          "zh-TW": "\\\\伺服器\\共用 這類網路路徑不再被丟掉，會進「最近造訪的目錄」",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "输入或选中网络路径时确实跳到那台共享，不再被当成本机路径解析",
+          en: "Typing or picking a network path jumps to the share instead of being resolved on the local disk",
+          ja: "ネットワークパスを入力・選択すると共有へ移動する（ローカルの場所として解釈されなくなった）",
+          es: "Escribir o elegir una ruta de red salta al recurso en vez de resolverse en el disco local",
+          "zh-TW": "輸入或選取網路路徑時確實跳到該共用，不再被當成本機路徑解析",
+        },
+      },
+    ],
+  },
+  {
     version: "1.48.0",
     date: "2026-12-29",
     title: {

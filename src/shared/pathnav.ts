@@ -27,9 +27,23 @@ export function normFolder(p: string): string {
 export function upOne(p: string): string {
   const t = normFolder(p);
   if (/^[A-Za-z]:[\\/]?$/.test(t)) return normFolder(t);
+  // A share is the top of a UNC path: `\\NAS` alone is the machine, not a
+  // folder, so climbing out of the share would aim the dialog at nothing.
+  const root = uncRoot(t);
+  if (root && sameFolder(root, t)) return root;
   const i = Math.max(t.lastIndexOf("\\"), t.lastIndexOf("/"));
   if (i < 0) return t;
   return normFolder(t.slice(0, i));
+}
+
+/**
+ * The share a UNC path lives in (`\\server\share`), or "" for a local path.
+ * Forward slashes are folded first: people paste `//nas/media` out of other
+ * tools, and Windows accepts both.
+ */
+export function uncRoot(p: string): string {
+  const m = normFolder(p.replace(/\//g, "\\")).match(/^\\\\([^\\]+)\\([^\\]+)/);
+  return m ? `\\\\${m[1]}\\${m[2]}` : "";
 }
 
 export function joinPath(a: string, b: string): string {
@@ -69,6 +83,14 @@ export function resolvePath(input: string, folder: string | null, home: string):
   // `%USERPROFILE%` is what people copy out of Explorer's address bar and from
   // other tools' docs; it means the same place `~` does, so fold it first.
   s = s.replace(/^%userprofile%/i, "~");
+  // `\\server\share` — and `//server/share` — is an absolute place of its own,
+  // not "rooted on the current drive". Without this branch it fell through to
+  // the single-separator rule below and came back as `C:\server\share`, so a
+  // typed network folder jumped to a local path that does not exist.
+  if (/^[\\/]{2}/.test(s)) {
+    const unc = normFolder(s.replace(/\//g, "\\"));
+    return /^\\\\[^\\]+\\[^\\]+/.test(unc) ? unc : null;
+  }
   // `D:` or `D:\sub` — switching drive needs no context at all, so it is
   // handled before the "do we know where we are" check below.
   const dm = s.match(/^([A-Za-z]:)(.*)$/);
@@ -82,10 +104,11 @@ export function resolvePath(input: string, folder: string | null, home: string):
 
   if (s === "~") return normFolder(home) || base;
   if (s.startsWith("~/") || s.startsWith("~\\")) return joinPath(home || base, s.slice(2));
-  if (s === "\\" || s === "/") return driveRoot(base);
-  if (s.startsWith("\\") || s.startsWith("/")) {
-    return joinPath(driveRoot(base) || base, s.slice(1));
-  }
+  // A leading separator means "from the top of where I am": the drive root
+  // locally, the share root inside a network folder.
+  const top = uncRoot(base) || driveRoot(base) || base;
+  if (s === "\\" || s === "/") return top;
+  if (s.startsWith("\\") || s.startsWith("/")) return joinPath(top, s.slice(1));
   if (s === ".") return base;
   if (s.startsWith("./") || s.startsWith(".\\")) return joinPath(base, s.slice(2));
   if (s.startsWith("..")) {

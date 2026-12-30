@@ -379,19 +379,62 @@ impl AppState {
     }
 
     /// Record a folder visit at the front of the Quick Switch history.
+    ///
+    /// Network shares belong here as much as local folders do — the box is a
+    /// jump target and `\\server\share` is a place people work in. The guard
+    /// used to demand a `:` in the path, which every UNC path lacks, so a whole
+    /// working day inside a share left no trace and the list never offered it.
     pub fn push_qs_dir(&self, dir: String) {
-        if dir.is_empty() || !dir.contains(':') {
+        if !is_absolute_folder(&dir) {
             return;
         }
         let snapshot = {
             let mut h = self.qs_history.lock();
-            h.retain(|d| !d.eq_ignore_ascii_case(&dir));
+            h.retain(|d| !same_folder(d, &dir));
             h.insert(0, dir);
             h.truncate(12);
             h.clone()
         };
         save_json(&self.paths.qs_dirs(), &snapshot);
     }
+}
+
+/// Is this folder an absolute place the Quick Switch can type into a dialog?
+///
+/// Both rooted shapes qualify: a drive letter (`C:\…`) and a network share
+/// (`\\server\share…`). A bare name does not — it would resolve against
+/// whichever folder the dialog happens to stand in, so the remembered entry
+/// would point somewhere else next time.
+fn is_absolute_folder(dir: &str) -> bool {
+    let b = dir.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
+        return true;
+    }
+    let rest = match dir.strip_prefix("\\\\").or_else(|| dir.strip_prefix("//")) {
+        Some(r) => r,
+        None => return false,
+    };
+    // `\\server\share`: a server *and* a share, both non-empty. `\\NAS` alone
+    // is the machine, not a folder.
+    let mut parts = rest.split(['\\', '/']).filter(|p| !p.is_empty());
+    parts.next().is_some() && parts.next().is_some()
+}
+
+/// The same place recorded twice is one entry: case and a trailing separator do
+/// not make a second folder (`\\NAS\Media` vs `\\nas\media\`).
+fn same_folder(a: &str, b: &str) -> bool {
+    folder_key(a) == folder_key(b)
+}
+
+fn folder_key(p: &str) -> String {
+    let t = p.trim_end_matches(['\\', '/']);
+    // A drive root keeps its backslash: `C:\` and `C:` are different places.
+    let t = if t.len() == 2 && t.as_bytes()[1] == b':' {
+        format!("{t}\\")
+    } else {
+        t.to_string()
+    };
+    t.to_ascii_lowercase()
 }
 
 pub fn load_json<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Option<T> {
@@ -470,5 +513,73 @@ mod recent_tests {
         let reloaded = load_json::<Vec<crate::model::RecentHit>>(&Paths::new(dir.to_path_buf()).recent())
             .expect("recent.json must round-trip");
         assert_eq!(reloaded[0].path, "C:/f5.txt");
+    }
+}
+
+#[cfg(test)]
+mod qs_dirs_tests {
+    use super::*;
+
+    fn scratch(name: &str) -> crate::test_support::TempDir {
+        crate::test_support::TempDir::at(std::env::temp_dir().join(name))
+    }
+
+    /// The Quick Switch history is a list of jump targets, so a network share is
+    /// as valid as a local folder. It used to require a `:` in the path — which
+    /// no UNC path has — so a share never reached the list, and the box looked
+    /// like it did not know network folders existed. A bare name still stays
+    /// out: it is not a place, it is a subfolder of wherever the dialog stands.
+    #[test]
+    fn keeps_network_shares_and_drops_bare_names() {
+        let dir = scratch("kestrel-qs-dirs-test");
+        let st = AppState::new(dir.to_path_buf());
+
+        st.push_qs_dir("\\\\NAS\\Media".to_string());
+        st.push_qs_dir("C:\\Work".to_string());
+        st.push_qs_dir("Media".to_string()); // bare name: not a place
+        st.push_qs_dir("\\\\NAS".to_string()); // the machine, not a folder
+        st.push_qs_dir(String::new());
+        st.push_qs_dir("//NAS/Media2".to_string()); // forward slashes are a UNC too
+
+        {
+            let h = st.qs_history.lock();
+            assert_eq!(
+                *h,
+                vec![
+                    "//NAS/Media2".to_string(),
+                    "C:\\Work".to_string(),
+                    "\\\\NAS\\Media".to_string()
+                ],
+                "网络文件夹没有进历史，或者裸名字混了进来"
+            );
+        }
+
+        // The file is what the next launch reads and what the box lists.
+        let saved: Vec<String> = load_json(&Paths::new(dir.to_path_buf()).qs_dirs())
+            .expect("qsdirs.json must round-trip");
+        assert!(
+            saved.iter().any(|d| d == "\\\\NAS\\Media"),
+            "网络文件夹没有落盘：{saved:?}"
+        );
+
+        // Same place, other spelling and a trailing separator: still one row.
+        st.push_qs_dir("\\\\nas\\media\\".to_string());
+        {
+            let h = st.qs_history.lock();
+            assert_eq!(h.len(), 3, "写法的差别撑出了第二行：{h:?}");
+            assert_eq!(
+                h.iter()
+                    .filter(|d| d.to_lowercase().trim_end_matches('\\').starts_with("\\\\nas\\media"))
+                    .count(),
+                1,
+                "同一个网络文件夹被记了两次：{h:?}"
+            );
+        }
+
+        // A drive root keeps its backslash, so it does not collapse into `C:`.
+        assert!(is_absolute_folder("C:\\"));
+        assert!(is_absolute_folder("C:/"));
+        assert!(!is_absolute_folder("C:"));
+        assert!(!is_absolute_folder("\\\\NAS\\"));
     }
 }

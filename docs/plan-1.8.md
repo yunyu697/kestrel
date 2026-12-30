@@ -916,6 +916,21 @@ B 落地后，后续每版固定开销预估从 55–70 min 降到 35–45 min�
 - 负面复证（不该挂的一个没挂）：库属性页 `reason=shell item view without an editable path field`；`C:\Windows` 文件夹属性、`OS (C:)` 磁盘属性、`Documents.library-ms` 文件属性三个 `#32770`（各 5 个后代）均 `reason=no folder-picking intent`；Explorer 窗口（`CabinetWClass`）只留 `fg hwnd=… class="CabinetWClass"` 一行，根本不进判定。
 - 一条曾差点被我当成缺陷的假象：更早那张 2560×1440 截图里「面板下缘被切掉」，是截图范围不足 —— 非 DPI 感知进程按 1920×1080 虚拟坐标 `CopyFromScreen`，只覆盖屏幕上半部。per-monitor-v2 量得 `screen=3840x2160`、`work=(0,0,3840,2064)`、对话框 `(0,0,1920,1080)`、gap=12、`space_below=972 ≥ h_full=462`，`place_box` 走「下方全高」分支，没有裁切。以后截图取证先 `SetProcessDpiAwarenessContext(-4)` 再按 `GetSystemMetrics` 取尺寸。
 
+## 批 AS · 1.49.0 网络文件夹（UNC）既进不了最近目录，也跳不过去（1 项）
+
+必要性先取证再开批（口径第 3 条）：**次数**每一次在共享目录里开文件对话框、每一次在资源管理器里看网络目录都会发生；**代价**「最近访问的目录」整类缺失（用户原话「网络文件夹无法在最近目录列表中显示，也无法跳转」），手动输入的 `\\服务器\共享` 还会被解析成本机 `C:\服务器`，跳转当场落到不存在的路径；**落在哪**用户路径（文件对话框里的快速切换）。三项成立，直接开批。
+
+1. **记录侧根因（AS1）**：`state::push_qs_dir` 的第一行是 `if dir.is_empty() || !dir.contains(':') { return; }`。UNC 路径（`\\服务器\共享\…`）里没有冒号，于是所有网络目录在进历史之前就被丢掉 —— 列表里看不到、`qsdirs.json` 里也没有，与用户看到的现象一致。这道守卫的本意是「只收绝对路径」，但拿「有没有冒号」代表「是不是绝对路径」，把整类合法写法判掉了。改法：`is_absolute_folder` 认两种根（盘符根，与 `\\server\share` 这种 server/share 都非空的共享根），裸名字和光秃秃的 `\\NAS` 仍然不收；去重从 `eq_ignore_ascii_case` 换成 `same_folder`（忽略大小写与结尾分隔符，盘符根保留 `C:\`）。
+2. **跳转侧根因（AS2）**：`shared/pathnav.ts` 的 `resolvePath` 把「以分隔符开头」一律当成「落在当前盘的根上」，`\\NAS\Media` 被拼成 `C:\NAS\Media`；`upOne` 对 UNC 还能一路爬到裸机器名 `\\NAS`（不是文件夹）。改法：`resolvePath` 先认双分隔符前缀并原样返回（`//server/share` 归一成反斜杠写法），`upOne` 停在共享根，新增 `uncRoot()` 让「共享里的 `\sub`」落在 `\\server\share` 而不是盘符根。跳转机器本身没有路径形状的过滤（`quick_switch_apply` → `apply_folder` → 地址栏写入），所以不需要第二处改动。
+3. **判据会红**：`state::qs_dirs_tests::keeps_network_shares_and_drops_bare_names`——把守卫换回 `!dir.contains(':')` 即红（`left: ["C:\\Work"]`，网络条目全丢），换回即绿。`scripts/test-pathnav.mjs` 新增 UNC 一组——把 `resolvePath` 的 UNC 分支短路即红（`actual: 'C:\\NAS\\Media'` / `expected: '\\\\NAS\\Media'`）。活体用例 `recognises_a_live_shell_folder_picker` 追加「向真实 shell 选择器写入 UNC 路径并读回」。
+4. **本批新增失效面**：历史容量仍是 12，网络目录会占位（与本地目录同权，不做配额）；`is_absolute_folder` 的新判据本身是唯一新增面，由用例守住三侧（裸名字被拒 / `\\NAS` 被拒 / 共享根被收）。`quick_switch_apply` 对 UNC 的 `is_dir()` 会走网络（不可达共享最长等到 SMB 超时），这是既有行为，本批不动。
+
+读数：门禁 19 项全绿 249.5 s（`rust-test` 72.8 s，**276 通过 / 31 忽略**，比 1.48.0 多一条；`rust-clippy` 147.5 s）；官方 CLI 出包 nsis 2.92 MiB（3,063,920 B）/ msi 4.44 MiB（4,657,152 B）；`pathnav` 判据绿。
+
+活体用例连跑三次全绿（0.57 / 0.48 / 0.46 s）。第一次读回断言偶发红：真实 shell 会在写入之后重排一次字段，断言改成轮询等它落定（40 × 50 ms）后才稳定。
+
+**机侧取证（本轮只拿到程序化读数，浮窗肉眼证据没拿到）**：1.49.0 官方产物起得来，日志首行 `setup: begin v1.49.0`；为把「对话框里的网络目录进历史」做出来，用 `GetOpenFileNameW` 宿主拉起站在 `\\localhost\C$\Windows` 的真实打开对话框，但桌面当前是锁屏（整屏截图截到的就是 23:29 的锁屏画面），该对话框 `IsWindowVisible` 恒为 0，日志记 `dialog #32770 hidden at first probe (children=17) -> late attach`、`late attach: dialog no longer foreground`，QS 因此从未挂上，`qsdirs.json` 也没有新条目；Explorer 一侧同样只到 `explorer folder pending (no record kept)`。结论由两条程序化判据承担（记录侧走 `push_qs_dir` 原入口，跳转侧写真实 shell 窗口），不用推断代替；解锁后补一张浮窗里带网络目录的整屏图。
+
 ## 挂载面复核 · 属性页里的文件选择器与宽度下限（2026-12-29，不发版）
 
 1.48.0 之后还剩两处没判死。先取证再定，不预设改动 —— 取到的读数说没问题，就不开批。
