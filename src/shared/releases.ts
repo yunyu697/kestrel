@@ -27,6 +27,48 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.50.0",
+    date: "2026-12-31",
+    title: {
+      zh: "网络文件夹里也能认出「当前位置」",
+      en: "A network folder now reports where it is",
+      ja: "ネットワークフォルダでも今いる場所を認識する",
+      es: "Una carpeta de red ya indica su ubicación",
+      "zh-TW": "網路資料夾裡也能認出「目前位置」",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "网络文件夹里打开对话框时，目录框认不出「当前位置」",
+          en: "Inside a network folder, the dialog could not tell its current location",
+          ja: "ネットワークフォルダ内のダイアログで「現在の場所」が読めなかった",
+          es: "Dentro de una carpeta de red, el diálogo no sabía su ubicación",
+          "zh-TW": "網路資料夾裡開啟對話框時，目錄框認不出「目前位置」",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "这个目录因此进不了最近目录，退上一级也没有起点",
+          en: "So the folder never reached the recent list, and going up had no starting point",
+          ja: "そのため最近の一覧に入らず、上の階層へ戻る起点も無かった",
+          es: "Por eso no entraba en recientes y subir no tenía punto de partida",
+          "zh-TW": "這個目錄因此進不了最近目錄，退回上一層也沒有起點",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "改按路径起头认位置，不再找冒号：网络路径整条没有冒号",
+          en: "A location is now read from where the path starts, not by hunting a colon: network paths have none",
+          ja: "場所をパスの起点で判定するようにした（ネットワークパスにコロンは無い）",
+          es: "La ubicación se lee por dónde empieza la ruta, no por buscar dos puntos: las rutas de red no tienen",
+          "zh-TW": "改按路徑起頭認位置，不再找冒號：網路路徑整條沒有冒號",
+        },
+      },
+    ],
+  },  {
     version: "1.49.0",
     date: "2026-12-30",
     title: {

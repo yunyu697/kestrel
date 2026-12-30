@@ -405,7 +405,7 @@ impl AppState {
 /// (`\\server\share…`). A bare name does not — it would resolve against
 /// whichever folder the dialog happens to stand in, so the remembered entry
 /// would point somewhere else next time.
-fn is_absolute_folder(dir: &str) -> bool {
+pub(crate) fn is_absolute_folder(dir: &str) -> bool {
     let b = dir.as_bytes();
     if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') {
         return true;
