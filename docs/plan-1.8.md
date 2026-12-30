@@ -950,7 +950,9 @@ B 落地后，后续每版固定开销预估从 55–70 min 降到 35–45 min�
 4. **顺带修掉一个假绿**：既有活体用例 `recognises_a_live_shell_folder_picker` 里「把共享写进选择器再读回」的断言本轮开始偶发红（`left: "Tyler Zhang"`），读数是**旧式浏览文件夹选择器自己**把「文件夹:」字段同步回命名空间树的选中项（三跑两红），而轮询一个正在枚举 `\\localhost\C$` 的 shell 会让这一跑涨到 84.6 s。该字段不是可断言的对象，改成只断言写入动作成立、把两次回读印出来；字段会被重置这件事本身记为 AW1 挂账。
 5. **环境读数**：本机 `cargo`、`git` 都不在 agent 的 PATH 上（`cargo` 用 `%USERPROFILE%\.cargo\bin\cargo.exe`，`git` 用 `Program Files\Git\cmd\git.exe`）；PATH 里也没有 `C:\Windows\System32`，`run::tests` 五条会报 `cmd 应在 PATH 上` —— 补回 System32 后 `cargo test --lib` 277 通过 / 32 忽略，与代码无关。
 
-发版链（2026-12-31）：见本节末尾「2. 发版与交付」。
+**机侧读数（这一次拿到了，但没图）**：起 1.50.0 官方产物 `kestrel.exe`（10,930,176 B），用探针在 `\\localhost\C$\Windows` 里拉起真实打开对话框，随后 `%APPDATA%\com.kestrel.launcher\qsdirs.json` 的首条变成 `"\\\\localhost\\C$\\Windows"` —— 共享目录确实进了「最近访问的目录」，这正是 AS2 的用户可见结果（改前这一条永远写不进来）。整屏图这次仍没拿到：抓图那一刻桌面上压着一个与本次无关的「正在删除 178,261 个项目」进度对话框，画面里没有快速切换浮窗，所以这张图不作证据、已删，取证后把 `qsdirs.json` 还原成跑前状态。
+
+发版链（2026-12-31）：提交 `73a971c` 推上 `main`（未推送 0），轻量 tag `v1.50.0` 单独推；Release `v1.50.0` 带 nsis（3,064,330 B）与 msi（4,661,248 B）两个资产，`gh release view` 读到 `uploaded` 且体积与本地一致（本地 3,064,330 / 4,661,248）。门禁 19 项全绿：17 项一轮过（i18n … typecheck），rust-test 328.6 s（277 通过 / 32 忽略）与 rust-clippy 177.7 s 补跑一轮过 —— 首轮这两步红在 `'cargo' is not recognized`，补 PATH 后转绿，与代码无关。便携包 `Kestrel-1.50.0-portable-win-x64.zip` 3,940,325 B（build 1025），内层 `kestrel.exe` 10,930,176 B / `EE70E41B…FC30` 与官方产物逐字节相同，zip sha256 `5A8848C5…C374`；上传后 GET 核验 200 / `application/zip` / 3,940,325 B 且落盘 sha256 与本地一致。出包照旧借 `make-portable.py` 写死的 `src-tauri\target\release`（AP1），拷完即删（`cmd /c rd /s /q`，删后 `Test-Path` 为 False）。台账四条已入库（`未推送提交数：0`）：DT-2835 地址栏锚点、DT-2836 盘符起点取字母、WT-780 沙箱 PATH 缺 System32/cargo/git、WT-781 浏览文件夹字段被 shell 改写。
 
 
 
