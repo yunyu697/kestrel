@@ -336,6 +336,9 @@ const en: Dict = {
   "时间戳转换": "Timestamp converter",
   "输入时间戳或日期时间（如 2026-12-31 10:00），右侧列出本地时间、UTC 与 ISO，回车复制。":
     "Type an epoch or a date-time such as 2026-12-31 10:00 to see local time, UTC and ISO on the right; Enter copies.",
+  "编码与哈希": "Encoding & hashing",
+  "用 b64、b64d、url、urld、md5、sha256、jwt 加空格开头，原文转换与摘要直接出在搜索框右侧。":
+    "Start with b64, b64d, url, urld, md5, sha256 or jwt and a space; the converted text or digest appears on the right of the search box.",
   "计算校验和": "Compute checksum",
   "计算校验和失败": "Failed to compute checksum",
   "记住上次查询": "Remember last query",
@@ -1055,6 +1058,9 @@ const ja: Dict = {
   "时间戳转换": "タイムスタンプ変換",
   "输入时间戳或日期时间（如 2026-12-31 10:00），右侧列出本地时间、UTC 与 ISO，回车复制。":
     "タイムスタンプや 2026-12-31 10:00 のような日時を入力すると、右側にローカル時刻・UTC・ISO を表示し、Enter でコピーします。",
+  "编码与哈希": "エンコードとハッシュ",
+  "用 b64、b64d、url、urld、md5、sha256、jwt 加空格开头，原文转换与摘要直接出在搜索框右侧。":
+    "b64・b64d・url・urld・md5・sha256・jwt に続けて空白とテキストを入力すると、変換結果やダイジェストが検索ボックスの右側に表示されます。",
   "计算校验和": "チェックサムを計算",
   "计算校验和失败": "チェックサムの計算に失敗しました",
   "记住上次查询": "前回の検索語を記憶",
@@ -1788,6 +1794,9 @@ const es: Dict = {
   "时间戳转换": "Conversor de marcas de tiempo",
   "输入时间戳或日期时间（如 2026-12-31 10:00），右侧列出本地时间、UTC 与 ISO，回车复制。":
     "Escribe una marca de tiempo o una fecha como 2026-12-31 10:00 para ver hora local, UTC e ISO a la derecha; Intro copia.",
+  "编码与哈希": "Codificación y hash",
+  "用 b64、b64d、url、urld、md5、sha256、jwt 加空格开头，原文转换与摘要直接出在搜索框右侧。":
+    "Empieza por b64, b64d, url, urld, md5, sha256 o jwt seguido de un espacio; el texto convertido o el resumen aparece a la derecha del buscador.",
   "计算校验和": "Calcular suma de verificación",
   "计算校验和失败": "Error al calcular la suma de verificación",
   "记住上次查询": "Recordar la última búsqueda",
@@ -2508,6 +2517,9 @@ const zhTW: Dict = {
   "时间戳转换": "時間戳轉換",
   "输入时间戳或日期时间（如 2026-12-31 10:00），右侧列出本地时间、UTC 与 ISO，回车复制。":
     "輸入時間戳或日期時間（如 2026-12-31 10:00），右側列出本地時間、UTC 與 ISO，Enter 複製。",
+  "编码与哈希": "編碼與雜湊",
+  "用 b64、b64d、url、urld、md5、sha256、jwt 加空格开头，原文转换与摘要直接出在搜索框右侧。":
+    "用 b64、b64d、url、urld、md5、sha256、jwt 加空格開頭，原文轉換與摘要直接出在搜尋框右側。",
   "计算校验和": "計算校驗和",
   "计算校验和失败": "計算校驗和失敗",
   "记住上次查询": "記住上次查詢",

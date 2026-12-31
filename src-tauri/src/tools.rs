@@ -8,7 +8,10 @@
 //! Kept separate from `calc.rs` on purpose: `calc::evaluate` runs later and a
 //! bare date such as `2026-12-31` would otherwise be read as a subtraction.
 
+use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD};
+use base64::Engine;
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use md5::Digest as _;
 
 use crate::i18n::tr;
 
@@ -45,28 +48,63 @@ fn with_v(lang: &str, key: &str, v: &str) -> String {
     tr(lang, key).replace("{v}", v)
 }
 
-/// Evaluate the typed text against every enabled inline tool.
+/// Evaluate the typed text against every inline tool (timestamp + codec).
+/// Test-only convenience: the search path always goes through `evaluate_with`
+/// so each family's switch matters.
+#[cfg(test)]
 pub fn evaluate(raw: &str, lang: &str) -> Option<ToolResult> {
-    timestamp(raw, lang)
+    evaluate_with(raw, lang, true, true)
 }
 
-/// Split an optional leading keyword (`ts`, `时间戳`, `timestamp`).
-fn split_prefix(raw: &str) -> (bool, &str) {
-    let t = raw.trim();
-    for p in ["timestamp", "时间戳", "ts"] {
+/// Same, honouring the two settings switches. Each family is its own flag so
+/// turning one off leaves the other working.
+pub fn evaluate_with(
+    raw: &str,
+    lang: &str,
+    timestamp_enabled: bool,
+    codec_enabled: bool,
+) -> Option<ToolResult> {
+    if timestamp_enabled {
+        if let Some(r) = timestamp(raw, lang) {
+            return Some(r);
+        }
+    }
+    if codec_enabled {
+        return codec(raw, lang);
+    }
+    None
+}
+
+/// Return the argument after a leading keyword, when the keyword is followed by
+/// whitespace and a non-empty value. `get(..len)` keeps a multi-byte character
+/// from landing mid-slice on a shorter-than-expected input.
+fn keyword_arg<'a>(t: &'a str, keywords: &[&str]) -> Option<&'a str> {
+    for p in keywords {
         if t.len() > p.len() {
-            let (head, tail) = t.split_at(p.len());
+            let Some(head) = t.get(..p.len()) else {
+                continue;
+            };
             if head.eq_ignore_ascii_case(p) {
+                let tail = &t[p.len()..];
                 if let Some(rest) = tail.strip_prefix(char::is_whitespace) {
                     let rest = rest.trim();
                     if !rest.is_empty() {
-                        return (true, rest);
+                        return Some(rest);
                     }
                 }
             }
         }
     }
-    (false, t)
+    None
+}
+
+/// Split an optional leading keyword (`ts`, `时间戳`, `timestamp`).
+fn split_prefix(raw: &str) -> (bool, &str) {
+    let t = raw.trim();
+    match keyword_arg(t, &["timestamp", "时间戳", "ts"]) {
+        Some(rest) => (true, rest),
+        None => (false, t),
+    }
 }
 
 fn fmt_utc(dt: &DateTime<Utc>, millis: u32) -> String {
@@ -180,6 +218,262 @@ fn timestamp(raw: &str, lang: &str) -> Option<ToolResult> {
         glyph: "clock",
         display: secs.to_string(),
         detail: with_v(lang, "tool.timestamp.from_datetime", body),
+        fields,
+    })
+}
+
+// ---------------- encoding & hashing (AX4) ----------------
+
+fn codec(raw: &str, lang: &str) -> Option<ToolResult> {
+    base64_tool(raw, lang)
+        .or_else(|| url_tool(raw, lang))
+        .or_else(|| hash_tool(raw, lang))
+        .or_else(|| jwt_tool(raw, lang))
+}
+
+fn push_uppercase_hex(out: &mut String, b: u8) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    out.push(HEX[(b >> 4) as usize] as char);
+    out.push(HEX[(b & 0x0f) as usize] as char);
+}
+
+fn base64_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let t = raw.trim();
+    if let Some(body) = keyword_arg(t, &["base64d", "b64d", "unbase64"]) {
+        return base64_decode(body, lang);
+    }
+    let body = keyword_arg(t, &["base64", "b64"])?;
+    base64_encode(body, lang)
+}
+
+fn base64_encode(body: &str, lang: &str) -> Option<ToolResult> {
+    if body.is_empty() || body.len() > 4096 {
+        return None;
+    }
+    let bytes = body.as_bytes();
+    let standard = STANDARD.encode(bytes);
+    let url = URL_SAFE_NO_PAD.encode(bytes);
+    let fields = vec![
+        field(lang, "tool.codec.base64url", &url),
+        field(lang, "tool.codec.bytes", &bytes.len().to_string()),
+    ];
+    Some(ToolResult {
+        tool: "base64",
+        badge_key: "badge.tool.base64",
+        glyph: "code",
+        display: standard,
+        detail: tr(lang, "tool.codec.base64_encode").to_string(),
+        fields,
+    })
+}
+
+fn base64_decode(body: &str, lang: &str) -> Option<ToolResult> {
+    let cleaned: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    if cleaned.is_empty() || cleaned.len() > 8192 {
+        return None;
+    }
+    // Accept the URL-safe alphabet as well as the standard one, with or without
+    // the trailing padding — the three shapes people paste from tokens and URLs.
+    let trimmed = cleaned.trim_end_matches('=');
+    let bytes = if cleaned.contains('-') || cleaned.contains('_') {
+        URL_SAFE_NO_PAD.decode(trimmed).ok()?
+    } else {
+        STANDARD_NO_PAD.decode(trimmed).ok()?
+    };
+    let text = String::from_utf8(bytes).ok()?;
+    let fields = vec![field(lang, "tool.codec.bytes", &text.len().to_string())];
+    Some(ToolResult {
+        tool: "base64-decode",
+        badge_key: "badge.tool.base64",
+        glyph: "code",
+        display: text,
+        detail: tr(lang, "tool.codec.base64_decode").to_string(),
+        fields,
+    })
+}
+
+fn percent_encode(s: &str, space_as_plus: bool) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for &b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' if space_as_plus => out.push('+'),
+            other => {
+                out.push('%');
+                push_uppercase_hex(&mut out, other);
+            }
+        }
+    }
+    out
+}
+
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(s: &str) -> Option<Vec<u8>> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' => {
+                if i + 2 >= bytes.len() {
+                    return None;
+                }
+                let hi = hex_digit(bytes[i + 1])?;
+                let lo = hex_digit(bytes[i + 2])?;
+                out.push(hi * 16 + lo);
+                i += 3;
+            }
+            other => {
+                out.push(other);
+                i += 1;
+            }
+        }
+    }
+    Some(out)
+}
+
+fn url_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let t = raw.trim();
+    if let Some(body) = keyword_arg(t, &["urldecode", "urldec", "urld"]) {
+        if body.len() > 8192 {
+            return None;
+        }
+        let bytes = percent_decode(body)?;
+        let text = String::from_utf8(bytes).ok()?;
+        let fields = vec![field(lang, "tool.codec.bytes", &text.len().to_string())];
+        return Some(ToolResult {
+            tool: "url-decode",
+            badge_key: "badge.tool.url",
+            glyph: "globe",
+            display: text,
+            detail: tr(lang, "tool.codec.url_decode").to_string(),
+            fields,
+        });
+    }
+    let body = keyword_arg(t, &["urlencode", "urlenc", "url"])?;
+    if body.len() > 4096 {
+        return None;
+    }
+    let encoded = percent_encode(body, false);
+    let fields = vec![
+        field(lang, "tool.codec.url_form", &percent_encode(body, true)),
+        field(lang, "tool.codec.bytes", &body.len().to_string()),
+    ];
+    Some(ToolResult {
+        tool: "url-encode",
+        badge_key: "badge.tool.url",
+        glyph: "globe",
+        display: encoded,
+        detail: tr(lang, "tool.codec.url_encode").to_string(),
+        fields,
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+fn hash_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let t = raw.trim();
+    let (keyword, body) = [
+        "sha-256", "sha256", "sha-1", "sha1", "md5", "hash",
+    ]
+    .into_iter()
+    .find_map(|k| keyword_arg(t, &[k]).map(|body| (k, body)))?;
+    if body.len() > 4096 {
+        return None;
+    }
+    let md5 = hex(&md5::Md5::digest(body.as_bytes()));
+    let sha1 = hex(&sha1::Sha1::digest(body.as_bytes()));
+    let sha256 = hex(&sha2::Sha256::digest(body.as_bytes()));
+    let (display, algorithm) = match keyword {
+        "md5" => (&md5, "MD5"),
+        "sha1" | "sha-1" => (&sha1, "SHA-1"),
+        _ => (&sha256, "SHA-256"),
+    };
+    let fields = vec![
+        field(lang, "tool.codec.md5", &md5),
+        field(lang, "tool.codec.sha1", &sha1),
+        field(lang, "tool.codec.sha256", &sha256),
+        field(lang, "tool.codec.bytes", &body.len().to_string()),
+    ];
+    Some(ToolResult {
+        tool: "hash",
+        badge_key: "badge.tool.hash",
+        glyph: "hash",
+        display: display.clone(),
+        detail: with_v(lang, "tool.codec.hash_detail", algorithm),
+        fields,
+    })
+}
+
+fn b64url_part(part: &str) -> Option<Vec<u8>> {
+    let trimmed = part.trim_end_matches('=');
+    if trimmed.is_empty() {
+        return None;
+    }
+    URL_SAFE_NO_PAD.decode(trimmed).ok()
+}
+
+fn jwt_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let body = keyword_arg(raw.trim(), &["jwt"])?;
+    if body.is_empty() || body.len() > 16384 {
+        return None;
+    }
+    let parts: Vec<&str> = body.split('.').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let header: serde_json::Value = serde_json::from_slice(&b64url_part(parts[0])?).ok()?;
+    let payload: serde_json::Value = serde_json::from_slice(&b64url_part(parts[1])?).ok()?;
+    if !header.is_object() || !payload.is_object() {
+        return None;
+    }
+    let header_pretty = serde_json::to_string_pretty(&header).ok()?;
+    let payload_pretty = serde_json::to_string_pretty(&payload).ok()?;
+    let display = serde_json::to_string(&payload).ok()?;
+
+    let mut fields = vec![
+        field(lang, "tool.jwt.header", &header_pretty),
+        field(lang, "tool.jwt.payload", &payload_pretty),
+    ];
+    if let Some(alg) = header.get("alg").and_then(|v| v.as_str()) {
+        fields.push(field(lang, "tool.jwt.alg", alg));
+    }
+    if let Some(exp) = payload.get("exp").and_then(|v| v.as_i64()) {
+        if let Some(dt) = DateTime::<Utc>::from_timestamp(exp, 0) {
+            let local = dt.with_timezone(&Local);
+            fields.push(field(
+                lang,
+                "tool.jwt.expiry",
+                &local.format("%Y-%m-%d %H:%M:%S").to_string(),
+            ));
+        }
+    }
+    Some(ToolResult {
+        tool: "jwt",
+        badge_key: "badge.tool.jwt",
+        glyph: "lock",
+        display,
+        detail: tr(lang, "tool.jwt.detail").to_string(),
         fields,
     })
 }
@@ -326,5 +620,125 @@ mod tests {
         assert_ne!(zh.fields[2].k, en.fields[2].k);
         assert_ne!(zh.detail, en.detail);
         assert_eq!(tr("en", en.badge_key), "Timestamp");
+    }
+
+    #[test]
+    fn base64_round_trips_text_and_lists_the_url_variant() {
+        let enc = evaluate("b64 hello", "zh").expect("encode");
+        assert_eq!(enc.tool, "base64");
+        assert_eq!(enc.display, "aGVsbG8=");
+        assert_eq!(find(&enc, "tool.codec.base64url"), "aGVsbG8");
+        assert_eq!(find(&enc, "tool.codec.bytes"), "5");
+
+        let utf8 = evaluate("base64 你好", "zh").unwrap();
+        assert_eq!(utf8.display, "5L2g5aW9");
+
+        // Decoding accepts padding, no padding, folded whitespace and the
+        // URL-safe alphabet, and returns the text as the primary value.
+        let dec = evaluate("b64d aGVsbG8=", "zh").expect("decode");
+        assert_eq!(dec.tool, "base64-decode");
+        assert_eq!(dec.display, "hello");
+        assert_eq!(find(&dec, "tool.codec.bytes"), "5");
+        assert_eq!(evaluate("b64d 5L2g5aW9", "zh").unwrap().display, "你好");
+        assert_eq!(evaluate("base64d aGVs bG8=", "zh").unwrap().display, "hello");
+        // -_8 decodes to [0xff, 0xef] which is not UTF-8 text, so it is not a row.
+        assert!(evaluate("b64d _-8", "zh").is_none());
+        assert!(evaluate("b64d !!!", "zh").is_none());
+    }
+
+    #[test]
+    fn url_encode_and_decode_cover_space_plus_and_percent() {
+        let enc = evaluate("url a b&c", "zh").expect("encode");
+        assert_eq!(enc.tool, "url-encode");
+        assert_eq!(enc.display, "a%20b%26c");
+        assert_eq!(find(&enc, "tool.codec.url_form"), "a+b%26c");
+        assert_eq!(find(&enc, "tool.codec.bytes"), "5");
+        assert_eq!(evaluate("urlenc 中", "zh").unwrap().display, "%E4%B8%AD");
+
+        assert_eq!(evaluate("urld a%20b%26c", "zh").unwrap().display, "a b&c");
+        assert_eq!(evaluate("urld a+b", "zh").unwrap().display, "a b");
+        assert_eq!(evaluate("urld %E4%BD%A0", "zh").unwrap().display, "你");
+        assert!(evaluate("urld %ZZ", "zh").is_none());
+        assert!(evaluate("urld %4", "zh").is_none());
+    }
+
+    #[test]
+    fn hash_tools_return_known_digests_and_pick_the_requested_algorithm() {
+        let sha = evaluate("hash hello", "zh").expect("hash");
+        assert_eq!(sha.tool, "hash");
+        assert_eq!(sha.display, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+        assert_eq!(find(&sha, "tool.codec.md5"), "5d41402abc4b2a76b9719d911017c592");
+        assert_eq!(find(&sha, "tool.codec.sha1"), "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d");
+        assert_eq!(find(&sha, "tool.codec.sha256"), sha.display);
+        assert_eq!(find(&sha, "tool.codec.bytes"), "5");
+        assert_eq!(sha.detail, "文本 → SHA-256 摘要");
+
+        assert_eq!(
+            evaluate("md5 hello", "zh").unwrap().display,
+            "5d41402abc4b2a76b9719d911017c592"
+        );
+        assert_eq!(evaluate("md5 hello", "zh").unwrap().detail, "文本 → MD5 摘要");
+        assert_eq!(
+            evaluate("sha-1 hello", "zh").unwrap().display,
+            "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+        );
+        assert_eq!(
+            evaluate("sha256 hello", "zh").unwrap().display,
+            sha.display
+        );
+        assert!(evaluate("hash 你好", "zh").unwrap().display != sha.display);
+        assert_eq!(find(&evaluate("hash 你好", "zh").unwrap(), "tool.codec.bytes"), "6");
+    }
+
+    #[test]
+    fn jwt_decodes_header_payload_and_expiry() {
+        let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        let r = evaluate(&format!("jwt {token}"), "zh").expect("jwt");
+        assert_eq!(r.tool, "jwt");
+        assert!(r.display.contains("John Doe"));
+        assert!(!r.display.contains('\n'));
+        assert!(find(&r, "tool.jwt.header").contains("\"alg\": \"HS256\""));
+        assert!(find(&r, "tool.jwt.payload").contains("\n"));
+        assert_eq!(find(&r, "tool.jwt.alg"), "HS256");
+        assert!(!r.fields.iter().any(|f| f.k == tr("zh", "tool.jwt.expiry")));
+
+        let head = URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256"}"#);
+        let body = URL_SAFE_NO_PAD.encode(r#"{"exp":1735632000}"#);
+        let exp = evaluate(&format!("jwt {head}.{body}.sig"), "zh").unwrap();
+        let expect = DateTime::<Utc>::from_timestamp(1735632000, 0)
+            .unwrap()
+            .with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        assert_eq!(find(&exp, "tool.jwt.expiry"), expect);
+
+        assert!(evaluate("jwt not-a-token", "zh").is_none());
+        assert!(evaluate("jwt a.b.c", "zh").is_none());
+        assert!(evaluate("jwt a.b", "zh").is_none());
+    }
+
+    #[test]
+    fn each_tool_family_obeys_its_own_switch() {
+        assert!(evaluate_with("b64 hello", "zh", true, false).is_none());
+        assert!(evaluate_with("1735632000", "zh", false, true).is_none());
+        assert_eq!(evaluate_with("b64 hello", "zh", false, true).unwrap().display, "aGVsbG8=");
+        assert_eq!(
+            evaluate_with("1735632000", "zh", true, false).unwrap().tool,
+            "timestamp"
+        );
+    }
+
+    #[test]
+    fn keyword_prefixes_need_whitespace_and_never_panic_on_cjk() {
+        for s in [
+            "b64", "md5", "jwt", "url", "base64", "b64x hello", "md5x hello", "urldx hello",
+            "hash: hello", "jwt: a.b.c",
+        ] {
+            assert!(evaluate(s, "zh").is_none(), "{s} must not trigger a codec tool");
+        }
+        // A multi-byte string long enough to pass the keyword length must not
+        // be sliced mid-character while checking the prefix.
+        assert!(evaluate("a你好世界你好世界", "zh").is_none());
+        assert!(evaluate("你好世界你好世界你好世界", "zh").is_none());
     }
 }

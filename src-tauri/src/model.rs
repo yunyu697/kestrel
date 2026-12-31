@@ -395,6 +395,10 @@ pub struct Settings {
     /// Inline timestamp converter (see `tools.rs`). Its own switch because a
     /// bare 10- or 13-digit number is also a plausible file-search query.
     pub timestamp_enabled: bool,
+    /// Encoding and hashing tools (Base64 / URL / MD5 / SHA / JWT, see
+    /// `tools.rs`). Every one of them needs an explicit keyword, so this switch
+    /// only exists to turn the family off wholesale.
+    pub codec_enabled: bool,
     pub quick_notes: String,
 
     // ---- collections ----
@@ -483,6 +487,7 @@ impl Default for Settings {
             clipboard_images: false,
             calculator_enabled: true,
             timestamp_enabled: true,
+            codec_enabled: true,
             quick_notes: String::new(),
 
             favorites: default_favorites(crate::i18n::detect_system()),

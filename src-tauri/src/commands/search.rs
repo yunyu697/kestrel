@@ -232,25 +232,31 @@ fn rank_hits(
 ) {
     let tier = |h: &SearchHit| -> u8 {
         // A typed command line outranks every suggestion below it: the user
-        // has already said what to do, so nothing to guess.
+        // has already said what to do, so nothing to guess. A tool result is
+        // the same kind of answer — the whole input was consumed to compute it
+        // — so it sits right below the command line and above app suggestions;
+        // otherwise a short prefixed value like `ts 0` is buried under fuzzy
+        // app matches (AV1).
         if h.kind == "run" {
             0
-        } else if h.kind == "app" {
+        } else if h.kind == "tool" {
             1
+        } else if h.kind == "app" {
+            2
         } else if h
             .path
             .as_deref()
             .is_some_and(|p| fav_paths.contains(&p.to_lowercase()))
         {
-            2
+            3
         } else if h
             .path
             .as_deref()
             .is_some_and(|p| usage.get(p).copied().unwrap_or(0) > 0)
         {
-            3
-        } else {
             4
+        } else {
+            5
         }
     };
     hits.sort_by_key(tier);
@@ -548,12 +554,17 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         hits.push(w);
     }
 
-    // 2. Inline tools (timestamp). Before the calculator: `2026-12-31` is a
-    //    date there and a subtraction here.
-    if settings.timestamp_enabled {
-        if let Some(result) = crate::tools::evaluate(raw, &settings.language) {
-            hits.push(tool_hit(result, &settings.language));
-        }
+    // 2. Inline tools (timestamp, encoding & hashing). Before the calculator:
+    //    `2026-12-31` is a date there and a subtraction here.
+    let tool_result = crate::tools::evaluate_with(
+        raw,
+        &settings.language,
+        settings.timestamp_enabled,
+        settings.codec_enabled,
+    );
+    let has_tool = tool_result.is_some();
+    if let Some(result) = tool_result {
+        hits.push(tool_hit(result, &settings.language));
     }
 
     // 3. Calculator.
@@ -599,7 +610,11 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
                     .iter()
                     .any(|a| a.target.eq_ignore_ascii_case(exe))
             });
-        if !covered {
+        // An unresolved run suggestion ("Windows cannot find…") is noise when
+        // an inline tool already answered the same line — e.g. `urld a%20b`
+        // looks command-shaped because of the `%` yet is a decode request.
+        let noise = run_row_is_noise(has_tool, plan);
+        if !covered && !noise {
             hits.push(run_hit(plan.clone(), &settings.language));
         }
     }
@@ -784,6 +799,12 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         shape: scan_shape,
         aborted: false,
     }
+}
+
+/// An inline tool hit hides an unresolved run suggestion on the same line.
+/// A resolved program is never hidden.
+fn run_row_is_noise(has_tool: bool, plan: &crate::run::Plan) -> bool {
+    has_tool && plan.missing.is_some()
 }
 
 #[tauri::command]
@@ -1063,6 +1084,42 @@ mod tests {
         by_score(&mut hits);
         rank_hits(&mut hits, &HashSet::new(), &HashMap::new());
         assert_eq!(ids(&hits), vec!["run", "app"]);
+    }
+
+    #[test]
+    fn a_tool_result_outranks_an_application() {
+        // AV1: `ts 0` used to sit below fuzzy-matched apps because tools were
+        // in the last tier; a computed answer must stay at the top.
+        let mut hits = vec![
+            hit("app", "app", Some(r"C:/apps/notepad.lnk"), 9000.0),
+            hit("tool:timestamp", "tool", None, 6000.0),
+        ];
+        by_score(&mut hits);
+        rank_hits(&mut hits, &HashSet::new(), &HashMap::new());
+        assert_eq!(ids(&hits), vec!["tool:timestamp", "app"]);
+
+        // A typed command still wins over a tool: it is the more explicit intent.
+        let mut with_run = vec![
+            hit("tool:timestamp", "tool", None, 6000.0),
+            hit("run:x", "run", Some(r"C:/Windows/x.exe"), 100.0),
+        ];
+        by_score(&mut with_run);
+        rank_hits(&mut with_run, &HashSet::new(), &HashMap::new());
+        assert_eq!(ids(&with_run), vec!["run:x", "tool:timestamp"]);
+    }
+
+    #[test]
+    fn an_inline_tool_hides_an_unresolved_run_suggestion() {
+        // `urld` with percent-encoded input is command-shaped, so Run offers
+        // "Windows cannot find urld" — noise once the decoder has answered.
+        let missing = crate::run::plan("urld a%20b").expect("command-shaped");
+        assert!(missing.missing.is_some());
+        assert!(run_row_is_noise(true, &missing));
+        assert!(!run_row_is_noise(false, &missing));
+
+        let resolved = crate::run::plan("cmd /k echo hi").expect("cmd");
+        assert!(resolved.missing.is_none());
+        assert!(!run_row_is_noise(true, &resolved));
     }
 
     #[test]

@@ -55,6 +55,7 @@
   "clipboardImages": false,
   "calculatorEnabled": true,
   "timestampEnabled": true,
+  "codecEnabled": true,
   "quickNotes": "",
   "favorites": [],
   "webEngines": [],

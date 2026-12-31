@@ -156,6 +156,7 @@ export interface Settings {
   clipboardImages: boolean;
   calculatorEnabled: boolean;
   timestampEnabled: boolean;
+  codecEnabled: boolean;
   quickNotes: string;
 
   favorites: Favorite[];

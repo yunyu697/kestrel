@@ -3548,6 +3548,12 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           >
             <Toggle on={s.timestampEnabled} onChange={(v) => update("timestampEnabled", v)} />
           </Row>
+          <Row
+            label={t("编码与哈希")}
+            desc={t("用 b64、b64d、url、urld、md5、sha256、jwt 加空格开头，原文转换与摘要直接出在搜索框右侧。")}
+          >
+            <Toggle on={s.codecEnabled} onChange={(v) => update("codecEnabled", v)} />
+          </Row>
           {/* This sentence used to be a bare `.hint` between two cards: it
               started 17px left of the card edge and sat on the next card's top
               border. It is a statement about the feature list, so it belongs in

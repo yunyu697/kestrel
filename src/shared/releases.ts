@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.53.0",
+    date: "2026-12-31",
+    title: {
+      zh: "搜索框里能编解码、算摘要、解 JWT",
+      en: "Encode, hash and decode JWTs right in the search box",
+      ja: "検索ボックスでエンコード・ハッシュ・JWT 解読",
+      es: "Codifica, calcula resúmenes y decodifica JWT en el buscador",
+      "zh-TW": "搜尋框裡能編碼解碼、算摘要、解 JWT",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "b64 与 url 负责编码，b64d 与 urld 把内容还原",
+          en: "b64 and url encode text; b64d and urld decode it back",
+          ja: "b64 と url でエンコードし、b64d と urld で元に戻す",
+          es: "b64 y url codifican el texto; b64d y urld lo decodifican",
+          "zh-TW": "b64 與 url 負責編碼，b64d 與 urld 把內容還原",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "md5、sha1、sha256 算摘要，右侧同时列出三种结果",
+          en: "md5, sha1 and sha256 return digests, all three listed on the right",
+          ja: "md5・sha1・sha256 でダイジェストを計算し、右側に 3 種類を並べて表示",
+          es: "md5, sha1 y sha256 calculan el resumen y muestran los tres a la derecha",
+          "zh-TW": "md5、sha1、sha256 算摘要，右側同時列出三種結果",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "jwt 加空格粘贴令牌，离线解出 Header、Payload 与过期时间",
+          en: "Paste a token after jwt to decode its header, payload and expiry offline",
+          ja: "jwt の後にトークンを貼ると、ヘッダー・ペイロード・有効期限をオフラインで解読",
+          es: "Pega un token tras jwt para decodificar cabecera, carga útil y caducidad sin conexión",
+          "zh-TW": "jwt 加空格貼上權杖，離線解出 Header、Payload 與到期時間",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "工具结果排在应用建议前，实用工具里可整类关闭",
+          en: "Tool results sit above app suggestions and can be switched off as a group",
+          ja: "ツールの結果はアプリ候補より上に表示され、ユーティリティで一括オフにできる",
+          es: "Los resultados de herramientas van por encima de las apps y se pueden apagar en bloque",
+          "zh-TW": "工具結果排在應用建議前，實用工具裡可整類關閉",
+        },
+      },
+    ],
+  },
+  {
     version: "1.52.0",
     date: "2026-12-31",
     title: {
