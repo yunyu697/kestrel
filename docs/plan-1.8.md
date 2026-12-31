@@ -969,7 +969,8 @@ B 落地后，后续每版固定开销预估从 55–70 min 降到 35–45 min�
 4. **判据（同一探针，官方产物）**：设置窗 (330,156)/(220,234)/(330,60) 三点、启动器 (300,220)/(330,167) 两点，全部「no new top-level window」；点击时刻设置窗已可见且 `Chrome_WidgetWin_1` 标题是「Kestrel 设置」（排除点到 about:blank 的假绿）。探针手法记 WT-788。
 5. **取舍**：输入框右键不再弹剪切/复制/粘贴菜单（键盘快捷键仍在）。WebView2 的 flag 本就覆盖整个 webview，应用自己的 React 菜单不受影响，无新增例外。
 
-发版链（2026-12-31，待补）：
+发版链（2026-12-31）：提交 `a292beb` 推上 `main`（未推送 0），轻量 tag `v1.51.0` 单独推；Release `v1.51.0` 带 nsis（3,063,846 B）与 msi（4,661,248 B）两个资产，`gh release view` 读到 `uploaded` 且体积与本地一致。门禁 19 项全绿：90.2 s（`rust-test` 49.1 s，277 通过 / 32 忽略；`rust-clippy` 13.6 s）。官方产物 `kestrel.exe` 10,930,688 B / `00A5E9E1…7A8E`。便携包 `Kestrel-1.51.0-portable-win-x64.zip` 3,940,685 B（build 1029），内层 `kestrel.exe` 10,930,688 B / `00A5E9E1…7A8E` 与官方产物逐字节相同，zip sha256 `CFFF67DB…87F5`；上传后 GET 核验 200 / `application/zip` / 3,940,685 B 且落盘 sha256 与本地一致。出包照旧借 `make-portable.py` 写死的 `src-tauri\target\release`（AP1），拷完即删（`cmd /c rd /s /q`，删后 `Test-Path` 为 False）。台账已入库（`未推送提交数：0`，verify OK）：DT-2846（WebView2 关默认右键菜单回读 false 仍弹）、WT-788（锁屏 PostMessage 探针）；DT 这一条跨机撞号，`DT-2845` 顺延为 `DT-2846` 并补了 CHANGELOG 一行。本批没有整屏图：桌面锁屏，判据由右键探针承担。
+
 
 ## 挂载面复核 · 属性页里的文件选择器与宽度下限（2026-12-29，不发版）
 
