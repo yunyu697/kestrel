@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.51.0",
+    date: "2026-12-31",
+    title: {
+      zh: "设置窗口不再弹出浏览器右键菜单",
+      en: "No more browser context menu in the settings window",
+      ja: "設定ウィンドウにブラウザの右クリックメニューが出なくなった",
+      es: "La ventana de ajustes ya no muestra el menú contextual del navegador",
+      "zh-TW": "設定視窗不再彈出瀏覽器右鍵選單",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "设置窗口里点右键会弹出浏览器的刷新、打印菜单",
+          en: "Right-clicking in the settings window popped up the browser's reload and print menu",
+          ja: "設定ウィンドウで右クリックすると、ブラウザの更新・印刷メニューが出ていた",
+          es: "Al hacer clic derecho en la ventana de ajustes salía el menú del navegador (recargar, imprimir)",
+          "zh-TW": "設定視窗裡按右鍵會彈出瀏覽器的重新整理、列印選單",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "启动器里网格以外的空白处点右键也会弹出这个菜单",
+          en: "Blank spots in the launcher, outside the grids, brought up the same menu",
+          ja: "ランチャーのグリッド以外の余白でも同じメニューが出ていた",
+          es: "Los huecos vacíos del lanzador también mostraban ese mismo menú",
+          "zh-TW": "啟動器裡網格以外的空白處按右鍵也會彈出這個選單",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "现已关掉自带的这层菜单，应用自己的右键菜单不受影响",
+          en: "The built-in menu is now off; the app's own right-click menus are unchanged",
+          ja: "組み込みのこのメニューを無効にした。アプリ独自の右クリックメニューはそのまま",
+          es: "Ese menú integrado ya está desactivado; los menús propios de la aplicación siguen igual",
+          "zh-TW": "現已關掉內建的這層選單，應用程式自己的右鍵選單不受影響",
+        },
+      },
+    ],
+  },
+  {
     version: "1.50.0",
     date: "2026-12-31",
     title: {
