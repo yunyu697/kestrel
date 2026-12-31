@@ -153,6 +153,34 @@ fn web_hit(engines: &[crate::model::WebEngine], raw: &str, lang: &str) -> Option
     })
 }
 
+/// One row for an inline tool result.
+///
+/// `meta.copy` is what Enter puts on the clipboard; `meta.fields` is the list
+/// the preview panel shows under the primary value.
+fn tool_hit(result: crate::tools::ToolResult, lang: &str) -> SearchHit {
+    let fields: Vec<serde_json::Value> = result
+        .fields
+        .iter()
+        .map(|f| json!({ "k": f.k, "v": f.v }))
+        .collect();
+    SearchHit {
+        id: format!("tool:{}", result.tool),
+        kind: "tool".into(),
+        title: result.display.clone(),
+        subtitle: result.detail,
+        path: None,
+        icon: None,
+        score: 6000.0,
+        badge: Some(crate::i18n::tr(lang, result.badge_key).into()),
+        meta: Some(json!({
+            "tool": result.tool,
+            "glyph": result.glyph,
+            "copy": result.display,
+            "fields": fields,
+        })),
+    }
+}
+
 /// One row for a typed command line.
 ///
 /// It sits above everything else: a line the user typed to run is not a
@@ -520,7 +548,15 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         hits.push(w);
     }
 
-    // 2. Calculator.
+    // 2. Inline tools (timestamp). Before the calculator: `2026-12-31` is a
+    //    date there and a subtraction here.
+    if settings.timestamp_enabled {
+        if let Some(result) = crate::tools::evaluate(raw, &settings.language) {
+            hits.push(tool_hit(result, &settings.language));
+        }
+    }
+
+    // 3. Calculator.
     if settings.calculator_enabled {
         if let Some(result) = calc::evaluate(raw) {
             hits.push(SearchHit {
@@ -537,7 +573,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         }
     }
 
-    // 3. A typed command line: the Run dialog's whole job. Resolved before the
+    // 4. A typed command line: the Run dialog's whole job. Resolved before the
     //    file search so the row exists even when nothing is indexed yet.
     let run_plan = if settings.run_enabled {
         crate::run::plan(raw)
@@ -568,7 +604,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         }
     }
 
-    // 4. Applications.
+    // 5. Applications.
     if settings.search_apps {
         let apps = st.apps.read();
         hits.extend(app_hits(
@@ -580,7 +616,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         ));
     }
 
-    // 5. Built-in commands and user-defined custom commands.
+    // 6. Built-in commands and user-defined custom commands.
     if settings.search_commands {
         hits.extend(command_hits(
             &lower,
@@ -599,7 +635,7 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         }
     }
 
-    // 6. Files and folders.
+    // 7. Files and folders.
     let parsed = search::parse(raw);
     if parsed.filters_files() {
         let usage = st.usage.read();
@@ -837,6 +873,20 @@ mod tests {
 
     fn by_score(hits: &mut [SearchHit]) {
         hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+    }
+
+    #[test]
+    fn an_epoch_query_produces_one_tool_row_in_the_interface_language() {
+        let r = crate::tools::evaluate("1735632000", "en").expect("epoch");
+        let h = tool_hit(r, "en");
+        assert_eq!(h.id, "tool:timestamp");
+        assert_eq!(h.kind, "tool");
+        assert_eq!(h.badge.as_deref(), Some("Timestamp"));
+        assert_eq!(h.score, 6000.0);
+        let meta = h.meta.expect("meta");
+        assert_eq!(meta["copy"], h.title);
+        assert_eq!(meta["tool"], "timestamp");
+        assert_eq!(meta["fields"].as_array().map(Vec::len), Some(4));
     }
 
     #[test]

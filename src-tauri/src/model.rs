@@ -392,6 +392,9 @@ pub struct Settings {
     pub clipboard_limit: u32,
     pub clipboard_images: bool,
     pub calculator_enabled: bool,
+    /// Inline timestamp converter (see `tools.rs`). Its own switch because a
+    /// bare 10- or 13-digit number is also a plausible file-search query.
+    pub timestamp_enabled: bool,
     pub quick_notes: String,
 
     // ---- collections ----
@@ -479,6 +482,7 @@ impl Default for Settings {
             clipboard_limit: 200,
             clipboard_images: false,
             calculator_enabled: true,
+            timestamp_enabled: true,
             quick_notes: String::new(),
 
             favorites: default_favorites(crate::i18n::detect_system()),

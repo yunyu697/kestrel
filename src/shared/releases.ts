@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.52.0",
+    date: "2026-12-31",
+    title: {
+      zh: "搜索框里能换算时间戳了",
+      en: "Timestamp conversion right in the search box",
+      ja: "検索ボックスでタイムスタンプを変換できるようになった",
+      es: "Conversión de marcas de tiempo en el buscador",
+      "zh-TW": "搜尋框裡能換算時間戳了",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "输入 10 位或 13 位时间戳，右侧列出本地时间、UTC 与 ISO",
+          en: "Type a 10- or 13-digit epoch to see local time, UTC and ISO on the right",
+          ja: "10 桁または 13 桁のタイムスタンプを入力すると、右側にローカル時刻・UTC・ISO を表示",
+          es: "Escribe una marca de tiempo de 10 o 13 dígitos para ver hora local, UTC e ISO a la derecha",
+          "zh-TW": "輸入 10 位或 13 位時間戳，右側列出本地時間、UTC 與 ISO",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "输入 2026-12-31 10:00 这样的日期时间，直接得到时间戳",
+          en: "Type a date-time like 2026-12-31 10:00 to get its Unix time",
+          ja: "2026-12-31 10:00 のような日時を入力すると、そのタイムスタンプを表示",
+          es: "Escribe una fecha como 2026-12-31 10:00 para obtener su marca de tiempo",
+          "zh-TW": "輸入 2026-12-31 10:00 這樣的日期時間，直接得到時間戳",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "回车复制主结果，右键菜单可分别复制各项；实用工具里可单独关闭",
+          en: "Enter copies the main value, the context menu copies each field, and it has its own switch",
+          ja: "Enter で主結果をコピー、右クリックメニューで各項目をコピー。ユーティリティで個別にオフにできる",
+          es: "Intro copia el valor principal, el menú contextual copia cada campo y tiene su propio interruptor",
+          "zh-TW": "Enter 複製主結果，右鍵選單可分別複製各項；實用工具裡可單獨關閉",
+        },
+      },
+    ],
+  },
+  {
     version: "1.51.0",
     date: "2026-12-31",
     title: {

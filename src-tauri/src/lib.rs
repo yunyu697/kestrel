@@ -22,6 +22,7 @@ mod search;
 mod state;
 #[cfg(test)]
 mod test_support;
+mod tools;
 mod ui;
 mod watchdog;
 mod win;

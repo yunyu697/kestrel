@@ -1253,6 +1253,14 @@
   font-family: var(--mono);
 }
 
+/* Inline tool result: same hero + field grid as command/web previews, with the
+   primary value set one step up in mono so a date or an epoch stands apart from
+   the secondary fields listed underneath. */
+.tool-preview .hero .name {
+  font-family: var(--mono);
+  font-size: var(--fs-title);
+}
+
 /* ---------------- footer ---------------- */
 
 .foot {

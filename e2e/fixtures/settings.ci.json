@@ -54,6 +54,7 @@
   "clipboardLimit": 200,
   "clipboardImages": false,
   "calculatorEnabled": true,
+  "timestampEnabled": true,
   "quickNotes": "",
   "favorites": [],
   "webEngines": [],

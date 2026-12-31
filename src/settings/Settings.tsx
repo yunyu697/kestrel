@@ -3542,6 +3542,12 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           <Row label={t("计算器")} desc={t("在搜索框直接输入算式，实时得出结果")}>
             <Toggle on={s.calculatorEnabled} onChange={(v) => update("calculatorEnabled", v)} />
           </Row>
+          <Row
+            label={t("时间戳转换")}
+            desc={t("输入时间戳或日期时间（如 2026-12-31 10:00），右侧列出本地时间、UTC 与 ISO，回车复制。")}
+          >
+            <Toggle on={s.timestampEnabled} onChange={(v) => update("timestampEnabled", v)} />
+          </Row>
           {/* This sentence used to be a bare `.hint` between two cards: it
               started 17px left of the card edge and sat on the next card's top
               border. It is a statement about the feature list, so it belongs in

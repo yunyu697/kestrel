@@ -108,6 +108,7 @@ const KIND_ICON: Record<string, string> = {
   app: "app",
   command: "gear",
   calc: "calc",
+  tool: "clock",
   web: "globe",
   favorite: "star",
   window: "window",
@@ -118,6 +119,7 @@ function glyphFor(hit: SearchHit): string {
   if (hit.kind === "command" && hit.meta) return (hit.meta.glyph as string) || "gear";
   if (hit.kind === "web") return "globe";
   if (hit.kind === "calc") return "calc";
+  if (hit.kind === "tool" && hit.meta) return (hit.meta.glyph as string) || KIND_ICON.tool;
   return KIND_ICON[hit.kind] || "file";
 }
 
@@ -191,7 +193,7 @@ function canRunAsAdmin(hit: SearchHit): boolean {
   return dot > 0 && ELEVATABLE.has(hit.path.slice(dot + 1).toLowerCase());
 }
 
-function buildActions(hit: SearchHit) {
+function buildActions(hit: SearchHit): { id: string; label: string; icon: string; danger?: boolean; key?: string }[] {
   // A typed command line is not a file on disk, even when it resolves to one:
   // revealing, renaming or deleting it would act on the program instead of on
   // what was typed. Its menu is entirely about running it.
@@ -201,6 +203,21 @@ function buildActions(hit: SearchHit) {
       { id: "runadmin", label: t("以管理员身份运行"), icon: "lock", key: "Ctrl ⇧ ↵" },
       { id: "runcopy", label: t("复制命令"), icon: "copy" },
       { id: "runterm", label: t("在终端中运行"), icon: "code" },
+    ];
+  }
+  // An inline tool result has no file behind it: its menu copies the values
+  // the preview lists instead of acting on a path that does not exist.
+  if (hit.kind === "tool" && hit.meta) {
+    const fields = Array.isArray(hit.meta.fields)
+      ? (hit.meta.fields as { k: string; v: string }[])
+      : [];
+    return [
+      { id: "toolcopy", label: t("复制结果"), icon: "copy", key: "↵" },
+      ...fields.map((f, i) => ({
+        id: `toolfield:${i}`,
+        label: `${t("复制")} ${f.k}`,
+        icon: "copy",
+      })),
     ];
   }
   const isFolder = hit.kind === "folder" || hit.kind === "favorite";
@@ -1507,6 +1524,13 @@ export default function Launcher() {
         if (settings?.closeAfterOpen) api.hideLauncher();
         return;
       }
+      if (hit.kind === "tool" && hit.meta) {
+        const v = String(hit.meta.copy ?? hit.title);
+        await api.clipboardPushText(v);
+        showToast(t("已复制结果到剪贴板"));
+        if (settings?.closeAfterOpen) api.hideLauncher();
+        return;
+      }
       if (hit.kind === "web" && hit.meta) {
         launch(() => api.openUrl(hit.meta!.url as string));
         return;
@@ -1900,6 +1924,27 @@ export default function Launcher() {
           await api.spawnProgram("cmd.exe", `/k ${raw}`);
           api.hideLauncher();
           return;
+      }
+      return;
+    }
+    if (hit.kind === "tool" && hit.meta) {
+      const fields = Array.isArray(hit.meta.fields)
+        ? (hit.meta.fields as { k: string; v: string }[])
+        : [];
+      setAction(null);
+      if (item.id === "toolcopy") {
+        await api.clipboardPushText(String(hit.meta.copy ?? hit.title));
+        showToast(t("已复制结果到剪贴板"));
+        if (settings?.closeAfterOpen) api.hideLauncher();
+        return;
+      }
+      const idx = item.id.startsWith("toolfield:")
+        ? Number(item.id.slice("toolfield:".length))
+        : NaN;
+      const f = Number.isInteger(idx) ? fields[idx] : undefined;
+      if (f) {
+        await api.clipboardPushText(f.v);
+        showToast(t("已复制到剪贴板"));
       }
       return;
     }
@@ -3157,6 +3202,35 @@ function PreviewPanel(props: {
     );
   }
 
+  if (hit.kind === "tool" && hit.meta) {
+    const fields = Array.isArray(hit.meta.fields)
+      ? (hit.meta.fields as { k: string; v: string }[])
+      : [];
+    return (
+      <aside className="preview tool-preview">
+        <div className="hero" key={`h-${hit.id}`}>
+          <div className="ico" data-glyph><Icon name={glyphFor(hit)} size={56} /></div>
+          <div className="name">{hit.title}</div>
+          <div className="type">{hit.badge}</div>
+        </div>
+        <div className="preview-stack" ref={stackRef}>
+          <div className="meta" key={`m-${hit.id}`}>
+            {fields.map((f) => (
+              <div className="item" key={f.k}>
+                <span className="k">{f.k}</span>
+                <span className="v mono">{f.v}</span>
+              </div>
+            ))}
+          </div>
+          <div className="quick">
+            <button className="btn" data-variant="primary" onClick={() => props.onRun(hit)}>
+              {t("复制结果")}
+            </button>
+          </div>
+        </div>
+      </aside>
+    );
+  }
   if (hit.kind === "calc" && hit.meta) {
     return (
       <aside className="preview calc-preview">

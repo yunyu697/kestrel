@@ -4,6 +4,7 @@ export type HitKind =
   | "app"
   | "command"
   | "calc"
+  | "tool"
   | "web"
   | "favorite"
   | "clipboard"
@@ -154,6 +155,7 @@ export interface Settings {
   clipboardLimit: number;
   clipboardImages: boolean;
   calculatorEnabled: boolean;
+  timestampEnabled: boolean;
   quickNotes: string;
 
   favorites: Favorite[];
