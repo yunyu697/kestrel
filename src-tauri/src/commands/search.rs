@@ -177,6 +177,7 @@ fn tool_hit(result: crate::tools::ToolResult, lang: &str) -> SearchHit {
             "glyph": result.glyph,
             "copy": result.display,
             "fields": fields,
+            "sensitive": result.sensitive,
         })),
     }
 }
@@ -554,13 +555,14 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         hits.push(w);
     }
 
-    // 2. Inline tools (timestamp, encoding & hashing). Before the calculator:
-    //    `2026-12-31` is a date there and a subtraction here.
+    // 2. Inline tools (timestamp, encoding & hashing, UUID & password). Before
+    //    the calculator: `2026-12-31` is a date there and a subtraction here.
     let tool_result = crate::tools::evaluate_with(
         raw,
         &settings.language,
         settings.timestamp_enabled,
         settings.codec_enabled,
+        settings.generator_enabled,
     );
     let has_tool = tool_result.is_some();
     if let Some(result) = tool_result {
@@ -908,6 +910,22 @@ mod tests {
         assert_eq!(meta["copy"], h.title);
         assert_eq!(meta["tool"], "timestamp");
         assert_eq!(meta["fields"].as_array().map(Vec::len), Some(4));
+        assert_eq!(meta["sensitive"], false);
+    }
+
+    #[test]
+    fn generator_rows_are_marked_sensitive_for_the_secret_copy_path() {
+        let pw = tool_hit(crate::tools::evaluate("pw 12", "zh").expect("pw"), "zh");
+        assert_eq!(pw.id, "tool:password");
+        assert_eq!(pw.badge.as_deref(), Some("密码"));
+        let meta = pw.meta.expect("meta");
+        assert_eq!(meta["sensitive"], true);
+        assert_eq!(meta["fields"].as_array().map(Vec::len), Some(2));
+
+        let uuid = tool_hit(crate::tools::evaluate("uuid", "en").expect("uuid"), "en");
+        assert_eq!(uuid.id, "tool:uuid");
+        assert_eq!(uuid.badge.as_deref(), Some("UUID"));
+        assert_eq!(uuid.meta.expect("meta")["sensitive"], true);
     }
 
     #[test]

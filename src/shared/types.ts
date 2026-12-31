@@ -157,6 +157,7 @@ export interface Settings {
   calculatorEnabled: boolean;
   timestampEnabled: boolean;
   codecEnabled: boolean;
+  generatorEnabled: boolean;
   quickNotes: string;
 
   favorites: Favorite[];

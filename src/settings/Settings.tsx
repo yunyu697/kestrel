@@ -3554,6 +3554,12 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           >
             <Toggle on={s.codecEnabled} onChange={(v) => update("codecEnabled", v)} />
           </Row>
+          <Row
+            label={t("UUID 与随机密码")}
+            desc={t("用 uuid 生成 UUID v4，用 pw 或 pw 加长度（4–128）生成随机密码；结果不写入剪贴板历史与日志。")}
+          >
+            <Toggle on={s.generatorEnabled} onChange={(v) => update("generatorEnabled", v)} />
+          </Row>
           {/* This sentence used to be a bare `.hint` between two cards: it
               started 17px left of the card edge and sat on the next card's top
               border. It is a statement about the feature list, so it belongs in

@@ -27,6 +27,59 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.54.0",
+    date: "2026-12-31",
+    title: {
+      zh: "搜索框直接生成 UUID 和随机密码",
+      en: "Generate UUIDs and random passwords in the search box",
+      ja: "検索ボックスで UUID とランダムパスワードを生成",
+      es: "Genera UUID y contraseñas aleatorias en el buscador",
+      "zh-TW": "搜尋框直接產生 UUID 和隨機密碼",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "输入 uuid 生成 UUID v4，默认小写",
+          en: "Type uuid for a UUID v4, lowercase by default",
+          ja: "uuid と入力すると UUID v4 を生成（既定は小文字）",
+          es: "Escribe uuid para generar un UUID v4, en minúsculas por defecto",
+          "zh-TW": "輸入 uuid 產生 UUID v4，預設小寫",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "输入 pw 生成 20 位密码，加 4–128 指定长度",
+          en: "Type pw for a 20-character password, or pw with 4–128 to set the length",
+          ja: "pw で 20 文字のパスワードを生成、pw に 4–128 を付けると長さを指定",
+          es: "Escribe pw para una contraseña de 20 caracteres, o pw con 4–128 para fijar la longitud",
+          "zh-TW": "輸入 pw 產生 20 位密碼，加 4–128 指定長度",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "密码含大小写、数字与符号，随机源为系统加密接口",
+          en: "Passwords mix upper, lower, digits and symbols from the system RNG",
+          ja: "パスワードは大文字・小文字・数字・記号を含み、システムの暗号乱数を使用",
+          es: "Las contraseñas mezclan mayúsculas, minúsculas, dígitos y símbolos del RNG del sistema",
+          "zh-TW": "密碼含大小寫、數字與符號，隨機源為系統加密介面",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "生成结果复制时不写入剪贴板历史，也不落日志",
+          en: "Copies from these tools skip clipboard history and logs",
+          ja: "生成結果のコピーはクリップボード履歴とログに残らない",
+          es: "Copiar estos resultados no entra en el historial del portapapeles ni en los registros",
+          "zh-TW": "產生結果複製時不寫入剪貼簿歷史，也不留日誌",
+        },
+      },
+    ],
+  },
+  {
     version: "1.53.0",
     date: "2026-12-31",
     title: {

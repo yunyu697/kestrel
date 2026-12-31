@@ -46,6 +46,13 @@ type Mode = "search" | "clipboard" | "windows" | "notes" | "apps";
  *  decides which way the body slides — no per-call-site sign to get wrong. */
 const MODE_ORDER: Mode[] = ["search", "apps", "windows", "clipboard", "notes"];
 
+/** Tool results flagged sensitive (UUID, passwords) go straight to the system
+ *  clipboard and bypass history, so they never land in clipboard.json. */
+async function copyToolValue(hit: SearchHit, value: string) {
+  if (hit.meta?.sensitive === true) await api.clipboardCopySensitive(value);
+  else await api.clipboardPushText(value);
+}
+
 /** Which way the next body arrives: "in" comes from the right, "back" from the
  *  left, "" is the first paint (nothing to be relative to, so no slide). */
 type ModeDir = "in" | "back" | "";
@@ -1526,7 +1533,7 @@ export default function Launcher() {
       }
       if (hit.kind === "tool" && hit.meta) {
         const v = String(hit.meta.copy ?? hit.title);
-        await api.clipboardPushText(v);
+        await copyToolValue(hit, v);
         showToast(t("已复制结果到剪贴板"));
         if (settings?.closeAfterOpen) api.hideLauncher();
         return;
@@ -1933,7 +1940,7 @@ export default function Launcher() {
         : [];
       setAction(null);
       if (item.id === "toolcopy") {
-        await api.clipboardPushText(String(hit.meta.copy ?? hit.title));
+        await copyToolValue(hit, String(hit.meta.copy ?? hit.title));
         showToast(t("已复制结果到剪贴板"));
         if (settings?.closeAfterOpen) api.hideLauncher();
         return;
@@ -1943,7 +1950,7 @@ export default function Launcher() {
         : NaN;
       const f = Number.isInteger(idx) ? fields[idx] : undefined;
       if (f) {
-        await api.clipboardPushText(f.v);
+        await copyToolValue(hit, f.v);
         showToast(t("已复制到剪贴板"));
       }
       return;

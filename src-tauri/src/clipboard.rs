@@ -4,11 +4,37 @@ use crate::model::ClipboardItem;
 use crate::state::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 pub static PAUSED: AtomicBool = AtomicBool::new(false);
+
+/// Text a tool just copied through the secret path. The watcher consumes this
+/// once and skips history. The mutex also serializes the watcher's read with
+/// `copy_sensitive`'s write, so the gap between `set_text` and arming can never
+/// let the secret reach `clipboard.json`.
+static SUPPRESS_ONCE: Mutex<Option<String>> = Mutex::new(None);
+
+fn take_suppressed(slot: &mut Option<String>, text: &str) -> bool {
+    matches!(slot.take(), Some(secret) if secret == text)
+}
+
+/// Copy text through the secret path: it reaches the system clipboard but is
+/// never recorded in clipboard history or logged. Used by the UUID and random
+/// password tools.
+pub fn copy_sensitive(text: &str) -> bool {
+    let Ok(mut clipboard) = arboard::Clipboard::new() else {
+        return false;
+    };
+    let mut slot = SUPPRESS_ONCE.lock().unwrap_or_else(|e| e.into_inner());
+    *slot = None;
+    if clipboard.set_text(text.to_string()).is_err() {
+        return false;
+    }
+    *slot = Some(text.trim().to_string());
+    true
+}
 
 fn png_data_url(img: &arboard::ImageData) -> Option<String> {
     let w = img.width as u32;
@@ -56,13 +82,32 @@ pub fn start(state: Arc<AppState>, app: AppHandle) {
 
                 let mut changed = false;
 
-                if let Ok(text) = clipboard.get_text() {
-                    let t = text.trim().to_string();
-                    if !t.is_empty() && t != last_text && t.len() < 200_000 {
-                        last_text = t.clone();
-                        changed = true;
-                        push_text(&state, &app, t);
+                // Hold the suppression lock across get_text and the arm write in
+                // `copy_sensitive`, so a secret copy is either seen as the armed
+                // text (skipped) or not seen yet (armed before the next poll).
+                let pending_text = {
+                    let mut slot = SUPPRESS_ONCE.lock().unwrap_or_else(|e| e.into_inner());
+                    match clipboard.get_text() {
+                        Ok(text) => {
+                            let t = text.trim().to_string();
+                            if take_suppressed(&mut slot, &t) {
+                                if !t.is_empty() {
+                                    last_text = t;
+                                }
+                                None
+                            } else if !t.is_empty() && t != last_text && t.len() < 200_000 {
+                                Some(t)
+                            } else {
+                                None
+                            }
+                        }
+                        Err(_) => None,
                     }
+                };
+                if let Some(t) = pending_text {
+                    last_text = t.clone();
+                    changed = true;
+                    push_text(&state, &app, t);
                 }
 
                 if images {
@@ -189,4 +234,21 @@ pub fn restore(item: &ClipboardItem) -> bool {
             .is_ok();
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take_suppressed;
+
+    #[test]
+    fn a_secret_copy_is_suppressed_once_and_only_for_that_text() {
+        let mut slot = Some("s3cret".to_string());
+        assert!(take_suppressed(&mut slot, "s3cret"));
+        assert!(slot.is_none());
+        assert!(!take_suppressed(&mut slot, "s3cret"), "only one poll is skipped");
+
+        let mut slot = Some("s3cret".to_string());
+        assert!(!take_suppressed(&mut slot, "other"));
+        assert!(slot.is_none(), "a different clipboard text clears the stale arm");
+    }
 }

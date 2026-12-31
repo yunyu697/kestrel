@@ -226,6 +226,13 @@ pub fn clipboard_push_text(state: State<'_, Arc<AppState>>, app: AppHandle, text
     clip::record_text(state.inner(), &app, text);
 }
 
+/// Secret copy path: put text on the system clipboard only. Deliberately does
+/// not touch clipboard history and never logs the value.
+#[tauri::command]
+pub fn clipboard_copy_sensitive(text: String) {
+    let _ = clip::copy_sensitive(&text);
+}
+
 // ---------------- favorites ----------------
 
 #[tauri::command]

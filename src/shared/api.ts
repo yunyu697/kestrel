@@ -109,6 +109,7 @@ export const api = {
     call<void>("clipboard_pin", { id, pinned }),
   clipboardClear: () => call<void>("clipboard_clear"),
   clipboardPushText: (text: string) => call<void>("clipboard_push_text", { text }),
+  clipboardCopySensitive: (text: string) => call<void>("clipboard_copy_sensitive", { text }),
 
   favoritesAdd: (path: string, name?: string) =>
     call<Favorite[]>("favorites_add", { path, name }),

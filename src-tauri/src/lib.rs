@@ -569,6 +569,7 @@ pub fn run() {
             commands::settings::clipboard_pin,
             commands::settings::clipboard_clear,
             commands::settings::clipboard_push_text,
+            commands::settings::clipboard_copy_sensitive,
             commands::settings::favorites_add,
             commands::settings::favorites_remove,
             commands::settings::favorites_set_enabled,

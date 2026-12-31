@@ -12,6 +12,7 @@ use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PAD
 use base64::Engine;
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use md5::Digest as _;
+use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 
 use crate::i18n::tr;
 
@@ -35,6 +36,8 @@ pub struct ToolResult {
     pub detail: String,
     /// Secondary values, listed in the preview panel.
     pub fields: Vec<ToolField>,
+    /// The display and fields must bypass clipboard history and logs.
+    pub sensitive: bool,
 }
 
 fn field(lang: &str, key: &str, v: &str) -> ToolField {
@@ -48,21 +51,22 @@ fn with_v(lang: &str, key: &str, v: &str) -> String {
     tr(lang, key).replace("{v}", v)
 }
 
-/// Evaluate the typed text against every inline tool (timestamp + codec).
+/// Evaluate the typed text against every inline tool (timestamp + codec + generator).
 /// Test-only convenience: the search path always goes through `evaluate_with`
 /// so each family's switch matters.
 #[cfg(test)]
 pub fn evaluate(raw: &str, lang: &str) -> Option<ToolResult> {
-    evaluate_with(raw, lang, true, true)
+    evaluate_with(raw, lang, true, true, true)
 }
 
-/// Same, honouring the two settings switches. Each family is its own flag so
-/// turning one off leaves the other working.
+/// Same, honouring the three settings switches. Each family is its own flag so
+/// turning one off leaves the others working.
 pub fn evaluate_with(
     raw: &str,
     lang: &str,
     timestamp_enabled: bool,
     codec_enabled: bool,
+    generator_enabled: bool,
 ) -> Option<ToolResult> {
     if timestamp_enabled {
         if let Some(r) = timestamp(raw, lang) {
@@ -70,7 +74,12 @@ pub fn evaluate_with(
         }
     }
     if codec_enabled {
-        return codec(raw, lang);
+        if let Some(r) = codec(raw, lang) {
+            return Some(r);
+        }
+    }
+    if generator_enabled {
+        return generator(raw, lang);
     }
     None
 }
@@ -186,6 +195,7 @@ fn timestamp(raw: &str, lang: &str) -> Option<ToolResult> {
                 body,
             ),
             fields,
+            sensitive: false,
         });
     }
 
@@ -219,6 +229,7 @@ fn timestamp(raw: &str, lang: &str) -> Option<ToolResult> {
         display: secs.to_string(),
         detail: with_v(lang, "tool.timestamp.from_datetime", body),
         fields,
+        sensitive: false,
     })
 }
 
@@ -264,6 +275,7 @@ fn base64_encode(body: &str, lang: &str) -> Option<ToolResult> {
         display: standard,
         detail: tr(lang, "tool.codec.base64_encode").to_string(),
         fields,
+        sensitive: false,
     })
 }
 
@@ -289,6 +301,7 @@ fn base64_decode(body: &str, lang: &str) -> Option<ToolResult> {
         display: text,
         detail: tr(lang, "tool.codec.base64_decode").to_string(),
         fields,
+        sensitive: false,
     })
 }
 
@@ -362,6 +375,7 @@ fn url_tool(raw: &str, lang: &str) -> Option<ToolResult> {
             display: text,
             detail: tr(lang, "tool.codec.url_decode").to_string(),
             fields,
+            sensitive: false,
         });
     }
     let body = keyword_arg(t, &["urlencode", "urlenc", "url"])?;
@@ -380,6 +394,7 @@ fn url_tool(raw: &str, lang: &str) -> Option<ToolResult> {
         display: encoded,
         detail: tr(lang, "tool.codec.url_encode").to_string(),
         fields,
+        sensitive: false,
     })
 }
 
@@ -422,6 +437,7 @@ fn hash_tool(raw: &str, lang: &str) -> Option<ToolResult> {
         display: display.clone(),
         detail: with_v(lang, "tool.codec.hash_detail", algorithm),
         fields,
+        sensitive: false,
     })
 }
 
@@ -475,7 +491,165 @@ fn jwt_tool(raw: &str, lang: &str) -> Option<ToolResult> {
         display,
         detail: tr(lang, "tool.jwt.detail").to_string(),
         fields,
+        sensitive: false,
     })
+}
+
+// ---------------- UUID & random password (AX5) ----------------
+
+const PW_DEFAULT_LEN: usize = 20;
+const PW_MIN_LEN: usize = 4;
+const PW_MAX_LEN: usize = 128;
+const PW_UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const PW_LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+const PW_DIGIT: &[u8] = b"0123456789";
+const PW_SYMBOL: &[u8] = b"!@#$%^&*()-_=+[]{}:,.?";
+const PW_ALL: &[u8] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+[]{}:,.?";
+
+/// Fill `buf` from the OS CSPRNG (BCryptGenRandom with the system-preferred
+/// RNG). There is deliberately no user-mode PRNG fallback: a failed call means
+/// the caller produces no result instead of a predictable secret.
+fn os_random(buf: &mut [u8]) -> bool {
+    // SAFETY: BCryptGenRandom writes at most buf.len() bytes into buf; the
+    // system-preferred RNG ignores the null algorithm handle.
+    unsafe { BCryptGenRandom(None, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG).is_ok() }
+}
+
+/// Buffered OS random bytes with rejection sampling for unbiased indices.
+struct RandomStream {
+    buf: [u8; 256],
+    pos: usize,
+}
+
+impl RandomStream {
+    fn new() -> Self {
+        Self {
+            buf: [0; 256],
+            pos: 256,
+        }
+    }
+
+    fn next_u8(&mut self) -> Option<u8> {
+        if self.pos >= self.buf.len() {
+            if !os_random(&mut self.buf) {
+                return None;
+            }
+            self.pos = 0;
+        }
+        let b = self.buf[self.pos];
+        self.pos += 1;
+        Some(b)
+    }
+
+    fn below(&mut self, n: usize) -> Option<usize> {
+        if n == 0 || n > 256 {
+            return None;
+        }
+        let cutoff = 256 - (256 % n);
+        loop {
+            let b = self.next_u8()? as usize;
+            if b < cutoff {
+                return Some(b % n);
+            }
+        }
+    }
+}
+
+fn generator(raw: &str, lang: &str) -> Option<ToolResult> {
+    uuid_tool(raw, lang).or_else(|| password_tool(raw, lang))
+}
+
+fn uuid_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    if !raw.trim().eq_ignore_ascii_case("uuid") {
+        return None;
+    }
+    let mut bytes = [0u8; 16];
+    if !os_random(&mut bytes) {
+        return None;
+    }
+    // RFC 4122 version 4, variant 10xx.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hexed = hex(&bytes);
+    let display = format!(
+        "{}-{}-{}-{}-{}",
+        &hexed[..8],
+        &hexed[8..12],
+        &hexed[12..16],
+        &hexed[16..20],
+        &hexed[20..]
+    );
+    let upper = display.to_ascii_uppercase();
+    let fields = vec![
+        field(lang, "tool.uuid.upper", &upper),
+        field(lang, "tool.uuid.version", "v4"),
+        field(lang, "tool.gen.length", &display.len().to_string()),
+    ];
+    Some(ToolResult {
+        tool: "uuid",
+        badge_key: "badge.tool.uuid",
+        glyph: "hash",
+        display,
+        detail: tr(lang, "tool.uuid.detail").to_string(),
+        fields,
+        sensitive: true,
+    })
+}
+
+fn password_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let t = raw.trim();
+    let len = if t.eq_ignore_ascii_case("pw") {
+        PW_DEFAULT_LEN
+    } else {
+        let body = keyword_arg(t, &["pw"])?;
+        if body.len() > 3 || !body.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let n: usize = body.parse().ok()?;
+        if !(PW_MIN_LEN..=PW_MAX_LEN).contains(&n) {
+            return None;
+        }
+        n
+    };
+    let value = password_chars(len)?;
+    let charset = std::str::from_utf8(PW_ALL).ok()?;
+    let fields = vec![
+        field(lang, "tool.gen.length", &len.to_string()),
+        field(lang, "tool.password.charset", charset),
+    ];
+    Some(ToolResult {
+        tool: "password",
+        badge_key: "badge.tool.password",
+        glyph: "lock",
+        display: value,
+        detail: with_v(lang, "tool.password.detail", &len.to_string()),
+        fields,
+        sensitive: true,
+    })
+}
+
+fn password_chars(len: usize) -> Option<String> {
+    if !(PW_MIN_LEN..=PW_MAX_LEN).contains(&len) {
+        return None;
+    }
+    let mut rng = RandomStream::new();
+    let mut out = Vec::with_capacity(len);
+    // One from each class, the rest from the pool, then shuffle so the fixed
+    // classes do not sit at known positions.
+    for class in [PW_UPPER, PW_LOWER, PW_DIGIT, PW_SYMBOL] {
+        let idx = rng.below(class.len())?;
+        out.push(class[idx]);
+    }
+    while out.len() < len {
+        let idx = rng.below(PW_ALL.len())?;
+        out.push(PW_ALL[idx]);
+    }
+    for i in (1..len).rev() {
+        let j = rng.below(i + 1)?;
+        out.swap(i, j);
+    }
+    String::from_utf8(out).ok()
 }
 
 fn parse_local_datetime(s: &str) -> Option<NaiveDateTime> {
@@ -718,13 +892,106 @@ mod tests {
     }
 
     #[test]
-    fn each_tool_family_obeys_its_own_switch() {
-        assert!(evaluate_with("b64 hello", "zh", true, false).is_none());
-        assert!(evaluate_with("1735632000", "zh", false, true).is_none());
-        assert_eq!(evaluate_with("b64 hello", "zh", false, true).unwrap().display, "aGVsbG8=");
+    fn uuid_generates_lowercase_v4_with_copyable_uppercase() {
+        let r = evaluate("UUID", "zh").expect("uuid must generate");
+        assert_eq!(r.tool, "uuid");
+        assert!(r.sensitive, "generated identifiers use the secret copy path");
+        let s = r.display.as_str();
+        assert_eq!(s.len(), 36);
+        let parts: Vec<&str> = s.split('-').collect();
         assert_eq!(
-            evaluate_with("1735632000", "zh", true, false).unwrap().tool,
+            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            vec![8, 4, 4, 4, 12]
+        );
+        assert!(s
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c)));
+        assert_eq!(&s[14..15], "4", "version nibble");
+        assert!(matches!(&s[19..20], "8" | "9" | "a" | "b"), "variant bits");
+        assert_eq!(find(&r, "tool.uuid.upper"), s.to_ascii_uppercase());
+        assert_eq!(find(&r, "tool.uuid.version"), "v4");
+        assert_eq!(find(&r, "tool.gen.length"), "36");
+        assert_eq!(r.detail, "随机生成 → UUID v4");
+        assert_ne!(
+            evaluate("uuid", "zh").unwrap().display,
+            evaluate("uuid", "zh").unwrap().display,
+            "two calls must not return the same value"
+        );
+    }
+
+    #[test]
+    fn password_defaults_to_twenty_and_accepts_a_bounded_length() {
+        let r = evaluate("pw", "zh").expect("bare pw must generate");
+        assert_eq!(r.tool, "password");
+        assert!(r.sensitive, "generated passwords use the secret copy path");
+        assert_eq!(r.display.chars().count(), 20);
+        assert_eq!(find(&r, "tool.gen.length"), "20");
+        assert_eq!(
+            find(&r, "tool.password.charset"),
+            std::str::from_utf8(PW_ALL).unwrap()
+        );
+        assert_eq!(r.detail, "随机生成 → 20 位密码");
+        assert!(r.display.chars().any(|c| c.is_ascii_uppercase()));
+        assert!(r.display.chars().any(|c| c.is_ascii_lowercase()));
+        assert!(r.display.chars().any(|c| c.is_ascii_digit()));
+        assert!(r
+            .display
+            .chars()
+            .any(|c| PW_SYMBOL.contains(&(c as u8))));
+
+        // Minimum length fits exactly one character from each class.
+        let four = evaluate("pw 4", "zh").unwrap();
+        assert_eq!(four.display.chars().count(), 4);
+        assert!(four.display.chars().any(|c| c.is_ascii_uppercase()));
+        assert!(four.display.chars().any(|c| c.is_ascii_lowercase()));
+        assert!(four.display.chars().any(|c| c.is_ascii_digit()));
+        assert!(four.display.chars().any(|c| PW_SYMBOL.contains(&(c as u8))));
+        assert_eq!(evaluate("PW 128", "zh").unwrap().display.chars().count(), 128);
+
+        assert!(evaluate("pw 3", "zh").is_none());
+        assert!(evaluate("pw 129", "zh").is_none());
+        assert!(evaluate("pw 16x", "zh").is_none());
+        assert!(evaluate("pw -8", "zh").is_none());
+        assert!(evaluate("pw 16 extra", "zh").is_none());
+        assert!(evaluate("pwx", "zh").is_none());
+        assert!(evaluate("uuid x", "zh").is_none());
+        assert!(evaluate("uuidx", "zh").is_none());
+        assert_ne!(
+            evaluate("pw", "zh").unwrap().display,
+            evaluate("pw", "zh").unwrap().display,
+            "two calls must not return the same password"
+        );
+    }
+
+    #[test]
+    fn each_tool_family_obeys_its_own_switch() {
+        assert!(evaluate_with("b64 hello", "zh", true, false, true).is_none());
+        assert!(evaluate_with("1735632000", "zh", false, true, true).is_none());
+        assert!(evaluate_with("pw", "zh", true, true, false).is_none());
+        assert!(evaluate_with("uuid", "zh", true, true, false).is_none());
+        assert_eq!(
+            evaluate_with("b64 hello", "zh", false, true, true)
+                .unwrap()
+                .display,
+            "aGVsbG8="
+        );
+        assert_eq!(
+            evaluate_with("1735632000", "zh", true, false, true)
+                .unwrap()
+                .tool,
             "timestamp"
+        );
+        assert_eq!(
+            evaluate_with("pw", "zh", false, false, true)
+                .unwrap()
+                .tool,
+            "password"
+        );
+        assert_eq!(
+            evaluate_with("uuid", "zh", false, false, true)
+                .unwrap()
+                .tool,
+            "uuid"
         );
     }
 

@@ -399,6 +399,9 @@ pub struct Settings {
     /// `tools.rs`). Every one of them needs an explicit keyword, so this switch
     /// only exists to turn the family off wholesale.
     pub codec_enabled: bool,
+    /// UUID v4 and random password generators (see `tools.rs`). Their output
+    /// uses the secret clipboard path and stays out of history and logs.
+    pub generator_enabled: bool,
     pub quick_notes: String,
 
     // ---- collections ----
@@ -488,6 +491,7 @@ impl Default for Settings {
             calculator_enabled: true,
             timestamp_enabled: true,
             codec_enabled: true,
+            generator_enabled: true,
             quick_notes: String::new(),
 
             favorites: default_favorites(crate::i18n::detect_system()),
