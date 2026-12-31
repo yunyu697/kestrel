@@ -51,15 +51,15 @@ fn with_v(lang: &str, key: &str, v: &str) -> String {
     tr(lang, key).replace("{v}", v)
 }
 
-/// Evaluate the typed text against every inline tool (timestamp + codec + generator).
-/// Test-only convenience: the search path always goes through `evaluate_with`
-/// so each family's switch matters.
+/// Evaluate the typed text against every inline tool (timestamp + codec +
+/// generator + CIDR). Test-only convenience: the search path always goes
+/// through `evaluate_with` so each family's switch matters.
 #[cfg(test)]
 pub fn evaluate(raw: &str, lang: &str) -> Option<ToolResult> {
-    evaluate_with(raw, lang, true, true, true)
+    evaluate_with(raw, lang, true, true, true, true)
 }
 
-/// Same, honouring the three settings switches. Each family is its own flag so
+/// Same, honouring the settings switches. Each family is its own flag so
 /// turning one off leaves the others working.
 pub fn evaluate_with(
     raw: &str,
@@ -67,6 +67,7 @@ pub fn evaluate_with(
     timestamp_enabled: bool,
     codec_enabled: bool,
     generator_enabled: bool,
+    cidr_enabled: bool,
 ) -> Option<ToolResult> {
     if timestamp_enabled {
         if let Some(r) = timestamp(raw, lang) {
@@ -79,7 +80,12 @@ pub fn evaluate_with(
         }
     }
     if generator_enabled {
-        return generator(raw, lang);
+        if let Some(r) = generator(raw, lang) {
+            return Some(r);
+        }
+    }
+    if cidr_enabled {
+        return cidr_tool(raw, lang);
     }
     None
 }
@@ -652,6 +658,100 @@ fn password_chars(len: usize) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+// ---------------- IPv4 CIDR subnet calculator (AX6) ----------------
+
+fn fmt_ipv4(v: u32) -> String {
+    std::net::Ipv4Addr::from(v).to_string()
+}
+
+/// Strict dotted-quad IPv4: four decimal octets 0–255, no leading zeros, no
+/// spaces or signs.
+fn parse_ipv4(s: &str) -> Option<u32> {
+    let mut octets = [0u8; 4];
+    let mut parts = s.split('.');
+    for slot in &mut octets {
+        let p = parts.next()?;
+        if p.is_empty() || p.len() > 3 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        if p.len() > 1 && p.starts_with('0') {
+            return None;
+        }
+        let n: u16 = p.parse().ok()?;
+        if n > 255 {
+            return None;
+        }
+        *slot = n as u8;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(u32::from_be_bytes(octets))
+}
+
+fn cidr_tool(raw: &str, lang: &str) -> Option<ToolResult> {
+    let body = keyword_arg(raw.trim(), &["cidr"])?;
+    let (ip_part, prefix_part) = body.split_once('/')?;
+    if prefix_part.is_empty()
+        || prefix_part.len() > 2
+        || !prefix_part.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let prefix: u32 = prefix_part.parse().ok()?;
+    if prefix > 32 {
+        return None;
+    }
+    let ip = parse_ipv4(ip_part)?;
+
+    let mask: u32 = if prefix == 0 {
+        0
+    } else {
+        u32::MAX << (32 - prefix)
+    };
+    let network = ip & mask;
+    let broadcast = network | !mask;
+    let wildcard = !mask;
+    let total: u64 = 1u64 << (32 - prefix);
+    // RFC 3021: a /31 has two usable addresses, and a /32 is a single host.
+    let hosts: u64 = match prefix {
+        31 => 2,
+        32 => 1,
+        _ => total - 2,
+    };
+    let (first, last) = if prefix >= 31 {
+        (network, broadcast)
+    } else {
+        (network + 1, broadcast - 1)
+    };
+    let range = if first == last {
+        fmt_ipv4(first)
+    } else {
+        format!("{} – {}", fmt_ipv4(first), fmt_ipv4(last))
+    };
+
+    let display = format!("{}/{}", fmt_ipv4(network), prefix);
+    let detail = with_v(lang, "tool.cidr.detail", &format!("{}/{}", fmt_ipv4(ip), prefix));
+    let fields = vec![
+        field(lang, "tool.cidr.network", &fmt_ipv4(network)),
+        field(lang, "tool.cidr.broadcast", &fmt_ipv4(broadcast)),
+        field(lang, "tool.cidr.hosts", &hosts.to_string()),
+        field(lang, "tool.cidr.mask", &fmt_ipv4(mask)),
+        field(lang, "tool.cidr.wildcard", &fmt_ipv4(wildcard)),
+        field(lang, "tool.cidr.range", &range),
+        field(lang, "tool.cidr.total", &total.to_string()),
+    ];
+    Some(ToolResult {
+        tool: "cidr",
+        badge_key: "badge.tool.cidr",
+        glyph: "server",
+        display,
+        detail,
+        fields,
+        sensitive: false,
+    })
+}
+
 fn parse_local_datetime(s: &str) -> Option<NaiveDateTime> {
     const DATE_TIME: [&str; 6] = [
         "%Y-%m-%d %H:%M:%S",
@@ -965,34 +1065,115 @@ mod tests {
 
     #[test]
     fn each_tool_family_obeys_its_own_switch() {
-        assert!(evaluate_with("b64 hello", "zh", true, false, true).is_none());
-        assert!(evaluate_with("1735632000", "zh", false, true, true).is_none());
-        assert!(evaluate_with("pw", "zh", true, true, false).is_none());
-        assert!(evaluate_with("uuid", "zh", true, true, false).is_none());
+        assert!(evaluate_with("b64 hello", "zh", true, false, true, true).is_none());
+        assert!(evaluate_with("1735632000", "zh", false, true, true, true).is_none());
+        assert!(evaluate_with("pw", "zh", true, true, false, true).is_none());
+        assert!(evaluate_with("uuid", "zh", true, true, false, true).is_none());
+        assert!(evaluate_with("cidr 192.168.1.10/24", "zh", true, true, true, false).is_none());
         assert_eq!(
-            evaluate_with("b64 hello", "zh", false, true, true)
+            evaluate_with("b64 hello", "zh", false, true, true, true)
                 .unwrap()
                 .display,
             "aGVsbG8="
         );
         assert_eq!(
-            evaluate_with("1735632000", "zh", true, false, true)
+            evaluate_with("1735632000", "zh", true, false, true, true)
                 .unwrap()
                 .tool,
             "timestamp"
         );
         assert_eq!(
-            evaluate_with("pw", "zh", false, false, true)
+            evaluate_with("pw", "zh", false, false, true, true)
                 .unwrap()
                 .tool,
             "password"
         );
         assert_eq!(
-            evaluate_with("uuid", "zh", false, false, true)
+            evaluate_with("uuid", "zh", false, false, true, true)
                 .unwrap()
                 .tool,
             "uuid"
         );
+        assert_eq!(
+            evaluate_with("cidr 192.168.1.10/24", "zh", false, false, false, true)
+                .unwrap()
+                .tool,
+            "cidr"
+        );
+    }
+
+    #[test]
+    fn cidr_reports_network_broadcast_and_usable_hosts() {
+        let r = evaluate("cidr 192.168.1.10/24", "zh").expect("IPv4 CIDR must parse");
+        assert_eq!(r.tool, "cidr");
+        assert_eq!(r.display, "192.168.1.0/24");
+        assert!(!r.sensitive, "subnet output is not secret");
+        assert_eq!(find(&r, "tool.cidr.network"), "192.168.1.0");
+        assert_eq!(find(&r, "tool.cidr.broadcast"), "192.168.1.255");
+        assert_eq!(find(&r, "tool.cidr.hosts"), "254");
+        assert_eq!(find(&r, "tool.cidr.mask"), "255.255.255.0");
+        assert_eq!(find(&r, "tool.cidr.wildcard"), "0.0.0.255");
+        assert_eq!(find(&r, "tool.cidr.range"), "192.168.1.1 – 192.168.1.254");
+        assert_eq!(find(&r, "tool.cidr.total"), "256");
+
+        // The host bits are masked off; the app returns the normalized network.
+        let r8 = evaluate("CIDR   10.1.2.3/8  ", "zh").expect("uppercase keyword and padding");
+        assert_eq!(r8.display, "10.0.0.0/8");
+        assert_eq!(find(&r8, "tool.cidr.broadcast"), "10.255.255.255");
+        assert_eq!(find(&r8, "tool.cidr.hosts"), "16777214");
+    }
+
+    #[test]
+    fn cidr_handles_point_to_point_single_host_and_whole_space() {
+        let r31 = evaluate("cidr 203.0.113.4/31", "zh").unwrap();
+        assert_eq!(find(&r31, "tool.cidr.network"), "203.0.113.4");
+        assert_eq!(find(&r31, "tool.cidr.broadcast"), "203.0.113.5");
+        assert_eq!(find(&r31, "tool.cidr.hosts"), "2");
+        assert_eq!(find(&r31, "tool.cidr.range"), "203.0.113.4 – 203.0.113.5");
+        assert_eq!(find(&r31, "tool.cidr.total"), "2");
+
+        let r32 = evaluate("cidr 8.8.8.8/32", "zh").unwrap();
+        assert_eq!(r32.display, "8.8.8.8/32");
+        assert_eq!(find(&r32, "tool.cidr.network"), "8.8.8.8");
+        assert_eq!(find(&r32, "tool.cidr.broadcast"), "8.8.8.8");
+        assert_eq!(find(&r32, "tool.cidr.hosts"), "1");
+        assert_eq!(find(&r32, "tool.cidr.mask"), "255.255.255.255");
+        assert_eq!(find(&r32, "tool.cidr.wildcard"), "0.0.0.0");
+        assert_eq!(find(&r32, "tool.cidr.range"), "8.8.8.8");
+        assert_eq!(find(&r32, "tool.cidr.total"), "1");
+
+        let r0 = evaluate("cidr 1.2.3.4/0", "zh").unwrap();
+        assert_eq!(r0.display, "0.0.0.0/0");
+        assert_eq!(find(&r0, "tool.cidr.network"), "0.0.0.0");
+        assert_eq!(find(&r0, "tool.cidr.broadcast"), "255.255.255.255");
+        assert_eq!(find(&r0, "tool.cidr.hosts"), "4294967294");
+        assert_eq!(find(&r0, "tool.cidr.mask"), "0.0.0.0");
+        assert_eq!(find(&r0, "tool.cidr.wildcard"), "255.255.255.255");
+        assert_eq!(find(&r0, "tool.cidr.range"), "0.0.0.1 – 255.255.255.254");
+        assert_eq!(find(&r0, "tool.cidr.total"), "4294967296");
+    }
+
+    #[test]
+    fn cidr_needs_the_keyword_and_a_strict_ipv4_prefix() {
+        for s in [
+            "192.168.1.10/24",
+            "cidr",
+            "cidr 192.168.1.10",
+            "cidr192.168.1.10/24",
+            "cidr 192.168.1.256/24",
+            "cidr 192.168.01.1/24",
+            "cidr 192.168.1/24",
+            "cidr 192.168.1.10/33",
+            "cidr 192.168.1.10/-1",
+            "cidr 192.168.1.10/ 24",
+            "cidr 192.168.1.10/24 extra",
+            "cidr 192.168.1.10/24/24",
+            "cidr 2001:db8::/32",
+            "cidr 1.2.3.4.5/24",
+            "cidr .1.2.3/24",
+        ] {
+            assert!(evaluate(s, "zh").is_none(), "{s} must not trigger CIDR");
+        }
     }
 
     #[test]

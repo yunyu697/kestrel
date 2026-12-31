@@ -3560,6 +3560,12 @@ function FeaturesPane({ s, update }: { s: Settings; update: Updater }) {
           >
             <Toggle on={s.generatorEnabled} onChange={(v) => update("generatorEnabled", v)} />
           </Row>
+          <Row
+            label={t("CIDR 子网计算")}
+            desc={t("用 cidr 加空格输入 IPv4 地址与前缀（如 cidr 192.168.1.10/24），右侧列出网络地址、广播地址与可用主机数。")}
+          >
+            <Toggle on={s.cidrEnabled} onChange={(v) => update("cidrEnabled", v)} />
+          </Row>
           {/* This sentence used to be a bare `.hint` between two cards: it
               started 17px left of the card edge and sat on the next card's top
               border. It is a statement about the feature list, so it belongs in

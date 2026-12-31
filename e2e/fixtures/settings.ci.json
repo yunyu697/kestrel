@@ -57,6 +57,7 @@
   "timestampEnabled": true,
   "codecEnabled": true,
   "generatorEnabled": true,
+  "cidrEnabled": true,
   "quickNotes": "",
   "favorites": [],
   "webEngines": [],

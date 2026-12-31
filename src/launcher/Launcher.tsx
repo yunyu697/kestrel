@@ -749,6 +749,11 @@ export default function Launcher() {
       const s: Settings = e.payload;
       setSettings(s);
       applyTheme(s);
+      // A feature switch can change what the same query resolves to (e.g. a
+      // tool family turned off). Re-ask now instead of leaving the previous
+      // rows on screen until the user edits the query.
+      const q = queryRef.current;
+      if (q) void runSearchRef.current?.(q);
     });
     const u7 = await win.listen<string[]>("quickswitch://show", (e) => {
       setQuick(true);

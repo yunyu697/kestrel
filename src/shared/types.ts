@@ -158,6 +158,7 @@ export interface Settings {
   timestampEnabled: boolean;
   codecEnabled: boolean;
   generatorEnabled: boolean;
+  cidrEnabled: boolean;
   quickNotes: string;
 
   favorites: Favorite[];

@@ -402,6 +402,9 @@ pub struct Settings {
     /// UUID v4 and random password generators (see `tools.rs`). Their output
     /// uses the secret clipboard path and stays out of history and logs.
     pub generator_enabled: bool,
+    /// IPv4 CIDR subnet calculator (see `tools.rs`). Only the explicit `cidr`
+    /// keyword triggers it, so this switch turns that one prefix off.
+    pub cidr_enabled: bool,
     pub quick_notes: String,
 
     // ---- collections ----
@@ -492,6 +495,7 @@ impl Default for Settings {
             timestamp_enabled: true,
             codec_enabled: true,
             generator_enabled: true,
+            cidr_enabled: true,
             quick_notes: String::new(),
 
             favorites: default_favorites(crate::i18n::detect_system()),

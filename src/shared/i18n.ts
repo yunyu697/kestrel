@@ -342,6 +342,9 @@ const en: Dict = {
   "UUID 与随机密码": "UUID & random password",
   "用 uuid 生成 UUID v4，用 pw 或 pw 加长度（4–128）生成随机密码；结果不写入剪贴板历史与日志。":
     "Type uuid for a UUID v4, or pw (or pw + a length 4–128) for a random password; results stay out of clipboard history and logs.",
+  "CIDR 子网计算": "CIDR subnet calculator",
+  "用 cidr 加空格输入 IPv4 地址与前缀（如 cidr 192.168.1.10/24），右侧列出网络地址、广播地址与可用主机数。":
+    "Type cidr, a space, and an IPv4 address with a prefix (such as cidr 192.168.1.10/24) to see the network address, broadcast address and usable hosts on the right.",
   "计算校验和": "Compute checksum",
   "计算校验和失败": "Failed to compute checksum",
   "记住上次查询": "Remember last query",
@@ -1067,6 +1070,9 @@ const ja: Dict = {
   "UUID 与随机密码": "UUID とランダムパスワード",
   "用 uuid 生成 UUID v4，用 pw 或 pw 加长度（4–128）生成随机密码；结果不写入剪贴板历史与日志。":
     "uuid で UUID v4、pw（または pw + 4–128 の長さ）でランダムパスワードを生成します。結果はクリップボード履歴とログに残りません。",
+  "CIDR 子网计算": "CIDR サブネット計算",
+  "用 cidr 加空格输入 IPv4 地址与前缀（如 cidr 192.168.1.10/24），右侧列出网络地址、广播地址与可用主机数。":
+    "cidr に続けて空白と IPv4 アドレス/プレフィックス（例: cidr 192.168.1.10/24）を入力すると、右側にネットワークアドレス・ブロードキャストアドレス・利用可能ホスト数が表示されます。",
   "计算校验和": "チェックサムを計算",
   "计算校验和失败": "チェックサムの計算に失敗しました",
   "记住上次查询": "前回の検索語を記憶",
@@ -1806,6 +1812,9 @@ const es: Dict = {
   "UUID 与随机密码": "UUID y contraseña aleatoria",
   "用 uuid 生成 UUID v4，用 pw 或 pw 加长度（4–128）生成随机密码；结果不写入剪贴板历史与日志。":
     "Escribe uuid para un UUID v4, o pw (o pw + una longitud de 4–128) para una contraseña aleatoria; el resultado no entra en el historial del portapapeles ni en los registros.",
+  "CIDR 子网计算": "Cálculo de subred CIDR",
+  "用 cidr 加空格输入 IPv4 地址与前缀（如 cidr 192.168.1.10/24），右侧列出网络地址、广播地址与可用主机数。":
+    "Escribe cidr, un espacio y una dirección IPv4 con prefijo (como cidr 192.168.1.10/24) para ver a la derecha la dirección de red, la de difusión y los hosts disponibles.",
   "计算校验和": "Calcular suma de verificación",
   "计算校验和失败": "Error al calcular la suma de verificación",
   "记住上次查询": "Recordar la última búsqueda",
@@ -2532,6 +2541,9 @@ const zhTW: Dict = {
   "UUID 与随机密码": "UUID 與隨機密碼",
   "用 uuid 生成 UUID v4，用 pw 或 pw 加长度（4–128）生成随机密码；结果不写入剪贴板历史与日志。":
     "用 uuid 產生 UUID v4，用 pw 或 pw 加長度（4–128）產生隨機密碼；結果不寫入剪貼簿歷史與日誌。",
+  "CIDR 子网计算": "CIDR 子網計算",
+  "用 cidr 加空格输入 IPv4 地址与前缀（如 cidr 192.168.1.10/24），右侧列出网络地址、广播地址与可用主机数。":
+    "用 cidr 加空格輸入 IPv4 位址與前綴（如 cidr 192.168.1.10/24），右側列出網路位址、廣播位址與可用主機數。",
   "计算校验和": "計算校驗和",
   "计算校验和失败": "計算校驗和失敗",
   "记住上次查询": "記住上次查詢",

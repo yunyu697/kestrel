@@ -555,14 +555,16 @@ fn do_search(st: &Arc<AppState>, query: &str, limit: Option<usize>, gen: u64) ->
         hits.push(w);
     }
 
-    // 2. Inline tools (timestamp, encoding & hashing, UUID & password). Before
-    //    the calculator: `2026-12-31` is a date there and a subtraction here.
+    // 2. Inline tools (timestamp, encoding & hashing, UUID & password, CIDR).
+    //    Before the calculator: `2026-12-31` is a date there and a subtraction
+    //    here.
     let tool_result = crate::tools::evaluate_with(
         raw,
         &settings.language,
         settings.timestamp_enabled,
         settings.codec_enabled,
         settings.generator_enabled,
+        settings.cidr_enabled,
     );
     let has_tool = tool_result.is_some();
     if let Some(result) = tool_result {

@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.55.0",
+    date: "2026-12-31",
+    title: {
+      zh: "搜索框直接算 IPv4 子网",
+      en: "Calculate IPv4 subnets in the search box",
+      ja: "検索ボックスで IPv4 サブネットを計算",
+      es: "Calcula subredes IPv4 en el buscador",
+      "zh-TW": "搜尋框直接計算 IPv4 子網",
+    },
+    items: [
+      {
+        kind: "new",
+        text: {
+          zh: "输入 cidr 192.168.1.10/24 查看网络地址、广播地址与主机数",
+          en: "Type cidr 192.168.1.10/24 to see the network address, broadcast address and usable hosts",
+          ja: "cidr 192.168.1.10/24 と入力すると、ネットワークアドレス・ブロードキャストアドレス・利用可能ホスト数を表示",
+          es: "Escribe cidr 192.168.1.10/24 para ver la dirección de red, la de difusión y los hosts disponibles",
+          "zh-TW": "輸入 cidr 192.168.1.10/24 查看網路位址、廣播位址與可用主機數",
+        },
+      },
+      {
+        kind: "new",
+        text: {
+          zh: "右侧同时列出子网掩码、通配符掩码、可用地址范围与地址总数",
+          en: "The preview also lists the subnet mask, wildcard mask, usable range and total addresses",
+          ja: "右側にサブネットマスク・ワイルドカードマスク・利用可能アドレス範囲・総アドレス数も表示",
+          es: "A la derecha también se muestran la máscara de subred, la máscara comodín, el rango utilizable y el total de direcciones",
+          "zh-TW": "右側同時列出子網路遮罩、萬用字元遮罩、可用位址範圍與位址總數",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "仅 cidr 前缀触发；/31 与 /32 按点对点与单主机口径计算",
+          en: "Only the cidr prefix triggers it, so slash queries stay unaffected; /31 and /32 follow point-to-point and single-host rules",
+          ja: "cidr プレフィックスのみで起動し、スラッシュを含む通常の検索と衝突しません。/31 と /32 はポイントツーポイント・単一ホストとして計算",
+          es: "Solo el prefijo cidr lo activa, sin chocar con búsquedas con barra; /31 y /32 siguen reglas de punto a punto y host único",
+          "zh-TW": "僅 cidr 前綴觸發，避免與一般含斜線的查詢衝突；/31 與 /32 按點對點與單主機口徑計算",
+        },
+      },
+    ],
+  },
+  {
     version: "1.54.0",
     date: "2026-12-31",
     title: {
