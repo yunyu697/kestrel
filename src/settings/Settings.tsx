@@ -249,12 +249,6 @@ export default function Settings() {
     if (activeRef.current !== id) ghostPane(contentRef.current);
     setActive(id);
   }, []);
-  // Which end of the rail has rows beyond it. The rail is exactly as tall as
-  // its 14 rows at the ant canvas (568 px both), so any smaller work area —
-  // a 1366×768 laptop at 150 %, say — puts rows out of sight with nothing on
-  // screen saying so. These two flags drive the edge fade.
-  const [railEdge, setRailEdge] = useState({ top: false, bottom: false });
-
   // One tab stop for the whole rail, arrows move inside it — the pattern every
   // tablist uses. Clicking a row also activates it, so the two input methods
   // stay in step instead of drifting into "focused but not shown".
@@ -368,31 +362,6 @@ export default function Settings() {
     }, layerMs() + beatMs());
     return () => window.clearTimeout(id);
   }, [active, draftPage]);
-
-  // Fading the rail's ends is the only affordance it has: its scrollbar is an
-  // overlay that stays invisible until something scrolls, and a row sliced at
-  // the bottom edge reads as a rendering fault rather than "there is more".
-  const railSync = useCallback(() => {
-    const el = navRef.current;
-    if (!el) return;
-    const rest = el.scrollHeight - el.clientHeight - el.scrollTop;
-    const next = { top: el.scrollTop > 1, bottom: rest > 1 };
-    setRailEdge((cur) => (cur.top === next.top && cur.bottom === next.bottom ? cur : next));
-  }, []);
-  useEffect(() => {
-    const el = navRef.current;
-    if (!el) return;
-    railSync();
-    el.addEventListener("scroll", railSync, { passive: true });
-    // The rail changes height when the style (and with it the window canvas)
-    // changes, and when the system font scale differs — neither fires scroll.
-    const ro = new ResizeObserver(railSync);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener("scroll", railSync);
-      ro.disconnect();
-    };
-  }, [settings !== null, railSync]);
 
   // Opening the window used to leave focus on <body>, so ↑↓/Home/End did
   // nothing at all and Tab landed on the title bar's close button before the
@@ -861,8 +830,6 @@ export default function Settings() {
           aria-label={t("设置")}
           ref={navRef}
           onKeyDown={onNavKeyDown}
-          data-edge-top={railEdge.top || undefined}
-          data-edge-bottom={railEdge.bottom || undefined}
           data-mark={markReady ? "true" : undefined}
         >
           {/* Where the current page sits in the rail. The active row's tint says

@@ -52,6 +52,13 @@
   border-radius: 2px;
   background: var(--accent);
 }
+/* Fluent already carries its selection with the short bar above, so the
+   shared full-row moving mark would draw a second, taller line beside it.
+   Hide it for Fluent only; the other three styles have no ::before bar and
+   still rely on .sb-mark. */
+[data-style="fluent"] .sb-mark {
+  display: none;
+}
 [data-style="fluent"] .sb-crumb {
   display: flex;
   align-items: center;
@@ -313,7 +320,7 @@
 [data-style="material"] .sb-side {
   width: 88px;
   padding: 10px 0;
-  gap: 4px;
+  gap: 2px;
   background: var(--bg);
   border-right: 1px solid var(--border);
   align-items: center;
@@ -326,14 +333,18 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
-  gap: 4px;
+  gap: 2px;
 }
 [data-style="material"] .sb-nav-item {
   flex-direction: column;
   justify-content: center;
   gap: 3px;
   width: 72px;
-  height: 62px;
+  /* Material's 56 px navigation item keeps all 14 destinations on one column;
+     paired with the 2 px gap it fits the 938 px canvas in settings_metrics.
+     The old 62 px tile needed a 1048 px canvas, which does not fit a 1080p
+     work area once the window chrome and footer are counted. */
+  height: 56px;
   padding: 0;
   border-radius: 16px;
   font-size: calc(10.5px * var(--font-scale, 1));

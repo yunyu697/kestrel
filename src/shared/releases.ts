@@ -27,6 +27,49 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.55.1",
+    date: "2026-12-31",
+    title: {
+      zh: "设置窗口按主题贴合左侧导航",
+      en: "Settings window fits each theme's navigation rail",
+      ja: "設定ウィンドウがテーマごとの左ナビに合わせて高さを調整",
+      es: "La ventana de ajustes se adapta a la navegación de cada tema",
+      "zh-TW": "設定視窗依主題貼合左側導覽",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "Fluent 2 左侧导航只保留 16px 短指示条，去掉重复竖线",
+          en: "Fluent 2's rail keeps only the short 16 px selection bar, with no duplicate line",
+          ja: "Fluent 2 の左ナビは 16px の短い選択バーだけを残し、重複した縦線を削除",
+          es: "La barra lateral de Fluent 2 conserva solo el indicador corto de 16 px, sin la línea duplicada",
+          "zh-TW": "Fluent 2 左側導覽只保留 16px 短指示條，去掉重複直線",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "移除左侧导航滚动到顶部和底部时的渐变遮罩",
+          en: "Remove the gradient mask that faded the rail at the top and bottom edges",
+          ja: "左ナビの上下端で表示されるグラデーションのマスクを削除",
+          es: "Se elimina la máscara degradada al desplazar la barra lateral hasta arriba o abajo",
+          "zh-TW": "移除左側導覽捲動到頂部與底部時的漸層遮罩",
+        },
+      },
+      {
+        kind: "improve",
+        text: {
+          zh: "四套主题的设置窗口高度按各自左侧导航完整显示来设定",
+          en: "Each theme's settings window height now fits its full navigation rail",
+          ja: "4 テーマそれぞれの設定ウィンドウ高さを左ナビ全体が収まる高さに設定",
+          es: "La altura de la ventana de ajustes se fija para mostrar completa la barra lateral de cada tema",
+          "zh-TW": "四套主題的設定視窗高度依各自左側導覽完整顯示來設定",
+        },
+      },
+    ],
+  },
+  {
     version: "1.55.0",
     date: "2026-12-31",
     title: {

@@ -465,8 +465,6 @@ const MEASURE = `
           groups: [...scan.querySelectorAll(".nav-group-label")].map((e) => e.textContent.trim()),
           over: scan.scrollHeight - scan.clientHeight,
           scrollTop: scan.scrollTop,
-          edgeTop: scan.dataset.edgeTop === "true",
-          edgeBottom: scan.dataset.edgeBottom === "true",
           mask: (mask ?? "none").slice(0, 40),
           focusLabel: focusEl && focusEl.classList && focusEl.classList.contains("sb-nav-item") ? focusEl.textContent.trim() : null,
           activeLabel: scan.querySelector('.sb-nav-item[data-active="true"]')?.textContent.trim() ?? null,
@@ -2407,9 +2405,10 @@ for (const [w, h] of SETTINGS_VIEWPORTS) {
                     ? 0
                     : 1;
     // The rail itself: 14 rows, the last group renamed away from the item it
-    // contains, and an edge fade exactly when there is something past the edge.
+    // contains, and no edge mask — each style's window height fits the rail;
+    // the tiny test viewports may still overflow, but stay scrollable unmasked.
     const railOk = r && r.items === 14 && r.groups[r.groups.length - 1] === "信息";
-    const fadeOk = r ? (r.over > 1 ? (r.edgeBottom && r.mask !== "none" ? 1 : 0) : r.edgeBottom || r.mask !== "none" ? 0 : 1) : 0;
+    const fadeOk = r ? (r.mask === "none" ? 1 : 0) : 0;
     // Keyboard entry: the rail owns focus at open, and ↓ moves the page.
     const focusOk =
       label === "settings-open"
@@ -2461,7 +2460,7 @@ for (const r of report) {
     console.log(`   pane=${s.pane} status="${s.text}" bar=${s.progress} warn=${s.warn} "${s.warnText ?? ""}" broken=${r.overflow.settings}`);
     if (rail) {
       console.log(
-        `   rail rows=${rail.items} over=${rail.over} edge=${rail.edgeTop ? "top" : ""}${rail.edgeBottom ? "+bottom" : ""} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
+        `   rail rows=${rail.items} over=${rail.over} mask=${rail.mask === "none" ? "none" : "set"} focus="${rail.focusLabel}" active="${rail.activeLabel}" groups=${rail.groups.join("/")}`,
       );
     }
     console.log(`   checks pane=${r.overflow.pane} rail=${r.overflow.rail} fade=${r.overflow.fade} focus=${r.overflow.focus} undo=${r.overflow.undo} rows=${r.overflow.rows} search=${r.overflow.search}`);

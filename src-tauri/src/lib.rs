@@ -773,6 +773,11 @@ fn create_windows(app: &AppHandle) -> tauri::Result<()> {
 /// content, 9.7 measured rows on the appearance page: 120 px of chrome plus
 /// 9.7 × that style's row height (62/60/58/54 px), then rounded so the
 /// tallest control of the style still breathes.
+/// Height gives every style exactly enough room for its 14-row rail:
+/// title + 52 px footer + the rail's measured content height. Apple 44+52+574,
+/// Fluent 46+52+574, Ant 44+52+572, Material 56+52+830 (56 px tiles, 2 px
+/// gaps). The rail is the tallest fixed column in every style; sizing to it
+/// removes the need for an edge fade or a scroll on the normal canvas.
 /// Margin between the settings window rect and the drawn card: the same numbers
 /// as `body.win-settings { padding }` in settings.css. The window is layered, so
 /// this gap is what the card's shadow is rendered into.
@@ -781,11 +786,25 @@ pub const SETTINGS_PAD_H: f64 = 48.0;
 
 pub fn settings_metrics(style: &str) -> (f64, f64) {
     match style {
-        "fluent" => (1036.0, 716.0),
-        "material" => (884.0, 766.0),
-        "ant" => (1004.0, 664.0),
-        _ => (1028.0, 720.0), // apple
+        "fluent" => (1036.0, 672.0),
+        "material" => (884.0, 938.0),
+        "ant" => (1004.0, 668.0),
+        _ => (1028.0, 670.0), // apple
     }
+}
+
+/// Outer window rect for a style, clamped to the primary work area. The clamp
+/// applies to the padded outer rect: clamping the canvas before adding the
+/// 44/48 px shadow margin let the final window still exceed the work area.
+pub fn settings_window_size(style: &str, avail_w: f64, avail_h: f64) -> (f64, f64) {
+    let (want_w, want_h) = settings_metrics(style);
+    let w = (want_w + SETTINGS_PAD_W)
+        .min(avail_w - 24.0)
+        .max(560.0 + SETTINGS_PAD_W);
+    let h = (want_h + SETTINGS_PAD_H)
+        .min(avail_h - 24.0)
+        .max(420.0 + SETTINGS_PAD_H);
+    (w, h)
 }
 
 /// Resize the settings window to the current style's canvas.
@@ -801,10 +820,8 @@ pub fn apply_settings_metrics(app: &AppHandle) -> tauri::Result<()> {
         let s = state.settings.read();
         s.style.clone()
     };
-    let (w, h) = settings_metrics(&style);
     let (avail_w, avail_h) = crate::win::work_area_logical();
-    let w = w.min(avail_w - 24.0).max(560.0) + SETTINGS_PAD_W;
-    let h = h.min(avail_h - 24.0).max(420.0) + SETTINGS_PAD_H;
+    let (w, h) = settings_window_size(&style, avail_w, avail_h);
     debug_log::qs_log(&format!(
         "settings resize: style={style} -> {w}x{h} (work area {avail_w}x{avail_h})"
     ));
@@ -835,9 +852,7 @@ pub fn ensure_settings_window(app: &AppHandle) -> tauri::Result<()> {
         (s.style.clone(), s.low_memory_webview)
     };
     debug_log::qs_log("window 'settings' steps: style read");
-    let (want_w, want_h) = settings_metrics(&style);
-    let w = want_w.min(avail_w - 24.0).max(560.0) + SETTINGS_PAD_W;
-    let h = want_h.min(avail_h - 24.0).max(420.0) + SETTINGS_PAD_H;
+    let (w, h) = settings_window_size(&style, avail_w, avail_h);
     for attempt in 1..=4 {
         debug_log::qs_log(&format!("window 'settings' creating (attempt {attempt})"));
         let mut b =
@@ -976,35 +991,43 @@ fn install_panic_hook() {
 
 #[cfg(test)]
 mod metrics_tests {
-    use super::settings_metrics;
+    use super::{settings_metrics, settings_window_size};
 
     /// The canvas is derived, so it can be checked: rail + 720 column + 2×30
-    /// padding must fit with a little slack, and the four styles must not end
-    /// up on the same rectangle (the whole point of the table).
+    /// padding must fit with a little slack, and every style's height is the
+    /// exact sum of its title bar, 52 px footer and measured rail content.
     #[test]
     fn every_style_gets_a_canvas_its_rail_fits() {
-        let rails = [
-            ("apple", 232.0f64),
-            ("fluent", 240.0),
-            ("material", 88.0),
-            ("ant", 208.0),
+        // style, rail width, height = title + footer 52 + rail content
+        let styles = [
+            ("apple", 232.0f64, 670.0f64),    // 44 + 52 + 574
+            ("fluent", 240.0, 672.0),         // 46 + 52 + 574
+            ("material", 88.0, 938.0),        // 56 + 52 + 830
+            ("ant", 208.0, 668.0),            // 44 + 52 + 572
         ];
         let mut seen: Vec<(f64, f64)> = Vec::new();
-        for (style, rail) in rails {
+        for (style, rail, want_h) in styles {
             let (w, h) = settings_metrics(style);
             let room = w - rail - 60.0;
             assert!(
                 (700.0..=740.0).contains(&room),
                 "{style}: content room {room} px does not hold the 720 column"
             );
-            assert!(
-                (640.0..=800.0).contains(&h),
-                "{style}: height {h} out of range"
-            );
+            assert_eq!(h, want_h, "{style}: height no longer fits its rail");
             assert!(!seen.contains(&(w, h)), "{style}: canvas is a duplicate");
             seen.push((w, h));
         }
         // Unknown/legacy ids fall back to Apple rather than to a panic.
         assert_eq!(settings_metrics(""), settings_metrics("apple"));
+    }
+
+    #[test]
+    fn window_size_clamps_the_padded_outer_rect() {
+        let (w, h) = settings_window_size("material", 1920.0, 1032.0);
+        assert_eq!((w, h), (884.0 + 44.0, 938.0 + 48.0));
+        let (w, h) = settings_window_size("material", 1280.0, 900.0);
+        assert_eq!(w, 884.0 + 44.0);
+        assert_eq!(h, 900.0 - 24.0);
+        assert!(h <= 900.0 - 24.0);
     }
 }

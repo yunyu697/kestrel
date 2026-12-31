@@ -930,6 +930,33 @@ assert.ok(
   /querySelector<HTMLButtonElement>\('\.sb-nav-item\[data-active="true"\]'\)/.test(settingsPageTsx),
   "指示块找的不是 data-active 的导航行：它跟的可能是一个没被点亮的项",
 );
+// Fluent paints its own short 16 px bar on ::before; the shared full-row mark
+// would put a second line beside it. Only Fluent hides the shared mark.
+const fluentMarkCss = settingsCss.match(/\[data-style="fluent"\] \.sb-mark\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(
+  /display:\s*none/.test(fluentMarkCss),
+  "Fluent 没有隐藏共享 .sb-mark：左栏会同时出现整行竖条和 16px 短竖条两条指示线",
+);
+assert.ok(
+  /\[data-style="fluent"\] \.sb-nav-item\[data-active="true"\]::before\s*\{[^}]*width:\s*3px[^}]*height:\s*16px/.test(settingsCss),
+  "Fluent 的 16px 短指示条被改掉了：隐藏共享 mark 后选中项会没有任何位置标记",
+);
+assert.ok(
+  !/mask-image/.test(settingsPageCss),
+  "设置页左栏仍有 mask-image 渐隐遮罩：窗口高度已按主题适配，遮罩应删除",
+);
+assert.ok(
+  !/railEdge|data-edge-(top|bottom)/.test(settingsPageTsx),
+  "设置页仍保留滚动边缘渐隐状态：遮罩删除后这些状态与属性已无消费者",
+);
+// Material's rail is the tallest fixed column; 56 px tiles with 2 px gaps are
+// what lets its 938 px canvas hold all 14 rows without scrolling or a mask.
+const materialSideCss = settingsCss.match(/\[data-style="material"\] \.sb-side\s*\{([^}]*)\}/)?.[1] ?? "";
+const materialGroupCss = settingsCss.match(/\[data-style="material"\] \.nav-group\s*\{([^}]*)\}/)?.[1] ?? "";
+const materialItemCss = settingsCss.match(/\[data-style="material"\] \.sb-nav-item\s*\{([^}]*)\}/)?.[1] ?? "";
+assert.ok(/gap:\s*2px/.test(materialSideCss), "Material 左栏组间距不是 2px：938px 画布装不下 14 项");
+assert.ok(/gap:\s*2px/.test(materialGroupCss), "Material 左栏行间距不是 2px：938px 画布装不下 14 项");
+assert.ok(/height:\s*56px/.test(materialItemCss), "Material 左栏格子高度不是 56px：938px 画布装不下 14 项");
 
 // ---- a state flip answers on the beat of the motion it belongs to ----
 // Every rule below was a half-done pair: the thing that moved already had a beat,
