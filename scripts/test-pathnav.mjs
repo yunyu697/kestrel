@@ -20,6 +20,7 @@ import {
   matchKids,
   recentDirs,
   resolvePath,
+  sameFolder,
   upOne,
 } from "../src/shared/pathnav.ts";
 
@@ -126,6 +127,17 @@ assert.deepEqual(
   recentDirs(["\\\\NAS\\Media\\2024", "\\\\NAS\\Media"], "\\\\NAS\\Media\\2024"),
   ["\\\\NAS\\Media"],
   "已经站在里面的网络文件夹仍出现在最近目录里",
+);
+assert.equal(sameFolder("//NAS/Media", "\\\\nas\\media\\"), true, "UNC 的正反斜杠写法没有被当成同一处");
+assert.deepEqual(
+  recentDirs(["//NAS/Media", "\\\\nas\\media\\"], null),
+  ["//NAS/Media"],
+  "只差正反斜杠写法的网络文件夹被列成了两行",
+);
+assert.deepEqual(
+  recentDirs(["//NAS/Media/2024"], "\\\\NAS\\Media\\2024"),
+  [],
+  "正斜杠写法的当前网络目录仍出现在最近目录里",
 );
 
 // ---- recents: no "you are already here", no duplicates ----

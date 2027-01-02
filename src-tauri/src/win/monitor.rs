@@ -932,7 +932,7 @@ fn spawn_explorer_watch(state: Arc<AppState>) {
             };
             misses = 0;
             *LAST_EXPLORER.lock() = fg;
-            if path.eq_ignore_ascii_case(&last) {
+            if crate::state::same_folder(&path, &last) {
                 continue;
             }
             last = path.clone();
@@ -945,7 +945,7 @@ fn spawn_explorer_watch(state: Arc<AppState>) {
                 .explorer_path
                 .lock()
                 .as_ref()
-                .map(|r| r.path.eq_ignore_ascii_case(&path))
+                .map(|r| crate::state::same_folder(&r.path, &path))
                 .unwrap_or(false);
             if already {
                 continue;
@@ -1075,7 +1075,7 @@ fn maybe_auto_jump(app: &AppHandle, state: &Arc<AppState>, dialog: HWND, came_fr
         return;
     }
     if let Some(cur) = window::dialog_current_folder(dialog) {
-        if cur.eq_ignore_ascii_case(&path) {
+        if crate::state::same_folder(&cur, &path) {
             // Satisfied, so the visit is spent — but log it as its own case so
             // "the jump did nothing" and "there was no jump" stay separable.
             *state.explorer_path.lock() = None;
@@ -1252,12 +1252,80 @@ fn shell_location(pid: u32, target: HWND) -> Option<(isize, String)> {
 }
 
 /// "file:///C:/My%20Docs" -> "C:\My Docs"
+///
+/// Explorer also puts network folders in this field. Measured on this machine
+/// (2027-01-02):
+///   `\\127.0.0.1\C$\Windows` -> `file://127.0.0.1/c$/Windows`
+///   `\\localhost\C$\Windows` -> `file:///C$/Windows` (the shell drops the host)
+/// Only `file:///` *with a drive colon* used to be accepted, so every share
+/// became an empty path: Explorer trips never entered history and returning to
+/// the dialog had no record to auto-jump to.
 fn file_url_to_path(url: &str) -> String {
-    let rest = match url.strip_prefix("file:///") {
-        Some(r) => r,
-        None => return String::new(),
+    let b = url.as_bytes();
+    if b.len() < 5 || !b[..5].eq_ignore_ascii_case(b"file:") {
+        return String::new();
+    }
+    let rest = &url[5..];
+    let (host_raw, path_raw) = if let Some(after) = rest.strip_prefix("//") {
+        match after.find('/') {
+            Some(i) => (&after[..i], &after[i..]),
+            None => (after, ""),
+        }
+    } else {
+        ("", rest)
     };
-    let b = rest.as_bytes();
+    let host = percent_decode(host_raw);
+    if host.contains(['/', '\\']) {
+        return String::new();
+    }
+    let path = percent_decode(path_raw).replace('/', "\\");
+    let is_drive = |p: &str| {
+        let b = p.as_bytes();
+        b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && (b[2] == b'\\' || b[2] == b'/')
+    };
+    let built = if host.is_empty() {
+        if path.starts_with("\\\\") {
+            // `file:////server/share/...`
+            path
+        } else {
+            let p = path.trim_start_matches('\\');
+            if is_drive(p) {
+                p.to_string()
+            } else if !p.is_empty() {
+                // `file:///C$/Windows` came from a share on the local machine.
+                format!("\\\\localhost\\{p}")
+            } else {
+                String::new()
+            }
+        }
+    } else {
+        let p = path.trim_start_matches('\\');
+        if host.eq_ignore_ascii_case("localhost") && is_drive(p) {
+            p.to_string()
+        } else if p.is_empty() {
+            String::new()
+        } else {
+            format!("\\\\{host}\\{p}")
+        }
+    };
+    if !crate::state::is_absolute_folder(&built) {
+        return String::new();
+    }
+    // Keep drive roots (`C:\`) and drop trailing separators everywhere else so
+    // the path compares equal to the dialog's address-band text.
+    let trimmed = built.trim_end_matches('\\');
+    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+        format!("{trimmed}\\")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
     let mut bytes = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
@@ -1274,12 +1342,7 @@ fn file_url_to_path(url: &str) -> String {
         bytes.push(b[i]);
         i += 1;
     }
-    let s = String::from_utf8_lossy(&bytes).replace('/', "\\");
-    if s.len() >= 2 && s.as_bytes()[1] == b':' {
-        s
-    } else {
-        String::new()
-    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 // ---------------- Follower + positioning ----------------
@@ -2248,9 +2311,9 @@ fn orphaned_box(bound: bool, qs_active: bool, launcher_owning: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        attach_action, blind_keeps, bump_late_gen, choose_next_dialog, late_gen_is_current,
-        orphaned_box, place_box, record_follows_dialog, return_follows_shell, steps_aside,
-        AttachAction, FgSource,
+        attach_action, blind_keeps, bump_late_gen, choose_next_dialog, file_url_to_path,
+        late_gen_is_current, orphaned_box, place_box, record_follows_dialog, return_follows_shell,
+        steps_aside, AttachAction, FgSource,
     };
     use crate::state::ExplorerRecord;
 
@@ -2555,5 +2618,148 @@ mod tests {
         // has no dialog binding *by design* and must stay on screen.
         assert!(!orphaned_box(false, true, true));
         assert!(!orphaned_box(false, false, false));
+    }
+
+    #[test]
+    fn turns_explorer_file_urls_into_local_and_network_paths() {
+        // Local drive URLs (the old supported shape).
+        assert_eq!(file_url_to_path("file:///C:/My%20Docs"), "C:\\My Docs");
+        assert_eq!(file_url_to_path("FILE:///c:/"), "c:\\");
+        assert_eq!(
+            file_url_to_path("file://localhost/C:/Windows"),
+            "C:\\Windows"
+        );
+        // Network shares: measured on this machine, Explorer's LocationURL is
+        // `file://host/share/...` for a remote host, and drops localhost into
+        // `file:///Share/...` (no host, no drive colon).
+        assert_eq!(
+            file_url_to_path("file://127.0.0.1/c$/Windows"),
+            "\\\\127.0.0.1\\c$\\Windows"
+        );
+        assert_eq!(
+            file_url_to_path("file:///C$/Windows"),
+            "\\\\localhost\\C$\\Windows"
+        );
+        assert_eq!(
+            file_url_to_path("file://nas/My%20Share/Sub/"),
+            "\\\\nas\\My Share\\Sub"
+        );
+        assert_eq!(
+            file_url_to_path("file://127.0.0.1/C%24/Windows"),
+            "\\\\127.0.0.1\\C$\\Windows"
+        );
+        assert_eq!(
+            file_url_to_path("file:////nas/Media/Sub"),
+            "\\\\nas\\Media\\Sub"
+        );
+        // Not a folder URL / not a rooted folder: empty, like before.
+        assert_eq!(file_url_to_path("https://example.com"), "");
+        assert_eq!(file_url_to_path("file://nas/"), "");
+        assert_eq!(file_url_to_path("file:///"), "");
+        assert_eq!(file_url_to_path(""), "");
+    }
+
+    /// Explorer's live `LocationURL()` for a network folder must resolve all
+    /// the way back to the UNC path, for both a hostname URL and the hostless
+    /// localhost form. Opens and closes its own Explorer windows.
+    #[test]
+    #[ignore = "opens Explorer windows on screen"]
+    #[allow(clippy::zombie_processes)] // explorer.exe hands off to the running shell, waiting would block
+    fn reads_a_live_explorers_network_folder() {
+        use super::super::{GetWindowTextW, PostMessageW};
+        use super::{
+            class_name, explorer_folder_for, EnumWindows, IsWindowVisible, BOOL, HWND, LPARAM,
+        };
+
+        struct Ctx {
+            wanted: String,
+            found: HWND,
+        }
+        extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = unsafe { &mut *(lparam as *mut Ctx) };
+            if ctx.found != 0 || class_name(hwnd) != "CabinetWClass" {
+                return 1;
+            }
+            unsafe {
+                if IsWindowVisible(hwnd) == 0 {
+                    return 1;
+                }
+                let mut buf = [0u16; 512];
+                let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), 512);
+                let t = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+                if t.contains(&ctx.wanted) {
+                    ctx.found = hwnd;
+                    return 0;
+                }
+            }
+            1
+        }
+        fn find_explorer(wanted: &str, timeout_ms: u64) -> HWND {
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+            while std::time::Instant::now() < deadline {
+                let mut ctx = Ctx {
+                    wanted: wanted.to_string(),
+                    found: 0,
+                };
+                unsafe {
+                    EnumWindows(cb, &mut ctx as *mut Ctx as LPARAM);
+                }
+                if ctx.found != 0 {
+                    return ctx.found;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            0
+        }
+
+        let share_for = |tail: &str, host: &str| -> (std::path::PathBuf, String) {
+            let name = format!("kestrel-unc-probe-{}-{tail}", std::process::id());
+            let local = std::env::temp_dir().join(name);
+            std::fs::create_dir_all(&local).expect("probe folder");
+            // temp_dir() is the 8.3 path (`TYLERZ~1`); Explorer reports the
+            // long spelling, so build the expected share from the long path.
+            let long = std::fs::canonicalize(&local).expect("canonical probe folder");
+            let tail_win = long
+                .to_string_lossy()
+                .strip_prefix("\\\\?\\C:\\")
+                .expect("temp dir is on C:")
+                .to_string();
+            (local, format!("\\\\{host}\\C$\\{tail_win}"))
+        };
+        for (tail, host) in [("local-a", "localhost"), ("remote-b", "127.0.0.1")] {
+            let (local, share) = share_for(tail, host);
+            let title = local
+                .file_name()
+                .expect("probe folder name")
+                .to_string_lossy()
+                .to_string();
+            let _ = std::process::Command::new("explorer.exe")
+                .arg(&share)
+                .spawn()
+                .expect("start explorer");
+            let hwnd = find_explorer(&title, 8_000);
+            assert_ne!(hwnd, 0, "no Explorer window appeared for {share}");
+            let mut got = None;
+            for _ in 0..80 {
+                got = explorer_folder_for(hwnd);
+                if let Some(p) = got.as_deref() {
+                    if crate::state::same_folder(p, &share) {
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            println!("{share} -> {got:?}");
+            assert!(
+                got.as_deref()
+                    .map(|p| crate::state::same_folder(p, &share))
+                    .unwrap_or(false),
+                "Explorer's network location did not resolve to {share}: {got:?}"
+            );
+            unsafe { PostMessageW(hwnd, 0x0010, 0, 0) };
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _ = std::fs::remove_dir(&local);
+        }
     }
 }

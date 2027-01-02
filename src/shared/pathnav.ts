@@ -56,9 +56,13 @@ export function joinPath(a: string, b: string): string {
   return x.endsWith("\\") ? x + y : x + "\\" + y;
 }
 
-/** Two paths are the same place even if they differ in case or a trailing `\`. */
+/** Two paths are the same place even if they differ in case, separators or a trailing `\`. */
 export function sameFolder(a: string, b: string): boolean {
-  return normFolder(a).toLowerCase() === normFolder(b).toLowerCase();
+  return folderKey(a) === folderKey(b);
+}
+
+function folderKey(p: string): string {
+  return normFolder(p.replace(/\//g, "\\")).toLowerCase();
 }
 
 export function driveRoot(p: string): string {
@@ -176,9 +180,9 @@ export function recentDirs(dirs: string[], folder: string | null): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const d of dirs) {
-    const k = normFolder(d).toLowerCase();
+    const k = folderKey(d);
     if (seen.has(k)) continue;
-    if (folder && k === normFolder(folder).toLowerCase()) continue;
+    if (folder && k === folderKey(folder)) continue;
     seen.add(k);
     out.push(d);
   }

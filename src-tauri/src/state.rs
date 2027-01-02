@@ -420,14 +420,16 @@ pub(crate) fn is_absolute_folder(dir: &str) -> bool {
     parts.next().is_some() && parts.next().is_some()
 }
 
-/// The same place recorded twice is one entry: case and a trailing separator do
-/// not make a second folder (`\\NAS\Media` vs `\\nas\media\`).
-fn same_folder(a: &str, b: &str) -> bool {
-    folder_key(a) == folder_key(b)
+/// The same place recorded twice is one entry: case, a trailing separator and
+/// forward vs back slashes do not make a second folder (`\\NAS\Media`,
+/// `//nas/media/`).
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
+    !a.is_empty() && !b.is_empty() && folder_key(a) == folder_key(b)
 }
 
 fn folder_key(p: &str) -> String {
-    let t = p.trim_end_matches(['\\', '/']);
+    let s = p.replace('/', "\\");
+    let t = s.trim_end_matches('\\');
     // A drive root keeps its backslash: `C:\` and `C:` are different places.
     let t = if t.len() == 2 && t.as_bytes()[1] == b':' {
         format!("{t}\\")
@@ -564,17 +566,21 @@ mod qs_dirs_tests {
 
         // Same place, other spelling and a trailing separator: still one row.
         st.push_qs_dir("\\\\nas\\media\\".to_string());
+        // Forward-slash UNC spelling is the same place too.
+        st.push_qs_dir("//NAS/Media/".to_string());
         {
             let h = st.qs_history.lock();
             assert_eq!(h.len(), 3, "写法的差别撑出了第二行：{h:?}");
             assert_eq!(
                 h.iter()
-                    .filter(|d| d.to_lowercase().trim_end_matches('\\').starts_with("\\\\nas\\media"))
+                    .filter(|d| same_folder(d, "\\\\NAS\\Media"))
                     .count(),
                 1,
                 "同一个网络文件夹被记了两次：{h:?}"
             );
         }
+        assert!(same_folder("//NAS/Media/", "\\\\nas\\media"));
+        assert!(!same_folder("", ""));
 
         // A drive root keeps its backslash, so it does not collapse into `C:`.
         assert!(is_absolute_folder("C:\\"));

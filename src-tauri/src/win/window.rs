@@ -913,13 +913,7 @@ fn is_url_like(text: &str) -> bool {
 /// that is exactly what a *file* name looks like.
 pub fn looks_like_folder_path(text: &str) -> bool {
     let t = text.trim().trim_matches('"');
-    let b = t.as_bytes();
-    let absolute = (b.len() >= 3
-        && b[0].is_ascii_alphabetic()
-        && b[1] == b':'
-        && (b[2] == b'\\' || b[2] == b'/'))
-        || t.starts_with("\\\\");
-    if !absolute {
+    if !crate::state::is_absolute_folder(t) {
         return false;
     }
     if t.ends_with('\\') || t.ends_with('/') {
@@ -1282,12 +1276,7 @@ const WM_KEYUP: u32 = 0x0101;
 
 /// Two paths are the same folder?
 fn same_folder(a: &str, b: &str) -> bool {
-    fn norm(s: &str) -> String {
-        s.trim_end_matches(['\\', '/'])
-            .replace('/', "\\")
-            .to_lowercase()
-    }
-    !a.is_empty() && norm(a) == norm(b)
+    crate::state::same_folder(a, b)
 }
 
 /// The address band's text field.
@@ -1422,6 +1411,11 @@ pub fn navigate_to_folder(dialog: HWND, path: &str) -> bool {
     if !is_file_dialog(dialog) {
         return false;
     }
+    // Address bars and the shell's recent history expect backslashes; a UNC
+    // path typed or remembered as `//server/share` must not reach the slow
+    // Ctrl+L path unstripped.
+    let path = path.replace('/', "\\");
+    let path = path.as_str();
     // Fast, invisible path: the address band's edit is already there, so the
     // folder can be typed into it without ever showing the address bar.
     if jump_via_address_band(dialog, path) {
@@ -1538,6 +1532,8 @@ pub fn apply_folder(dialog: HWND, path: &str) -> bool {
     let Some(shape) = dialog_shape(dialog) else {
         return false;
     };
+    let path = path.replace('/', "\\");
+    let path = path.as_str();
     if shape.is_file_dialog() {
         return navigate_to_folder(dialog, path);
     }
@@ -1655,6 +1651,8 @@ mod tests {
         assert!(looks_like_folder_path("D:\\"));
         assert!(looks_like_folder_path("D:\\Work\\"));
         assert!(looks_like_folder_path("C:/Windows/"));
+        assert!(looks_like_folder_path("//server/share/"));
+        assert!(looks_like_folder_path("\\\\server\\share\\"));
         assert!(looks_like_folder_path("  \"C:\\Windows\\\\\"  "));
         // No trailing separator: the path has to exist as a folder.
         assert!(looks_like_folder_path("C:\\Windows"));
@@ -1674,6 +1672,7 @@ mod tests {
         assert!(same_folder("C:\\Windows", "c:\\windows"));
         assert!(same_folder("C:\\Windows\\", "C:/Windows"));
         assert!(same_folder("C:/Users/x/", "C:\\Users\\x"));
+        assert!(same_folder("//NAS/Media/", "\\\\nas\\media"));
         assert!(!same_folder("C:\\Windows", "C:\\Windows\\System32"));
         // An empty answer must never count as "already there".
         assert!(!same_folder("", ""));
@@ -1892,6 +1891,85 @@ mod tests {
             Some(share),
             "a share's location came back as {network:?}"
         );
+    }
+
+    /// Quick Switch jumping a real open dialog into a network folder and back
+    /// must work in both directions, including a forward-slash UNC target.
+    #[test]
+    #[ignore = "opens a dialog on screen"]
+    fn moves_a_live_open_dialog_to_a_network_folder_and_back() {
+        let dir: Vec<u16> = "C:\\Windows".encode_utf16().chain(std::iter::once(0)).collect();
+        let title: Vec<u16> = "KestrelJump"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let handle = std::thread::spawn(move || {
+            let mut buf = [0u16; 260];
+            let mut ofn = OPENFILENAMEW {
+                lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+                hwnd_owner: 0,
+                hinstance: 0,
+                lpstr_filter: std::ptr::null(),
+                lpstr_custom_filter: std::ptr::null_mut(),
+                n_max_cust_filter: 0,
+                n_filter_index: 0,
+                lpstr_file: buf.as_mut_ptr(),
+                n_max_file: 260,
+                lpstr_file_title: std::ptr::null_mut(),
+                n_max_file_title: 0,
+                lpstr_initial_dir: dir.as_ptr(),
+                lpstr_title: title.as_ptr(),
+                flags: 0x0008_0000 | 0x0000_1000 | 0x0000_0800,
+                n_file_offset: 0,
+                n_file_extension: 0,
+                lpstr_def_ext: std::ptr::null(),
+                l_cust_data: 0,
+                lpfn_hook: 0,
+                lp_template_name: std::ptr::null(),
+                pv_reserved: std::ptr::null_mut(),
+                dw_reserved: 0,
+                flags_ex: 0,
+            };
+            unsafe { GetOpenFileNameW(&mut ofn) };
+        });
+        let hwnd = find_visible_dialog("KestrelJump", 8000).expect("no dialog appeared");
+        let wait_at = |want: &str| -> Option<String> {
+            let mut got = None;
+            for _ in 0..80 {
+                got = super::dialog_current_folder(hwnd);
+                if got
+                    .as_deref()
+                    .map(|g| same_folder(g, want))
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            got
+        };
+        let start = wait_at("C:\\Windows");
+        assert_eq!(start.as_deref(), Some("C:\\Windows"), "dialog did not open at C:\\Windows: {start:?}");
+
+        let share = "\\\\localhost\\C$\\Windows";
+        assert!(
+            super::apply_folder(hwnd, "//localhost/C$/Windows"),
+            "jump into the network folder failed"
+        );
+        let there = wait_at(share);
+        println!("jumped to network folder: {there:?}");
+        assert!(
+            there.as_deref().map(|g| same_folder(g, share)).unwrap_or(false),
+            "dialog did not land in the share: {there:?}"
+        );
+
+        assert!(super::apply_folder(hwnd, "C:\\Windows"), "jump back failed");
+        let back = wait_at("C:\\Windows");
+        println!("jumped back: {back:?}");
+        assert_eq!(back.as_deref(), Some("C:\\Windows"), "dialog did not return: {back:?}");
+
+        close_dialog(hwnd);
+        let _ = handle.join();
     }
 
     /// A message box must not be mistaken for a file dialog.
@@ -3077,6 +3155,18 @@ mod tests {
             );
             let edit = super::dialog_edit(hwnd).expect("no path field");
             assert_eq!(super::get_text(edit), path);
+        });
+    }
+
+    #[test]
+    fn choosing_a_network_folder_writes_it_into_an_app_dialog() {
+        with_app_dialog("C:\\Windows", |hwnd| {
+            assert!(
+                super::apply_folder(hwnd, "//localhost/C$/Windows"),
+                "the network folder was not applied"
+            );
+            let edit = super::dialog_edit(hwnd).expect("no path field");
+            assert_eq!(super::get_text(edit), "\\\\localhost\\C$\\Windows");
         });
     }
 

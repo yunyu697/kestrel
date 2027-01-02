@@ -27,6 +27,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.55.2",
+    date: "2027-01-02",
+    title: {
+      zh: "网络文件夹中的快速切换更可靠",
+      en: "Quick Switch works reliably in network folders",
+      ja: "ネットワークフォルダーでのクイック切り替えを改善",
+      es: "El cambio rápido funciona de forma fiable en carpetas de red",
+      "zh-TW": "網路資料夾中的快速切換更可靠",
+    },
+    items: [
+      {
+        kind: "fix",
+        text: {
+          zh: "从资源管理器里的网络文件夹切回对话框时恢复自动跳转，网络目录也会进入最近目录",
+          en: "Returning from a network folder in Explorer to a dialog auto-jumps again, and network folders appear in recents",
+          ja: "エクスプローラーのネットワークフォルダーからダイアログに戻ると再び自動ジャンプし、ネットワークフォルダーも最近使った場所に並ぶ",
+          es: "Al volver de una carpeta de red en el Explorador a un diálogo se reanuda el salto automático y las carpetas de red aparecen en recientes",
+          "zh-TW": "從檔案總管的網路資料夾切回對話方塊時恢復自動跳轉，網路目錄也會進入最近目錄",
+        },
+      },
+      {
+        kind: "fix",
+        text: {
+          zh: "网络路径的正反斜杠与大小写写法在最近目录、路径识别和跳转中按同一处处理",
+          en: "Network paths with either slash style or casing are treated as one place in recents, path detection and jumps",
+          ja: "スラッシュの向きや大文字小文字が異なるネットワークパスを、最近使った場所・パス判定・ジャンプで同じ場所として扱う",
+          es: "Las rutas de red con distinto tipo de barra o mayúsculas se tratan como un solo lugar en recientes, detección y saltos",
+          "zh-TW": "網路路徑的正反斜線與大小寫寫法在最近目錄、路徑辨識和跳轉中視為同一處",
+        },
+      },
+    ],
+  },
+  {
     version: "1.55.1",
     date: "2026-12-31",
     title: {
